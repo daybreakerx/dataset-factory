@@ -122,7 +122,7 @@ src/
 
 - **Tailwind 静默失效**：不存在的工具类不报错、静默不生成（`overflow-wrap:anywhere` 在 v4 叫 `wrap-anywhere`，`break-anywhere` 不存在＝假通过）——改完断词／布局类必须 grep dist CSS 确认规则真生成（选择器是转义形态）；`var(--space-…)` 写了刻度里没有的档，会让整条声明作废而不只是那一个值回落。
 - **React／Radix 静默坑**：①`setState` 更新函数里绝不读 `event.currentTarget`（更新器在事件处理返回后才执行），同一份数据同时挂 state＋ref 必须单一写入口；②Radix 开层落焦不能挂 `onOpenAutoFocus`（私有 API），Portal 首渲染晚一个 commit 挂载内容（presence 的 mounted 态）——断言要等。
-- **改动不生效先查三处**：改 HTML 类名／DOM 结构后必须 grep JS 里所有引用旧类名的选择器、逐个同步；改了 CSS／JS 但浏览器不生效，先查缓存戳（`<link>`／`<script>` 上的查询串）；改了前端源码必须先 `npm run build` 再看（跑的是 dist，见 `document/tdd.md` §7.1）。
+- **改动不生效先查三处**：改 HTML 类名／DOM 结构后必须 grep JS 里所有引用旧类名的选择器、逐个同步；改了 CSS／JS 但浏览器不生效，先查缓存戳（`<link>`／`<script>` 上的查询串）；改了前端源码必须先 `npm run build` 再看（跑的是 dist，见 `document/design.md` §7.1）。
 
 ## 已知偏差（待清，不新增）
 
