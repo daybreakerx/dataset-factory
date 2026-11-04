@@ -13,6 +13,7 @@ import type { components } from "../../api-types.gen";
 import { Button } from "../../components/ui/button";
 import { reportError } from "../../lib/feedback";
 import { toast } from "../../lib/toast";
+import { cn } from "../../lib/utils";
 import {
   type ActivityKey,
   activityProgress,
@@ -21,6 +22,7 @@ import {
 import { EvalBatchSelector } from "./overview/EvalBatchSelector";
 import { EvalOverviewPanel } from "./overview/EvalOverviewPanel";
 import { EvalTopbar } from "./overview/EvalTopbar";
+import { JudgeItemsView } from "./overview/judge/JudgeItemsView";
 import { useEvalOverviewData } from "./overview/use-eval-overview";
 import { useEvalRunWatch } from "./overview/use-eval-run";
 import { useEvalWorkdirs } from "./overview/use-eval-workdirs";
@@ -227,7 +229,14 @@ export function EvaluationPage(): ReactElement {
           {actionError}
         </p>
       )}
-      <div className="min-h-0 flex-1 overflow-y-auto px-6 pb-6">
+      <div
+        className={cn(
+          "min-h-0 flex-1 px-6 pb-6",
+          view === "judge-dim" || view === "judge-pair"
+            ? "overflow-hidden pb-4"
+            : "overflow-y-auto",
+        )}
+      >
         {selectedBatch === null ? (
           <section className="mt-10 flex flex-col items-center gap-3 rounded-xl border border-border bg-card p-10 text-center shadow-(--sh-1)">
             <h2 className="text-t-xl font-medium text-text-1">还没有打分批次</h2>
@@ -260,17 +269,21 @@ export function EvaluationPage(): ReactElement {
               openSettings({ wid: selection.workdirId, batchId: selectedBatch.id })
             }
           />
+        ) : view === "judge-dim" || view === "judge-pair" ? (
+          selection !== null && (
+            <JudgeItemsView
+              wid={selection.workdirId}
+              batch={selectedBatch}
+              batches={data.batches}
+              samples={data.samples}
+              items={data.items}
+            />
+          )
         ) : (
           // 四个活动视图（judge 条目／judge 对比／人工维度／人工对比）随后续阶段落成。
           <section className="mt-10 flex flex-col items-center gap-3 rounded-xl border border-border bg-card p-10 text-center shadow-(--sh-1)">
             <h2 className="text-t-xl font-medium text-text-1">
-              {view === "judge-dim"
-                ? "judge 维度"
-                : view === "judge-pair"
-                  ? "judge 对比"
-                  : view === "human-dim"
-                    ? "人工维度"
-                    : "人工对比"}
+              {view === "human-dim" ? "人工维度" : "人工对比"}
             </h2>
             <p className="text-t-sm text-n-500">该视图随主页面后续阶段落成。</p>
           </section>

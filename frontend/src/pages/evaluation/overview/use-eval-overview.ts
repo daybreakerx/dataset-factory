@@ -14,12 +14,15 @@ import type { components } from "../../../api-types.gen";
 
 type BatchView = components["schemas"]["BatchView"];
 type StrategyView = components["schemas"]["StrategyView"];
+type ItemRowView = components["schemas"]["ItemRowView"];
 
 export interface EvalOverviewData {
   batches: BatchView[];
   strategies: StrategyView[];
   samples: EvalSamplesView | null;
   manual: ManualScoreView[];
+  /** 首个被测批次的条目行（条目标左列与素材总数同源）。 */
+  items: ItemRowView[] | null;
   itemCount: number | null;
 }
 
@@ -28,6 +31,7 @@ const EMPTY: EvalOverviewData = {
   strategies: [],
   samples: null,
   manual: [],
+  items: null,
   itemCount: null,
 };
 
@@ -62,21 +66,26 @@ export function useEvalOverviewData(
             .listManualScores(activeWid, activeBatch.id)
             .catch(() => [] as ManualScoreView[]),
         ]);
-        // 素材总数取首个被测批次的条目视图（各候选同素材，任一批次即全集）。
+        // 素材清单与总数取首个被测批次的条目视图（各候选同素材，任一批次即全集）。
         const firstCandidate =
           activeBatch.config.candidates[0] === undefined
             ? null
             : `s${activeBatch.config.candidates[0]}`;
-        const itemCount = await (firstCandidate === null
-          ? Promise.resolve(0)
+        const items = await (firstCandidate === null
+          ? Promise.resolve([] as ItemRowView[])
           : api
               .listItems(activeWid, firstCandidate)
-              .then((view) =>
-                Object.values(view.groups).reduce((acc, rows) => acc + rows.length, 0),
-              )
+              .then((view) => Object.values(view.groups).flat())
               .catch(() => null));
         if (cancelled) return;
-        setData({ batches, strategies, samples, manual, itemCount });
+        setData({
+          batches,
+          strategies,
+          samples,
+          manual,
+          items,
+          itemCount: items === null ? null : items.length,
+        });
       } catch (reason) {
         if (cancelled) return;
         setData(EMPTY);
