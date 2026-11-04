@@ -158,10 +158,61 @@ def create_app(frontend_dir: Path | None = None) -> FastAPI:
     app.include_router(routes_strategies.library_router)
     app.include_router(routes_strategies.batches_router)
     app.include_router(routes_eval.eval_router)
+    _apply_docstring_summaries(app)
     directory = frontend_dir if frontend_dir is not None else _default_frontend_dir()
     if directory.is_dir():
         app.mount("/", StaticFiles(directory=directory, html=True), name="frontend")
     return app
+
+
+def _apply_docstring_summaries(app: FastAPI) -> None:
+    """把 OpenAPI 的 operation summary 统一改为 docstring 首行。
+
+    FastAPI 默认用函数名生成 "List All" 这类英文标题；本项目以中文 docstring 为唯一
+    文案源，直接在生成的 spec 上覆盖，Swagger 与派生接口文档同源。
+    """
+    original_openapi = app.openapi
+
+    def openapi() -> dict[str, Any]:
+        if app.openapi_schema is not None:
+            return app.openapi_schema
+        schema = original_openapi()
+        paths = cast(dict[str, Any], schema.get("paths", {}))
+        for operations in paths.values():
+            if not isinstance(operations, dict):
+                continue
+            for operation in cast(dict[str, Any], operations).values():
+                item = cast(dict[str, Any], operation)
+                description = item.get("description")
+                if not isinstance(description, str) or not description:
+                    continue
+                first = next(
+                    (line.strip() for line in description.splitlines() if line.strip()),
+                    "",
+                )
+                if first:
+                    item["summary"] = _short_title(first)
+        app.openapi_schema = schema
+        return schema
+
+    cast(Any, app).openapi = openapi
+
+
+def _short_title(line: str) -> str:
+    """把 docstring 首行裁成适合做标题的短句（去句末标点、去掉冒号后的解释）。"""
+    title = line.strip().rstrip("。；;.")
+    positions = [
+        index
+        for sep in ("（", "(", "：", ":", "；", ";")
+        if (index := title.find(sep)) > 0
+    ]
+    if positions:
+        title = title[: min(positions)].strip()
+    if len(title) > 18:
+        comma = title.find("，")
+        if comma >= 4:
+            title = title[:comma].strip()
+    return title or line.strip()
 
 
 @asynccontextmanager

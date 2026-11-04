@@ -12,13 +12,13 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * List All
+         * 列出全部端点配置
          * @description 列出全部端点配置（按名称排序；密钥只报有无）。
          */
         get: operations["list_all_api_endpoints_get"];
         put?: never;
         /**
-         * Create
+         * 新增一套端点配置
          * @description 新增一套端点配置（创建不改变任何请求行为——请求显式携带端点）。
          */
         post: operations["create_api_endpoints_post"];
@@ -38,7 +38,7 @@ export interface paths {
         get?: never;
         put?: never;
         /**
-         * Test Connection
+         * 测试端点连通性
          * @description 测试端点连通性：用表单当前值两档探测，不必先保存。
          *
          *     密钥三通道（2026-09-21 审计定案，与实调的 resolve_api_key 对齐）：表单值 > 环境变量
@@ -62,7 +62,7 @@ export interface paths {
         };
         get?: never;
         /**
-         * Update
+         * 更新一套配置的端点字段
          * @description 更新一套配置的端点字段；api_key 缺省沿用已存密钥、参数块缺省沿用已有参数。
          *
          *     带 ``new_name`` 时改显示名（只写 config.json 的 name 字段；显示名允许重名，
@@ -71,7 +71,7 @@ export interface paths {
         put: operations["update_api_endpoints__cid__put"];
         post?: never;
         /**
-         * Remove
+         * 删除一套端点配置
          * @description 删除一套端点配置（连同其密钥文件；不再有任何前置拦截——悬空引用由建批时的「引用缺失」报错与 `dsf strategy rebind` 兜底）。
          */
         delete: operations["remove_api_endpoints__cid__delete"];
@@ -88,7 +88,7 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * List Directory
+         * 列出服务器当前层目录
          * @description 列出服务器当前层目录，可按后缀筛选文件；默认从用户主目录开始。
          *
          *     浏览范围由服务进程的系统权限决定；文件预览端点继续使用各自的路径边界。
@@ -111,7 +111,7 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * Filesystem Capabilities
+         * 按后端环境报告能力
          * @description 按后端环境报告能力，不推断浏览器是否与后端同机。
          */
         get: operations["filesystem_capabilities_api_filesystem_capabilities_get"];
@@ -133,7 +133,7 @@ export interface paths {
         get?: never;
         put?: never;
         /**
-         * Create Directory
+         * 创建一层新目录，已有同名项不覆盖
          * @description 创建一层新目录，已有同名项不覆盖；文件操作失败明确反馈。
          */
         post: operations["create_directory_api_filesystem_directories_post"];
@@ -153,7 +153,7 @@ export interface paths {
         get?: never;
         put?: never;
         /**
-         * Open Directory
+         * 在后端的桌面文件管理器中显示目录
          * @description 在后端的桌面文件管理器中显示目录，不读取其文件内容。
          */
         post: operations["open_directory_api_filesystem_open_post"];
@@ -173,7 +173,7 @@ export interface paths {
         get?: never;
         put?: never;
         /**
-         * Rename Directory
+         * 受理目录改名
          * @description 受理目录改名，已登记工作目录通过迁移流程保留身份和恢复记录。
          */
         post: operations["rename_directory_api_filesystem_rename_post"];
@@ -191,7 +191,7 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * Scan Source Directory
+         * 按「素材来源目录」预演一次导入
          * @description 按「素材来源目录」预演一次导入：会收多少张、哪些收不进来、为什么。
          *
          *     新建批次表单的扫描钮吃这条——点扫描时目录还没登记（没有 wid），扫描对象是
@@ -217,7 +217,7 @@ export interface paths {
         get?: never;
         put?: never;
         /**
-         * Label
+         * 跑一轮打标
          * @description 跑一轮打标（带 session_id 即续接迭代改写；端点由请求显式携带）。
          */
         post: operations["label_api_label_post"];
@@ -237,7 +237,7 @@ export interface paths {
         get?: never;
         put?: never;
         /**
-         * Label Stream
+         * 流式打标
          * @description 流式打标（SSE）：事件 = start → delta(kind=reasoning|content)… → done；失败发 error。
          */
         post: operations["label_stream_api_label_stream_post"];
@@ -255,13 +255,13 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * List All
+         * 列出全部提示词
          * @description 列出全部提示词。
          */
         get: operations["list_all_api_prompts_get"];
         put?: never;
         /**
-         * Create
+         * 新建一条提示词
          * @description 新建一条提示词（服务端分配 ID）。
          */
         post: operations["create_api_prompts_post"];
@@ -279,18 +279,18 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * Get One
+         * 读某条提示词全文
          * @description 读某条提示词全文。
          */
         get: operations["get_one_api_prompts__pid__get"];
         /**
-         * Save
+         * 覆盖保存提示词全文
          * @description 覆盖保存提示词全文（旧版进 _history 滚动备份；显示名一并更新）。
          */
         put: operations["save_api_prompts__pid__put"];
         post?: never;
         /**
-         * Remove
+         * 删除提示词
          * @description 删除提示词。
          */
         delete: operations["remove_api_prompts__pid__delete"];
@@ -309,7 +309,7 @@ export interface paths {
         get?: never;
         put?: never;
         /**
-         * Rename
+         * 改显示名
          * @description 改显示名（只写 frontmatter 的 name 字段；引用存 ID、不受影响）。
          */
         post: operations["rename_api_prompts__pid__rename_post"];
@@ -327,7 +327,7 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * Service Status
+         * 报告服务运行状态
          * @description 报告服务运行状态（serve 启动时注入；信息缺位视为非 serve 场景，409）。
          */
         get: operations["service_status_api_service_get"];
@@ -347,7 +347,7 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * Service Busy
+         * 现在关服务会不会打断事情
          * @description 现在关服务会不会打断事情：跑批按各工作目录的活锁占用者数，任务按进程内管理器数。
          *
          *     目录已消失／已迁移／正被维护的条目读不到占用者，一律不算进行中——这个端点只回答
@@ -370,7 +370,7 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * Service Logs
+         * 运行日志尾部
          * @description 运行日志尾部（最近 N 行）；日志文件尚未创建时 exists=false、内容为空。
          */
         get: operations["service_logs_api_service_logs_get"];
@@ -392,7 +392,7 @@ export interface paths {
         get?: never;
         put?: never;
         /**
-         * Shutdown
+         * 请求停止服务
          * @description 请求停止服务：置位退出开关，进行中的请求处理完后服务自行退出。
          */
         post: operations["shutdown_api_service_shutdown_post"];
@@ -410,7 +410,7 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * Latest Session
+         * 最新会话快照
          * @description 最新会话快照（重启恢复入口）；一个会话都没有时 404。
          *
          *     带 ``strategy_id`` 查询时按归属桶取最新（会话归属 v3：每策略各自的最近会话），
@@ -433,14 +433,14 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * Get Session
+         * 某会话快照
          * @description 某会话快照（设置 + 对话历史 + 归属）。
          */
         get: operations["get_session_api_sessions__session_id__get"];
         put?: never;
         post?: never;
         /**
-         * Delete Session Endpoint
+         * 删除一个会话
          * @description 删除一个会话（事件流 + 附件 + 归属；有轮次在写时拒绝）。
          */
         delete: operations["delete_session_endpoint_api_sessions__session_id__delete"];
@@ -457,7 +457,7 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * Session Attachment
+         * 取会话附件的文件字节
          * @description 取会话附件的文件字节（B5，2026-09-21 审计）：历史缩略图不再依赖内存 dataURL。
          *
          *     安全口径与素材域的 /asset 同源：附件名经 sessions 域的单段安全名校验（路径穿越
@@ -486,7 +486,7 @@ export interface paths {
         get?: never;
         put?: never;
         /**
-         * Assign Session Strategy
+         * 改挂会话归属
          * @description 改挂会话归属（v3）：保存新策略时把当前草稿会话从 ``__new__`` 挂到新 id。
          */
         post: operations["assign_session_strategy_api_sessions__session_id__strategy_post"];
@@ -504,7 +504,7 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * List All
+         * 列出全部 skill
          * @description 列出全部 skill（含启用状态）。
          */
         get: operations["list_all_api_skills_get"];
@@ -526,7 +526,7 @@ export interface paths {
         get?: never;
         put?: never;
         /**
-         * Import One
+         * 从本机路径导入 skill
          * @description 从本机路径导入 skill（默认启用）：目录整包复制；单个文件按 SKILL.md 单文件导入。
          *
          *     目录源走 agentskills.io 标准整包复制；指向一个 ``.md`` 文件时视为「无文件夹结构的
@@ -550,7 +550,7 @@ export interface paths {
         get?: never;
         put?: never;
         /**
-         * Import Upload
+         * 从浏览器上传的文件集导入 skill 包
          * @description 从浏览器上传的文件集导入 skill 包（文件夹选择器 / 拖拽；传内容不传路径）。
          */
         post: operations["import_upload_api_skills_import_upload_post"];
@@ -571,7 +571,7 @@ export interface paths {
         put?: never;
         post?: never;
         /**
-         * Remove
+         * 删除 skill
          * @description 删除 skill（整目录移除）。
          */
         delete: operations["remove_api_skills__sid__delete"];
@@ -590,7 +590,7 @@ export interface paths {
         get?: never;
         put?: never;
         /**
-         * Disable
+         * 停用 skill
          * @description 停用 skill（保留在库中，打标不注入）。
          */
         post: operations["disable_api_skills__sid__disable_post"];
@@ -610,7 +610,7 @@ export interface paths {
         get?: never;
         put?: never;
         /**
-         * Enable
+         * 启用 skill
          * @description 启用 skill。
          */
         post: operations["enable_api_skills__sid__enable_post"];
@@ -628,7 +628,7 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * List Package Files
+         * 列出技能包内文件
          * @description 列出技能包内文件（角色标注：SKILL.md 与 references/ 可预览，assets / scripts 灰显占位）。
          */
         get: operations["list_package_files_api_skills__sid__files_get"];
@@ -648,12 +648,12 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * Read Package File
+         * 读技能包内一个可预览文件的文本内容
          * @description 读技能包内一个可预览文件的文本内容（UTF-8；仅 SKILL.md 与 references/ 开放）。
          */
         get: operations["read_package_file_api_skills__sid__files__path__get"];
         /**
-         * Save Package File
+         * 写回现有技能文本文件
          * @description 写回现有技能文本文件，SKILL.md 同时校验其 frontmatter。
          */
         put: operations["save_package_file_api_skills__sid__files__path__put"];
@@ -674,7 +674,7 @@ export interface paths {
         get?: never;
         put?: never;
         /**
-         * Rename
+         * 改显示名
          * @description 改显示名（只写 SKILL.md frontmatter 的 name 字段；引用存 ID、不受影响）。
          */
         post: operations["rename_api_skills__sid__rename_post"];
@@ -692,13 +692,13 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * List Library
+         * 列出全部库策略
          * @description 列出全部库策略（按显示名排序），健康度现查。
          */
         get: operations["list_library_api_strategies_get"];
         put?: never;
         /**
-         * Create Library Entry
+         * 新建库策略
          * @description 新建库策略（引用必须现存在）。
          */
         post: operations["create_library_entry_api_strategies_post"];
@@ -716,18 +716,18 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * Get Library Entry
+         * 按 ID 查库策略
          * @description 按 ID 查库策略。
          */
         get: operations["get_library_entry_api_strategies__strategy_id__get"];
         /**
-         * Update Library Entry
+         * 整条更新库策略
          * @description 整条更新库策略（策略页「保存」的落点；组合整体替换）。
          */
         put: operations["update_library_entry_api_strategies__strategy_id__put"];
         post?: never;
         /**
-         * Delete Library Entry
+         * 删除库策略
          * @description 删除库策略（已应用的批次不受影响——copy-on-apply 持有内容副本）。
          *
          *     级联删除（会话归属 v3 用户定夺）：该策略名下的会话一并删除（滚动保留后至多一份
@@ -750,7 +750,7 @@ export interface paths {
         get?: never;
         put?: never;
         /**
-         * Copy Library Entry
+         * 复制一份
          * @description 复制一份（派生变体：新 ID、内容原样）。
          */
         post: operations["copy_library_entry_api_strategies__strategy_id__copy_post"];
@@ -770,7 +770,7 @@ export interface paths {
         get?: never;
         put?: never;
         /**
-         * Rebind Library Entry
+         * 重新指定缺失引用
          * @description 重新指定缺失引用（只更新提供的引用位，其余保持不变）。
          */
         post: operations["rebind_library_entry_api_strategies__strategy_id__rebind_post"];
@@ -788,7 +788,7 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * List Strategy References
+         * 列出应用了该库策略的批次
          * @description 列出应用了该库策略的批次（copy-on-apply 出身记录，跨全部工作目录）。
          */
         get: operations["list_strategy_references_api_strategies__strategy_id__references_get"];
@@ -808,7 +808,7 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * Get Task
+         * 轮询任务状态
          * @description 轮询任务状态；不存在返回 404 problem+json（task-not-found，消息只指动作）。
          */
         get: operations["get_task_api_tasks__task_id__get"];
@@ -830,7 +830,7 @@ export interface paths {
         get?: never;
         put?: never;
         /**
-         * Cancel Task
+         * 协作式取消
          * @description 协作式取消：置信号、返回当前快照；任务体随后在安全点退出并归档状态。
          */
         post: operations["cancel_task_api_tasks__task_id__cancel_post"];
@@ -848,13 +848,13 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * List All
+         * 列出全部登记的工作目录
          * @description 列出全部登记的工作目录，按最后使用时间倒序（最近在前）。
          */
         get: operations["list_all_api_workdirs_get"];
         put?: never;
         /**
-         * Create Workdir
+         * 登记工作目录并受理初始导入
          * @description 登记工作目录并受理初始导入（长任务，202 + task_id + Retry-After）。
          *
          *     校验在登记之前完成（失败的请求不在注册表留痕）；注册表登记同步完成
@@ -875,14 +875,14 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * Get One
+         * 按 wid 查注册表条目
          * @description 按 wid 查注册表条目。
          */
         get: operations["get_one_api_workdirs__wid__get"];
         put?: never;
         post?: never;
         /**
-         * Delete Registered Workdir
+         * 确认路径后删除整个目录
          * @description 确认路径后删除整个目录，失败返回残留位置并保留登记。
          */
         delete: operations["delete_registered_workdir_api_workdirs__wid__delete"];
@@ -899,7 +899,7 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * List Workdir Batches
+         * 列出工作目录全部批次
          * @description 列出工作目录全部批次（按序号升序，含停用的——设置页要能召回）。
          *
          *     打标页顶栏策略下拉与工作目录设置页策略区块的数据源。
@@ -907,7 +907,7 @@ export interface paths {
         get: operations["list_workdir_batches_api_workdirs__wid__batches_get"];
         put?: never;
         /**
-         * Create Workdir Batch
+         * 新建批次
          * @description 新建批次：library = copy-on-apply 应用库策略（记来源）/ scratch = 从零配置。
          *
          *     201 + Location 指向新批次（REST 惯例：创建成功告诉客户端新资源在哪）。
@@ -927,14 +927,14 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * Get Batch Detail
+         * 按序号查单个批次
          * @description 按序号查单个批次（新建 201 的 Location 指向这里，可解析）。
          */
         get: operations["get_batch_detail_api_workdirs__wid__batches__sN__get"];
         put?: never;
         post?: never;
         /**
-         * Delete Workdir Batch
+         * 删除批次
          * @description 删除批次：产物 + 快照 + state 记录与排除名单一并移除、重试名单出清。
          *
          *     重试名单的结构归 runs 域，与 CLI 共用删除编排。删前告知条数由界面负责
@@ -944,7 +944,7 @@ export interface paths {
         options?: never;
         head?: never;
         /**
-         * Patch Batch
+         * 改名 / 描述
          * @description 改名 / 描述（纯显示元数据）。
          *
          *     组合不可改——工作目录下的策略是库策略的应用副本（copy-on-apply），
@@ -964,7 +964,7 @@ export interface paths {
         get?: never;
         put?: never;
         /**
-         * Benchmark Batch
+         * 置位基准位
          * @description 置位基准位：产物为摆放的参照、禁跑批（打分页指定基准的批次）。
          */
         post: operations["benchmark_batch_api_workdirs__wid__batches__sN__benchmark_post"];
@@ -984,14 +984,14 @@ export interface paths {
         get?: never;
         put?: never;
         /**
-         * Add Batch Exclusions
+         * 把条目加入排除打包名单
          * @description 把条目加入排除打包名单（幂等去重），返回当前名单。
          *
          *     名单随批次元数据持久、跨会话存活；改动经 mutate_state 在状态锁内完成。
          */
         post: operations["add_batch_exclusions_api_workdirs__wid__batches__sN__exclusions_post"];
         /**
-         * Remove Batch Exclusions
+         * 把条目移出排除打包名单
          * @description 把条目移出排除打包名单（撤销排除），返回当前名单。
          */
         delete: operations["remove_batch_exclusions_api_workdirs__wid__batches__sN__exclusions_delete"];
@@ -1010,7 +1010,7 @@ export interface paths {
         get?: never;
         put?: never;
         /**
-         * Hide Batch
+         * 停用批次
          * @description 停用批次：不出现在下拉 / 列表 / 打包选项，产物全部保留。
          *
          *     该批次正在跑批则中断本次运行（design 定案「停用 = 停用」沿用手动停止语义）：
@@ -1031,7 +1031,7 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * List Items
+         * 条目视图
          * @description 条目视图：六个分组一次给全（左列整列的数据源）。
          *
          *     六分组 = 四个互斥状态位（排队中 / 已完成 / 未完成 / 缺失）+ 重试列表（叠加标记，
@@ -1054,7 +1054,7 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * Read Item Product
+         * 该批次某条目的产物 txt 正文
          * @description 该批次某条目的产物 txt 正文。
          *
          *     「没有可用产物」统一 404：文件不存在、文件为空 / 全空白、文件读不出三种情况
@@ -1080,7 +1080,7 @@ export interface paths {
         get?: never;
         put?: never;
         /**
-         * Add Batch Retry List
+         * 把条目加入重试列表
          * @description 把条目加入重试列表（幂等去重），返回当前名单（名单顺序即重试顺序）。
          *
          *     只收「已完成」与「可重试的未完成」条目——排队中无需重试、缺失要
@@ -1089,7 +1089,7 @@ export interface paths {
          */
         post: operations["add_batch_retry_list_api_workdirs__wid__batches__sN__retry_list_post"];
         /**
-         * Clear Batch Retry List
+         * 整体清空本批次的重试列表
          * @description 整体清空本批次的重试列表（其他批次的名单不动），返回空名单。
          */
         delete: operations["clear_batch_retry_list_api_workdirs__wid__batches__sN__retry_list_delete"];
@@ -1109,7 +1109,7 @@ export interface paths {
         put?: never;
         post?: never;
         /**
-         * Remove Batch Retry List Item
+         * 把一个条目移出重试列表
          * @description 把一个条目移出重试列表（幂等：不在名单里时原样返回），返回当前名单。
          */
         delete: operations["remove_batch_retry_list_item_api_workdirs__wid__batches__sN__retry_list__item__delete"];
@@ -1128,7 +1128,7 @@ export interface paths {
         get?: never;
         put?: never;
         /**
-         * Start Run
+         * 受理一次跑批
          * @description 受理一次跑批：同步预检 + 登记注册表 + 后台线程执行，202 立即返回。
          *
          *     预检在受理之前完成（批次存在 / 活跃 / 快照可读 / 客户端可装配），把能在
@@ -1151,7 +1151,7 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * Current Run
+         * 当前运行进度快照
          * @description 当前运行进度快照（轮询用；SSE 断线重连后的全量刷新同款数据）。
          *
          *     没有进行中的跑批时返回 200 + null（2026-09-21 审计定案 L3/B6）：空闲轮询是
@@ -1174,7 +1174,7 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * Latest Run
+         * 按批次回读最近一次磁盘记录
          * @description 按批次回读最近一次磁盘记录；尚无运行时返回空摘要。
          */
         get: operations["latest_run_api_workdirs__wid__batches__sN__runs_latest_get"];
@@ -1196,7 +1196,7 @@ export interface paths {
         get?: never;
         put?: never;
         /**
-         * Stop Run
+         * 请求停止当前跑批
          * @description 请求停止当前跑批（协作取消）：`graceful` 等当前条目到安全点，`immediate` 掐断在途生成。
          */
         post: operations["stop_run_api_workdirs__wid__batches__sN__runs_stop_post"];
@@ -1214,7 +1214,7 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * Stream Run
+         * SSE 业务事件流
          * @description SSE 业务事件流：run-started → item-updated… → run-finished（收到终态即关流）。
          *
          *     订阅之前已发生的事件不补发（前端断线约定：重连先全量拉条目视图刷新界面）；
@@ -1237,7 +1237,7 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * Run Text
+         * 指定运行查看日志
          * @description 指定运行查看日志，打开后不因新运行出现而切换文件。
          */
         get: operations["run_text_api_workdirs__wid__batches__sN__runs__run_id__text_get"];
@@ -1257,7 +1257,7 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * Get Batch Snapshot
+         * 只读返回已保存的全文
          * @description 只读返回已保存的全文；哈希不一致仅标记，不改变运行资格。
          */
         get: operations["get_batch_snapshot_api_workdirs__wid__batches__sN__snapshot_get"];
@@ -1279,7 +1279,7 @@ export interface paths {
         get?: never;
         put?: never;
         /**
-         * Unbenchmark Batch
+         * 复位基准位
          * @description 复位基准位（恢复可跑批）。
          */
         post: operations["unbenchmark_batch_api_workdirs__wid__batches__sN__unbenchmark_post"];
@@ -1299,7 +1299,7 @@ export interface paths {
         get?: never;
         put?: never;
         /**
-         * Unhide Batch
+         * 召回已停用的批次
          * @description 召回已停用的批次。
          */
         post: operations["unhide_batch_api_workdirs__wid__batches__sN__unhide_post"];
@@ -1319,7 +1319,7 @@ export interface paths {
         get?: never;
         put?: never;
         /**
-         * Clean Invalid Files
+         * 受理无效文件清理
          * @description 受理无效文件清理：搬完一件报一格进度，界面轮询到终态即自动关窗（稿条⑫）。
          *
          *     占用与过期选择在受理层就挡下（409／400，界面当场红字），任务体里再持锁复核一遍——
@@ -1340,7 +1340,7 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * Get Cleanup Preview
+         * 列出无效文件三类
          * @description 列出无效文件三类（无配对产物／不支持／超限），不执行清理。
          */
         get: operations["get_cleanup_preview_api_workdirs__wid__cleanup_preview_get"];
@@ -1362,7 +1362,7 @@ export interface paths {
         get?: never;
         put?: never;
         /**
-         * Clean Selected Runs
+         * 确认后清理所选运行记录
          * @description 确认后清理所选运行记录，素材、产物与快照不受影响。
          */
         post: operations["clean_selected_runs_api_workdirs__wid__cleanup_runs_post"];
@@ -1380,7 +1380,7 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * Get Run Cleanup Preview
+         * 清理运行记录前列出每份名称、体积和时间
          * @description 清理运行记录前列出每份名称、体积和时间。
          */
         get: operations["get_run_cleanup_preview_api_workdirs__wid__cleanup_runs_preview_get"];
@@ -1400,7 +1400,7 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * Get Deletion Preview
+         * 删除前展示实际文件范围与原始素材警告
          * @description 删除前展示实际文件范围与原始素材警告。
          */
         get: operations["get_deletion_preview_api_workdirs__wid__delete_preview_get"];
@@ -1420,13 +1420,13 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * List Eval
+         * 列出工作目录全部打分批次
          * @description 列出工作目录全部打分批次（按序号升序，配置全文随视图携带）。
          */
         get: operations["list_eval_api_workdirs__wid__eval_batches_get"];
         put?: never;
         /**
-         * Create Eval
+         * 新建打分批次
          * @description 新建打分批次（保存时全量校验：规则聚合报、引用现查）。
          *
          *     201 + Location 指向新打分批次。
@@ -1446,14 +1446,14 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * Get Eval Detail
+         * 按序号查单个打分批次
          * @description 按序号查单个打分批次（新建 201 的 Location 指向这里）。
          */
         get: operations["get_eval_detail_api_workdirs__wid__eval_batches__eN__get"];
         put?: never;
         post?: never;
         /**
-         * Delete Eval
+         * 删除打分批次
          * @description 删除打分批次：配置、该批次的运行记录与报告快照移入可恢复暂存。
          *
          *     人工打分不随删（绑素材 × 批次 × 条目 × 标注者、不绑打分批次配置）；
@@ -1463,7 +1463,7 @@ export interface paths {
         options?: never;
         head?: never;
         /**
-         * Patch Eval
+         * 改名称 / 描述 / 评测配置
          * @description 改名称 / 描述 / 评测配置（配置全量替换，改了保存重跑即重算）。
          *
          *     配置替换先过域校验（规则＋引用）再动名称——名称与配置分两步落盘，
@@ -1480,12 +1480,12 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * Get Manual Scores
+         * 读当前有效的人工打分
          * @description 读当前有效的人工打分（每键最近一条；按 kind / item / annotator 过滤）。
          */
         get: operations["get_manual_scores_api_workdirs__wid__eval_batches__eN__manual_scores_get"];
         /**
-         * Put Manual Score
+         * 追加一条人工打分
          * @description 追加一条人工打分（改分＝再提交一条，读取按每键最近一条）。
          *
          *     人工数据不绑打分批次配置（删打分批次不随删）；路径挂在打分批次下只是
@@ -1507,13 +1507,13 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * List Eval Reports
+         * 报告快照列表
          * @description 报告快照列表（最新在前）。
          */
         get: operations["list_eval_reports_api_workdirs__wid__eval_batches__eN__reports_get"];
         put?: never;
         /**
-         * Create Eval Report
+         * 从一次运行聚合报告快照
          * @description 从一次运行聚合报告快照（缺省＝最近一次运行；重出同 run_id 即覆盖）。
          */
         post: operations["create_eval_report_api_workdirs__wid__eval_batches__eN__reports_post"];
@@ -1531,7 +1531,7 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * Get Eval Report
+         * 读一份报告快照全文
          * @description 读一份报告快照全文（历史报告可回看、读数可复现）。
          */
         get: operations["get_eval_report_api_workdirs__wid__eval_batches__eN__reports__rid__get"];
@@ -1553,7 +1553,7 @@ export interface paths {
         get?: never;
         put?: never;
         /**
-         * Start Eval Run
+         * 受理一次打分运行
          * @description 受理一次打分运行：同步预检 + 登记注册表 + 后台线程执行，202 立即返回。
          *
          *     预检（批次与配置可读、裁判引用现查）在受理之前完成，把能在请求内确定的
@@ -1575,7 +1575,7 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * Current Eval Run
+         * 当前打分运行进度快照
          * @description 当前打分运行进度快照（轮询用）；空闲时返回 200 + null（空闲轮询合法）。
          */
         get: operations["current_eval_run_api_workdirs__wid__eval_batches__eN__runs_current_get"];
@@ -1597,7 +1597,7 @@ export interface paths {
         get?: never;
         put?: never;
         /**
-         * Stop Eval Run
+         * 请求停止当前打分运行
          * @description 请求停止当前打分运行（协作取消：当前调用在安全点停下）。
          */
         post: operations["stop_eval_run_api_workdirs__wid__eval_batches__eN__runs_stop_post"];
@@ -1615,7 +1615,7 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * Stream Eval Run
+         * SSE 业务事件流
          * @description SSE 业务事件流：run-started → item-updated… → run-finished（终态即关流）。
          */
         get: operations["stream_eval_run_api_workdirs__wid__eval_batches__eN__runs_stream_get"];
@@ -1635,7 +1635,7 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * Get Eval Samples
+         * 最近一次运行的题单
          * @description 最近一次运行的题单（随机抽检／定向筛查）＋人工进度（按素材主干汇总）。
          *
          *     没有运行过时 run_id 为 null、两份题单为空——页面据此引导先跑一次打分。
@@ -1659,7 +1659,7 @@ export interface paths {
         get?: never;
         put?: never;
         /**
-         * Start Export
+         * 受理当前批次导出
          * @description 受理当前批次导出；任务完成返回路径和同源下载地址。
          */
         post: operations["start_export_api_workdirs__wid__export_post"];
@@ -1677,7 +1677,7 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * Download Export
+         * 仅下载本工具命名的完成包
          * @description 仅下载本工具命名的完成包，临时文件与其他元数据均不可寻址。
          */
         get: operations["download_export_api_workdirs__wid__export_files__filename__get"];
@@ -1697,7 +1697,7 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * Get Export Plan
+         * 按当前批次返回实时计划
          * @description 按当前批次返回实时计划，开关改变时重新计算输出名与兼容性提示。
          */
         get: operations["get_export_plan_api_workdirs__wid__export_plan_get"];
@@ -1717,7 +1717,7 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * Get Import Preview
+         * 导入素材弹窗「复制导入」的扫描
          * @description 导入素材弹窗「复制导入」的扫描：列出这次将导入哪些文件，不复制、不落状态。
          *
          *     来源不可用或与工作目录同源／嵌套时给后端真话（400／422），界面把那句原样显示。
@@ -1739,13 +1739,13 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * List Imports
+         * 导入历史
          * @description 导入历史（追加序 = 时间正序）——素材出身回看的数据源。
          */
         get: operations["list_imports_api_workdirs__wid__imports_get"];
         put?: never;
         /**
-         * Create Import
+         * 补充导入
          * @description 补充导入（长任务，202 + task_id + Retry-After）。
          *
          *     重新导入缺失素材也走本端点：来源指向原始目录，已登记的同名同容文件
@@ -1768,7 +1768,7 @@ export interface paths {
         get?: never;
         put?: never;
         /**
-         * Rebuild Imports
+         * 重建导入记录
          * @description 重建导入记录（长任务）：扫现状、来源记空；旧记录保留（append-only）。
          */
         post: operations["rebuild_imports_api_workdirs__wid__imports_rebuild_post"];
@@ -1788,7 +1788,7 @@ export interface paths {
         get?: never;
         put?: never;
         /**
-         * Reimport Workdir
+         * 根据导入记录恢复缺失素材
          * @description 根据导入记录恢复缺失素材，来源失效逐条返回，不带入额外文件。
          */
         post: operations["reimport_workdir_api_workdirs__wid__imports_reimport_post"];
@@ -1808,7 +1808,7 @@ export interface paths {
         get?: never;
         put?: never;
         /**
-         * Verify Integrity
+         * 校验全部活跃批次
          * @description 校验全部活跃批次，或通过 batch=sN 校验指定活跃批次；不写业务状态。
          */
         post: operations["verify_integrity_api_workdirs__wid__integrity_scan_post"];
@@ -1826,7 +1826,7 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * Get Item Asset
+         * 素材原件
          * @description 素材原件（只读预览）。
          *
          *     三重校验分工：``WorkdirRegistry.get`` 管「wid 注册表存活」，``resolve_asset``
@@ -1859,7 +1859,7 @@ export interface paths {
         get?: never;
         put?: never;
         /**
-         * Start Relocation
+         * 受理工作目录迁移
          * @description 受理工作目录迁移；复制校验完成后再切换注册表并清理旧位置。
          */
         post: operations["start_relocation_api_workdirs__wid__relocate_post"];
@@ -1879,7 +1879,7 @@ export interface paths {
         get?: never;
         put?: never;
         /**
-         * Abandon Copy Path
+         * ②类「放弃迁移」
          * @description ②类「放弃迁移」：删掉没切换过去的副本并结清记录，原目录与注册表不动。
          */
         post: operations["abandon_copy_path_api_workdirs__wid__relocate_abandon_copy_post"];
@@ -1899,7 +1899,7 @@ export interface paths {
         get?: never;
         put?: never;
         /**
-         * Abandon Switchover Path
+         * ③类「放弃迁移」
          * @description ③类「放弃迁移」：注册表退回原目录、删掉新目录，记录标 cleaned。
          */
         post: operations["abandon_switchover_path_api_workdirs__wid__relocate_abandon_switchover_post"];
@@ -1919,7 +1919,7 @@ export interface paths {
         get?: never;
         put?: never;
         /**
-         * Retry Relocation Cleanup Path
+         * 按迁移记录重试清理旧目录
          * @description 按迁移记录重试清理旧目录；发现新增或改写内容时保留现场。
          */
         post: operations["retry_relocation_cleanup_path_api_workdirs__wid__relocate_cleanup_post"];
@@ -1937,7 +1937,7 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * Get Relocation Evidence
+         * 处置未完结迁移前取证
          * @description 处置未完结迁移前取证：旧位置在不在、被改动过没有、新位置能不能退。
          */
         get: operations["get_relocation_evidence_api_workdirs__wid__relocate_evidence_get"];
@@ -1957,7 +1957,7 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * Get Relocation Status
+         * 发现服务重启后仍需处置的副本与旧位置
          * @description 发现服务重启后仍需处置的副本与旧位置。
          */
         get: operations["get_relocation_status_api_workdirs__wid__relocate_status_get"];
@@ -1977,7 +1977,7 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * Scan Preview
+         * 扫描工作目录现状的发车前摘要
          * @description 扫描工作目录现状的发车前摘要（导入素材弹窗的「扫描到 N 项」行）。
          *
          *     只读现算不落任何状态：total / images / videos 数「登记在册且在盘」的素材
@@ -2002,7 +2002,7 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * Get Workdir Stats
+         * 当前在盘素材数量与字节数
          * @description 当前在盘素材数量与字节数，含尚未登记的素材。
          */
         get: operations["get_workdir_stats_api_workdirs__wid__stats_get"];
@@ -2024,7 +2024,7 @@ export interface paths {
         get?: never;
         put?: never;
         /**
-         * Remove Selected Unimported
+         * 确认后移出仍未登记的文件
          * @description 确认后移出仍未登记的文件，并返回保留原始字节的恢复目录。
          */
         post: operations["remove_selected_unimported_api_workdirs__wid__unimported_remove_post"];

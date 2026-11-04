@@ -1,6 +1,8 @@
-# MkDocs 配置 —— 最小文档骨架（Material 主题 + mkdocstrings 从 docstring 自动抽 API 参考）。
+# MkDocs 配置 —— 接口文档从 openapi.json 生成（scripts/gen_api_docs.py），
+# Python 模块 API 由 mkdocstrings 从 docstring 抽取。
 # 放在 backend/：mkdocstrings 要 import dataset_factory，与包和 .venv 同处最省事。
 # 本地构建：cd backend && uv run mkdocs build（产物 site/，已 gitignore）；预览：uv run mkdocs serve。
+
 site_name: Dataset Factory
 site_description: 面向 LoRA 训练数据集生产的打标流水线工具
 repo_url: https://github.com/The-Daybreaker/dataset-factory
@@ -8,13 +10,19 @@ repo_url: https://github.com/The-Daybreaker/dataset-factory
 theme:
   name: material
   language: zh
+  font: false                  # 不加载 Google Fonts；中文字体栈在 extra.css 里指定
+  features:
+    - toc.integrate            # 目录并入左侧导航，同时隐藏右侧栏
 
 markdown_extensions:
   - admonition
   - pymdownx.highlight
   - pymdownx.superfences
   - toc:
-      permalink: true
+      permalink: false
+
+extra_css:
+  - stylesheets/extra.css
 
 plugins:
   - search
@@ -27,4 +35,20 @@ plugins:
 
 nav:
   - 首页: index.md
-  - API 参考: api.md
+  - 接口文档:
+      - 概览: api/index.md
+      - api/service.md
+      - api/endpoints.md
+      - api/filesystem.md
+      - api/workdirs.md
+      - api/batches.md
+      - api/items.md
+      - api/runs.md
+      - api/eval.md
+      - api/export.md
+      - api/labeling.md
+      - api/prompts.md
+      - api/skills.md
+      - api/strategies.md
+      - api/tasks.md
+  - Python 模块 API: python-api.md

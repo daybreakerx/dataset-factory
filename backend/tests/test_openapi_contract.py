@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import json
 from pathlib import Path
+from typing import Any, cast
 
 import pytest
 from fastapi import FastAPI
@@ -38,6 +39,25 @@ def test_openapi_snapshot_matches_code(app: FastAPI) -> None:
         "openapi.json 与代码不一致——API 契约变了但快照没更新；"
         "运行 `uv run python scripts/export_openapi.py` 重新导出并提交。"
     )
+
+
+def test_operation_summaries_are_chinese(app: FastAPI) -> None:
+    """operation summary 一律取中文 docstring 首行，防止英文函数名回潮。"""
+    spec = app.openapi()
+    paths = cast(dict[str, Any], spec["paths"])
+    summaries: list[str] = []
+    for methods in paths.values():
+        if not isinstance(methods, dict):
+            continue
+        for operation in cast(dict[str, Any], methods).values():
+            item = cast(dict[str, Any], operation)
+            if "summary" in item:
+                summaries.append(str(item["summary"]))
+    assert summaries
+    assert all(
+        any("\u4e00" <= char <= "\u9fff" for char in summary) for summary in summaries
+    )
+    assert spec["paths"]["/api/endpoints"]["get"]["summary"] == "列出全部端点配置"
 
 
 def test_contract_declares_error_responses(app: FastAPI) -> None:

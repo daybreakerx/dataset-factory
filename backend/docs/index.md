@@ -12,4 +12,4 @@
 - **labeling**：打标编排引擎（组装一轮打标）。
 - **cli / api**：入口层（命令行 `dsf` / HTTP），只做翻译、不含业务逻辑。
 
-代码级接口详见 [API 参考](api.md)。
+HTTP 接口见 [接口文档](api/index.md)；代码级接口详见 [Python 模块 API](python-api.md)。

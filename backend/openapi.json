@@ -4654,7 +4654,7 @@
             "description": "Successful Response"
           }
         },
-        "summary": "List All",
+        "summary": "列出全部端点配置",
         "tags": [
           "端点配置"
         ]
@@ -4705,7 +4705,7 @@
             "description": "Validation Error"
           }
         },
-        "summary": "Create",
+        "summary": "新增一套端点配置",
         "tags": [
           "端点配置"
         ]
@@ -4747,7 +4747,7 @@
             "description": "Validation Error"
           }
         },
-        "summary": "Test Connection",
+        "summary": "测试端点连通性",
         "tags": [
           "端点配置"
         ]
@@ -4794,7 +4794,7 @@
             "description": "Validation Error"
           }
         },
-        "summary": "Remove",
+        "summary": "删除一套端点配置",
         "tags": [
           "端点配置"
         ]
@@ -4867,7 +4867,7 @@
             "description": "Validation Error"
           }
         },
-        "summary": "Update",
+        "summary": "更新一套配置的端点字段",
         "tags": [
           "端点配置"
         ]
@@ -4968,7 +4968,7 @@
             "description": "目录读取失败"
           }
         },
-        "summary": "List Directory",
+        "summary": "列出服务器当前层目录",
         "tags": [
           "服务器目录"
         ]
@@ -4990,7 +4990,7 @@
             "description": "Successful Response"
           }
         },
-        "summary": "Filesystem Capabilities",
+        "summary": "按后端环境报告能力",
         "tags": [
           "服务器目录"
         ]
@@ -5032,7 +5032,7 @@
             "description": "Validation Error"
           }
         },
-        "summary": "Create Directory",
+        "summary": "创建一层新目录，已有同名项不覆盖",
         "tags": [
           "服务器目录"
         ]
@@ -5067,7 +5067,7 @@
             "description": "Validation Error"
           }
         },
-        "summary": "Open Directory",
+        "summary": "在后端的桌面文件管理器中显示目录",
         "tags": [
           "服务器目录"
         ]
@@ -5142,7 +5142,7 @@
             "description": "Validation Error"
           }
         },
-        "summary": "Rename Directory",
+        "summary": "受理目录改名",
         "tags": [
           "服务器目录"
         ]
@@ -5191,7 +5191,7 @@
             "description": "Validation Error"
           }
         },
-        "summary": "Scan Source Directory",
+        "summary": "按「素材来源目录」预演一次导入",
         "tags": [
           "服务器目录"
         ]
@@ -5277,7 +5277,7 @@
             "description": "模型端点调用失败"
           }
         },
-        "summary": "Label",
+        "summary": "跑一轮打标",
         "tags": [
           "打标与会话"
         ]
@@ -5339,7 +5339,7 @@
             "description": "Validation Error"
           }
         },
-        "summary": "Label Stream",
+        "summary": "流式打标",
         "tags": [
           "打标与会话"
         ]
@@ -5365,7 +5365,7 @@
             "description": "Successful Response"
           }
         },
-        "summary": "List All",
+        "summary": "列出全部提示词",
         "tags": [
           "提示词库"
         ]
@@ -5405,7 +5405,7 @@
             "description": "Validation Error"
           }
         },
-        "summary": "Create",
+        "summary": "新建一条提示词",
         "tags": [
           "提示词库"
         ]
@@ -5452,7 +5452,7 @@
             "description": "Validation Error"
           }
         },
-        "summary": "Remove",
+        "summary": "删除提示词",
         "tags": [
           "提示词库"
         ]
@@ -5515,7 +5515,7 @@
             "description": "Validation Error"
           }
         },
-        "summary": "Get One",
+        "summary": "读某条提示词全文",
         "tags": [
           "提示词库"
         ]
@@ -5592,7 +5592,7 @@
             "description": "Validation Error"
           }
         },
-        "summary": "Save",
+        "summary": "覆盖保存提示词全文",
         "tags": [
           "提示词库"
         ]
@@ -5660,7 +5660,7 @@
             "description": "Validation Error"
           }
         },
-        "summary": "Rename",
+        "summary": "改显示名",
         "tags": [
           "提示词库"
         ]
@@ -5682,7 +5682,7 @@
             "description": "Successful Response"
           }
         },
-        "summary": "Service Status",
+        "summary": "报告服务运行状态",
         "tags": [
           "服务运行"
         ]
@@ -5704,7 +5704,7 @@
             "description": "Successful Response"
           }
         },
-        "summary": "Service Busy",
+        "summary": "现在关服务会不会打断事情",
         "tags": [
           "服务运行"
         ]
@@ -5750,7 +5750,7 @@
             "description": "Validation Error"
           }
         },
-        "summary": "Service Logs",
+        "summary": "运行日志尾部",
         "tags": [
           "服务运行"
         ]
@@ -5792,7 +5792,7 @@
             "description": "Content-Type 不是 application/json"
           }
         },
-        "summary": "Shutdown",
+        "summary": "请求停止服务",
         "tags": [
           "服务运行"
         ]
@@ -5853,7 +5853,7 @@
             "description": "Validation Error"
           }
         },
-        "summary": "Latest Session",
+        "summary": "最新会话快照",
         "tags": [
           "打标与会话"
         ]
@@ -5911,7 +5911,7 @@
             "description": "Validation Error"
           }
         },
-        "summary": "Delete Session Endpoint",
+        "summary": "删除一个会话",
         "tags": [
           "打标与会话"
         ]
@@ -5963,7 +5963,7 @@
             "description": "Validation Error"
           }
         },
-        "summary": "Get Session",
+        "summary": "某会话快照",
         "tags": [
           "打标与会话"
         ]
@@ -6030,7 +6030,7 @@
             "description": "Validation Error"
           }
         },
-        "summary": "Session Attachment",
+        "summary": "取会话附件的文件字节",
         "tags": [
           "打标与会话"
         ]
@@ -6105,7 +6105,7 @@
             "description": "Validation Error"
           }
         },
-        "summary": "Assign Session Strategy",
+        "summary": "改挂会话归属",
         "tags": [
           "打标与会话"
         ]
@@ -6131,7 +6131,7 @@
             "description": "Successful Response"
           }
         },
-        "summary": "List All",
+        "summary": "列出全部 skill",
         "tags": [
           "Skill 库"
         ]
@@ -6184,7 +6184,7 @@
             "description": "Validation Error"
           }
         },
-        "summary": "Import One",
+        "summary": "从本机路径导入 skill",
         "tags": [
           "Skill 库"
         ]
@@ -6237,7 +6237,7 @@
             "description": "Validation Error"
           }
         },
-        "summary": "Import Upload",
+        "summary": "从浏览器上传的文件集导入 skill 包",
         "tags": [
           "Skill 库"
         ]
@@ -6284,7 +6284,7 @@
             "description": "Validation Error"
           }
         },
-        "summary": "Remove",
+        "summary": "删除 skill",
         "tags": [
           "Skill 库"
         ]
@@ -6331,7 +6331,7 @@
             "description": "Validation Error"
           }
         },
-        "summary": "Disable",
+        "summary": "停用 skill",
         "tags": [
           "Skill 库"
         ]
@@ -6378,7 +6378,7 @@
             "description": "Validation Error"
           }
         },
-        "summary": "Enable",
+        "summary": "启用 skill",
         "tags": [
           "Skill 库"
         ]
@@ -6432,7 +6432,7 @@
             "description": "Validation Error"
           }
         },
-        "summary": "List Package Files",
+        "summary": "列出技能包内文件",
         "tags": [
           "Skill 库"
         ]
@@ -6506,7 +6506,7 @@
             "description": "Validation Error"
           }
         },
-        "summary": "Read Package File",
+        "summary": "读技能包内一个可预览文件的文本内容",
         "tags": [
           "Skill 库"
         ]
@@ -6599,7 +6599,7 @@
             "description": "Validation Error"
           }
         },
-        "summary": "Save Package File",
+        "summary": "写回现有技能文本文件",
         "tags": [
           "Skill 库"
         ]
@@ -6656,7 +6656,7 @@
             "description": "Validation Error"
           }
         },
-        "summary": "Rename",
+        "summary": "改显示名",
         "tags": [
           "Skill 库"
         ]
@@ -6682,7 +6682,7 @@
             "description": "Successful Response"
           }
         },
-        "summary": "List Library",
+        "summary": "列出全部库策略",
         "tags": [
           "策略库"
         ]
@@ -6733,7 +6733,7 @@
             "description": "Validation Error"
           }
         },
-        "summary": "Create Library Entry",
+        "summary": "新建库策略",
         "tags": [
           "策略库"
         ]
@@ -6791,7 +6791,7 @@
             "description": "Validation Error"
           }
         },
-        "summary": "Delete Library Entry",
+        "summary": "删除库策略",
         "tags": [
           "策略库"
         ]
@@ -6843,7 +6843,7 @@
             "description": "Validation Error"
           }
         },
-        "summary": "Get Library Entry",
+        "summary": "按 ID 查库策略",
         "tags": [
           "策略库"
         ]
@@ -6916,7 +6916,7 @@
             "description": "Validation Error"
           }
         },
-        "summary": "Update Library Entry",
+        "summary": "整条更新库策略",
         "tags": [
           "策略库"
         ]
@@ -6970,7 +6970,7 @@
             "description": "Validation Error"
           }
         },
-        "summary": "Copy Library Entry",
+        "summary": "复制一份",
         "tags": [
           "策略库"
         ]
@@ -7045,7 +7045,7 @@
             "description": "Validation Error"
           }
         },
-        "summary": "Rebind Library Entry",
+        "summary": "重新指定缺失引用",
         "tags": [
           "策略库"
         ]
@@ -7103,7 +7103,7 @@
             "description": "Validation Error"
           }
         },
-        "summary": "List Strategy References",
+        "summary": "列出应用了该库策略的批次",
         "tags": [
           "策略库"
         ]
@@ -7148,7 +7148,7 @@
             "description": "Validation Error"
           }
         },
-        "summary": "Get Task",
+        "summary": "轮询任务状态",
         "tags": [
           "tasks"
         ]
@@ -7193,7 +7193,7 @@
             "description": "Validation Error"
           }
         },
-        "summary": "Cancel Task",
+        "summary": "协作式取消",
         "tags": [
           "tasks"
         ]
@@ -7219,7 +7219,7 @@
             "description": "Successful Response"
           }
         },
-        "summary": "List All",
+        "summary": "列出全部登记的工作目录",
         "tags": [
           "工作目录"
         ]
@@ -7271,7 +7271,7 @@
             "description": "来源目录与工作目录相同或互为嵌套（problem+json: import-source-conflict）"
           }
         },
-        "summary": "Create Workdir",
+        "summary": "登记工作目录并受理初始导入",
         "tags": [
           "工作目录"
         ]
@@ -7357,7 +7357,7 @@
             "description": "Validation Error"
           }
         },
-        "summary": "Delete Registered Workdir",
+        "summary": "确认路径后删除整个目录",
         "tags": [
           "工作目录"
         ]
@@ -7409,7 +7409,7 @@
             "description": "Validation Error"
           }
         },
-        "summary": "Get One",
+        "summary": "按 wid 查注册表条目",
         "tags": [
           "工作目录"
         ]
@@ -7456,7 +7456,7 @@
             "description": "Validation Error"
           }
         },
-        "summary": "List Workdir Batches",
+        "summary": "列出工作目录全部批次",
         "tags": [
           "批次（策略实例）"
         ]
@@ -7530,7 +7530,7 @@
             "description": "请求体按 type 缺必填字段（FastAPI 校验）"
           }
         },
-        "summary": "Create Workdir Batch",
+        "summary": "新建批次",
         "tags": [
           "批次（策略实例）"
         ]
@@ -7586,7 +7586,7 @@
             "description": "Validation Error"
           }
         },
-        "summary": "Delete Workdir Batch",
+        "summary": "删除批次",
         "tags": [
           "批次（策略实例）"
         ]
@@ -7647,7 +7647,7 @@
             "description": "Validation Error"
           }
         },
-        "summary": "Get Batch Detail",
+        "summary": "按序号查单个批次",
         "tags": [
           "批次（策略实例）"
         ]
@@ -7719,7 +7719,7 @@
             "description": "请求体含未声明字段（组合不可改，extra=forbid）"
           }
         },
-        "summary": "Patch Batch",
+        "summary": "改名 / 描述",
         "tags": [
           "批次（策略实例）"
         ]
@@ -7782,7 +7782,7 @@
             "description": "Validation Error"
           }
         },
-        "summary": "Benchmark Batch",
+        "summary": "置位基准位",
         "tags": [
           "批次（策略实例）"
         ]
@@ -7855,7 +7855,7 @@
             "description": "Validation Error"
           }
         },
-        "summary": "Remove Batch Exclusions",
+        "summary": "把条目移出排除打包名单",
         "tags": [
           "批次（策略实例）"
         ]
@@ -7926,7 +7926,7 @@
             "description": "Validation Error"
           }
         },
-        "summary": "Add Batch Exclusions",
+        "summary": "把条目加入排除打包名单",
         "tags": [
           "批次（策略实例）"
         ]
@@ -7989,7 +7989,7 @@
             "description": "Validation Error"
           }
         },
-        "summary": "Hide Batch",
+        "summary": "停用批次",
         "tags": [
           "批次（策略实例）"
         ]
@@ -8075,7 +8075,7 @@
             "description": "导入记录 / 状态文件 / 运行流水损坏（workdir-metadata-corrupted / run-journal-corrupted）"
           }
         },
-        "summary": "List Items",
+        "summary": "条目视图",
         "tags": [
           "条目"
         ]
@@ -8158,7 +8158,7 @@
             "description": "Validation Error"
           }
         },
-        "summary": "Read Item Product",
+        "summary": "该批次某条目的产物 txt 正文",
         "tags": [
           "条目"
         ]
@@ -8221,7 +8221,7 @@
             "description": "Validation Error"
           }
         },
-        "summary": "Clear Batch Retry List",
+        "summary": "整体清空本批次的重试列表",
         "tags": [
           "跑批"
         ]
@@ -8293,7 +8293,7 @@
             "description": "有不可入列的条目（problem+json: retry-item-not-eligible），rejections 扩展字段带逐条原因；整体拒绝、不做部分入列"
           }
         },
-        "summary": "Add Batch Retry List",
+        "summary": "把条目加入重试列表",
         "tags": [
           "跑批"
         ]
@@ -8365,7 +8365,7 @@
             "description": "Validation Error"
           }
         },
-        "summary": "Remove Batch Retry List Item",
+        "summary": "把一个条目移出重试列表",
         "tags": [
           "跑批"
         ]
@@ -8449,7 +8449,7 @@
             "description": "Validation Error"
           }
         },
-        "summary": "Start Run",
+        "summary": "受理一次跑批",
         "tags": [
           "跑批"
         ]
@@ -8520,7 +8520,7 @@
             "description": "Validation Error"
           }
         },
-        "summary": "Current Run",
+        "summary": "当前运行进度快照",
         "tags": [
           "跑批"
         ]
@@ -8582,7 +8582,7 @@
             "description": "Validation Error"
           }
         },
-        "summary": "Latest Run",
+        "summary": "按批次回读最近一次磁盘记录",
         "tags": [
           "跑批"
         ]
@@ -8655,7 +8655,7 @@
             "description": "Validation Error"
           }
         },
-        "summary": "Stop Run",
+        "summary": "请求停止当前跑批",
         "tags": [
           "跑批"
         ]
@@ -8716,7 +8716,7 @@
             "description": "Validation Error"
           }
         },
-        "summary": "Stream Run",
+        "summary": "SSE 业务事件流",
         "tags": [
           "跑批"
         ]
@@ -8801,7 +8801,7 @@
             "description": "Validation Error"
           }
         },
-        "summary": "Run Text",
+        "summary": "指定运行查看日志",
         "tags": [
           "跑批"
         ]
@@ -8864,7 +8864,7 @@
             "description": "Validation Error"
           }
         },
-        "summary": "Get Batch Snapshot",
+        "summary": "只读返回已保存的全文",
         "tags": [
           "批次（策略实例）"
         ]
@@ -8927,7 +8927,7 @@
             "description": "Validation Error"
           }
         },
-        "summary": "Unbenchmark Batch",
+        "summary": "复位基准位",
         "tags": [
           "批次（策略实例）"
         ]
@@ -8990,7 +8990,7 @@
             "description": "Validation Error"
           }
         },
-        "summary": "Unhide Batch",
+        "summary": "召回已停用的批次",
         "tags": [
           "批次（策略实例）"
         ]
@@ -9163,7 +9163,7 @@
             "description": "Validation Error"
           }
         },
-        "summary": "Clean Invalid Files",
+        "summary": "受理无效文件清理",
         "tags": [
           "工作目录"
         ]
@@ -9286,7 +9286,7 @@
             "description": "Validation Error"
           }
         },
-        "summary": "Get Cleanup Preview",
+        "summary": "列出无效文件三类",
         "tags": [
           "工作目录"
         ]
@@ -9459,7 +9459,7 @@
             "description": "Validation Error"
           }
         },
-        "summary": "Clean Selected Runs",
+        "summary": "确认后清理所选运行记录",
         "tags": [
           "工作目录"
         ]
@@ -9586,7 +9586,7 @@
             "description": "Validation Error"
           }
         },
-        "summary": "Get Run Cleanup Preview",
+        "summary": "清理运行记录前列出每份名称、体积和时间",
         "tags": [
           "工作目录"
         ]
@@ -9662,7 +9662,7 @@
             "description": "Validation Error"
           }
         },
-        "summary": "Get Deletion Preview",
+        "summary": "删除前展示实际文件范围与原始素材警告",
         "tags": [
           "工作目录"
         ]
@@ -9709,7 +9709,7 @@
             "description": "Validation Error"
           }
         },
-        "summary": "List Eval",
+        "summary": "列出工作目录全部打分批次",
         "tags": [
           "评测（打分批次）"
         ]
@@ -9783,7 +9783,7 @@
             "description": "请求体缺必填字段（FastAPI 校验）"
           }
         },
-        "summary": "Create Eval",
+        "summary": "新建打分批次",
         "tags": [
           "评测（打分批次）"
         ]
@@ -9850,7 +9850,7 @@
             "description": "Validation Error"
           }
         },
-        "summary": "Delete Eval",
+        "summary": "删除打分批次",
         "tags": [
           "评测（打分批次）"
         ]
@@ -9922,7 +9922,7 @@
             "description": "Validation Error"
           }
         },
-        "summary": "Get Eval Detail",
+        "summary": "按序号查单个打分批次",
         "tags": [
           "评测（打分批次）"
         ]
@@ -10016,7 +10016,7 @@
             "description": "请求体空补丁或含未声明字段（extra=forbid）"
           }
         },
-        "summary": "Patch Eval",
+        "summary": "改名称 / 描述 / 评测配置",
         "tags": [
           "评测（打分批次）"
         ]
@@ -10131,7 +10131,7 @@
             "description": "Validation Error"
           }
         },
-        "summary": "Get Manual Scores",
+        "summary": "读当前有效的人工打分",
         "tags": [
           "评测（打分批次）"
         ]
@@ -10213,7 +10213,7 @@
             "description": "Validation Error"
           }
         },
-        "summary": "Put Manual Score",
+        "summary": "追加一条人工打分",
         "tags": [
           "评测（打分批次）"
         ]
@@ -10280,7 +10280,7 @@
             "description": "Validation Error"
           }
         },
-        "summary": "List Eval Reports",
+        "summary": "报告快照列表",
         "tags": [
           "评测（打分批次）"
         ]
@@ -10359,7 +10359,7 @@
             "description": "运行不属于该打分批次（problem+json: eval-report-mismatch）"
           }
         },
-        "summary": "Create Eval Report",
+        "summary": "从一次运行聚合报告快照",
         "tags": [
           "评测（打分批次）"
         ]
@@ -10431,7 +10431,7 @@
             "description": "Validation Error"
           }
         },
-        "summary": "Get Eval Report",
+        "summary": "读一份报告快照全文",
         "tags": [
           "评测（打分批次）"
         ]
@@ -10516,7 +10516,7 @@
             "description": "Validation Error"
           }
         },
-        "summary": "Start Eval Run",
+        "summary": "受理一次打分运行",
         "tags": [
           "评测（打分批次）"
         ]
@@ -10587,7 +10587,7 @@
             "description": "Validation Error"
           }
         },
-        "summary": "Current Eval Run",
+        "summary": "当前打分运行进度快照",
         "tags": [
           "评测（打分批次）"
         ]
@@ -10643,7 +10643,7 @@
             "description": "Validation Error"
           }
         },
-        "summary": "Stop Eval Run",
+        "summary": "请求停止当前打分运行",
         "tags": [
           "评测（打分批次）"
         ]
@@ -10704,7 +10704,7 @@
             "description": "Validation Error"
           }
         },
-        "summary": "Stream Eval Run",
+        "summary": "SSE 业务事件流",
         "tags": [
           "评测（打分批次）"
         ]
@@ -10767,7 +10767,7 @@
             "description": "Validation Error"
           }
         },
-        "summary": "Get Eval Samples",
+        "summary": "最近一次运行的题单",
         "tags": [
           "评测（打分批次）"
         ]
@@ -10864,7 +10864,7 @@
             "description": "工作目录元数据或运行流水损坏"
           }
         },
-        "summary": "Start Export",
+        "summary": "受理当前批次导出",
         "tags": [
           "导出"
         ]
@@ -10960,7 +10960,7 @@
             "description": "工作目录元数据或运行流水损坏"
           }
         },
-        "summary": "Download Export",
+        "summary": "仅下载本工具命名的完成包",
         "tags": [
           "导出"
         ]
@@ -11066,7 +11066,7 @@
             "description": "工作目录元数据或运行流水损坏"
           }
         },
-        "summary": "Get Export Plan",
+        "summary": "按当前批次返回实时计划",
         "tags": [
           "导出"
         ]
@@ -11141,7 +11141,7 @@
             "description": "Unprocessable Entity"
           }
         },
-        "summary": "Get Import Preview",
+        "summary": "导入素材弹窗「复制导入」的扫描",
         "tags": [
           "工作目录"
         ]
@@ -11199,7 +11199,7 @@
             "description": "Validation Error"
           }
         },
-        "summary": "List Imports",
+        "summary": "导入历史",
         "tags": [
           "工作目录"
         ]
@@ -11273,7 +11273,7 @@
             "description": "来源目录与工作目录相同或互为嵌套（problem+json: import-source-conflict）"
           }
         },
-        "summary": "Create Import",
+        "summary": "补充导入",
         "tags": [
           "工作目录"
         ]
@@ -11326,7 +11326,7 @@
             "description": "Validation Error"
           }
         },
-        "summary": "Rebuild Imports",
+        "summary": "重建导入记录",
         "tags": [
           "工作目录"
         ]
@@ -11399,7 +11399,7 @@
             "description": "Validation Error"
           }
         },
-        "summary": "Reimport Workdir",
+        "summary": "根据导入记录恢复缺失素材",
         "tags": [
           "工作目录"
         ]
@@ -11468,7 +11468,7 @@
             "description": "Validation Error"
           }
         },
-        "summary": "Verify Integrity",
+        "summary": "校验全部活跃批次",
         "tags": [
           "工作目录"
         ]
@@ -11543,7 +11543,7 @@
             "description": "Validation Error"
           }
         },
-        "summary": "Get Item Asset",
+        "summary": "素材原件",
         "tags": [
           "工作目录"
         ]
@@ -11629,7 +11629,7 @@
             "description": "Validation Error"
           }
         },
-        "summary": "Start Relocation",
+        "summary": "受理工作目录迁移",
         "tags": [
           "工作目录"
         ]
@@ -11802,7 +11802,7 @@
             "description": "Validation Error"
           }
         },
-        "summary": "Abandon Copy Path",
+        "summary": "②类「放弃迁移」",
         "tags": [
           "工作目录"
         ]
@@ -11975,7 +11975,7 @@
             "description": "Validation Error"
           }
         },
-        "summary": "Abandon Switchover Path",
+        "summary": "③类「放弃迁移」",
         "tags": [
           "工作目录"
         ]
@@ -12148,7 +12148,7 @@
             "description": "Validation Error"
           }
         },
-        "summary": "Retry Relocation Cleanup Path",
+        "summary": "按迁移记录重试清理旧目录",
         "tags": [
           "工作目录"
         ]
@@ -12222,7 +12222,7 @@
             "description": "Validation Error"
           }
         },
-        "summary": "Get Relocation Evidence",
+        "summary": "处置未完结迁移前取证",
         "tags": [
           "工作目录"
         ]
@@ -12291,7 +12291,7 @@
             "description": "Validation Error"
           }
         },
-        "summary": "Get Relocation Status",
+        "summary": "发现服务重启后仍需处置的副本与旧位置",
         "tags": [
           "工作目录"
         ]
@@ -12344,7 +12344,7 @@
             "description": "Validation Error"
           }
         },
-        "summary": "Scan Preview",
+        "summary": "扫描工作目录现状的发车前摘要",
         "tags": [
           "工作目录"
         ]
@@ -12420,7 +12420,7 @@
             "description": "Validation Error"
           }
         },
-        "summary": "Get Workdir Stats",
+        "summary": "当前在盘素材数量与字节数",
         "tags": [
           "工作目录"
         ]
@@ -12506,7 +12506,7 @@
             "description": "Validation Error"
           }
         },
-        "summary": "Remove Selected Unimported",
+        "summary": "确认后移出仍未登记的文件",
         "tags": [
           "工作目录"
         ]

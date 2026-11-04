@@ -1,6 +1,6 @@
 # GitHub Actions CI —— 持续集成流水线：
 # 每次 push / PR，自动跑四套 job，全绿才算过：
-#   - test（后端）：测试 + 覆盖率 + 架构契约 + ruff lint/format + pyright 类型 + pre-commit + OpenAPI 漂移检查 + docs 构建
+#   - test（后端）：测试 + 覆盖率 + 架构契约 + ruff lint/format + pyright 类型 + pre-commit + OpenAPI 漂移检查 + 接口文档生成检查 + docs 构建
 #   - frontend（前端）：Biome lint/format + tsc 类型检查 + Vitest + Vite 构建
 #   - api-contract：oasdiff 对比前后两次提交的 OpenAPI 快照，破坏性变更（ERR 级）直接挡下
 #   - e2e：Playwright 真浏览器走「页面 → HTTP → 后端 → 假模型端点」全链路
@@ -90,6 +90,11 @@ jobs:
       - name: Cleanup generated spec
         if: always()
         run: uv run python -c "import pathlib; pathlib.Path('openapi.generated.json').unlink(missing_ok=True)"
+
+      # 接口文档漂移检查：docs/api/ 必须与 openapi.json 同步；红了 = 改了契约没重新生成
+      # （修复办法：uv run python scripts/gen_api_docs.py，提交生成的文档）
+      - name: API docs generation drift check
+        run: uv run python scripts/gen_api_docs.py --check
 
       - name: Docs build (mkdocs --strict)
         run: uv run mkdocs build --strict         # 文档骨架构建（mkdocstrings 从 docstring 抽 API；--strict 把警告当错误）

@@ -1,0 +1,11 @@
+/* 中文字体优先：避免 Latin 字体回退到不含中文字形的字体，导致中英混排忽粗忽细。 */
+:root {
+  --md-text-font: "Microsoft YaHei", "PingFang SC", "Noto Sans SC", sans-serif;
+  --md-code-font: "Cascadia Mono", "Consolas", "Courier New", monospace;
+}
+
+/* 接口文档的嵌套字段靠表格里的「|- 」前缀表达层级，稍微收紧行高让长表更易扫读。 */
+.md-typeset table:not([class]) td,
+.md-typeset table:not([class]) th {
+  padding: 0.45em 0.7em;
+}
