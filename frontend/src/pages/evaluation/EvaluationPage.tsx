@@ -17,6 +17,7 @@ import { cn } from "../../lib/utils";
 import {
   type ActivityKey,
   activityProgress,
+  humanQueueOf,
   pageStateOf,
 } from "./overview/activity-model";
 import { EvalBatchSelector } from "./overview/EvalBatchSelector";
@@ -120,21 +121,18 @@ export function EvaluationPage(): ReactElement {
     reportCount,
   });
 
-  // 人工题单：全量＝参评条目全集（全量通道不落名单、前端推导，见 use-eval-overview
-  // 的 unionDoneStems）；否则随机∪定向并集（GET samples 的 random）。没跑过＝null。
+  // 人工题单：全量＝参评全集逐素材带其有产物候选（全量通道不落名单——暂存设计
+  // 口径，前端从池成员产物集推导）；否则随机∪定向并集过滤有产物候选。没跑过＝null。
   const humanQueue =
     selectedBatch === null
       ? null
-      : selectedBatch.config.human.full
-        ? data.participatingStems
-        : (data.samples?.random ?? null);
+      : humanQueueOf(data.pool, data.samples, selectedBatch.config);
 
   const manualDimension = data.manual.filter(
     (score) => score.kind === "dimension",
   ).length;
   const manualPair = data.manual.filter((score) => score.kind === "pair").length;
   const progress = activityProgress({
-    itemCount: data.itemCount ?? 0,
     config: selectedBatch?.config ?? {
       benchmark: null,
       candidates: [],
@@ -150,7 +148,8 @@ export function EvaluationPage(): ReactElement {
       judges: [],
       pairwise: false,
     },
-    humanQueueCount: humanQueue?.length ?? 0,
+    pool: data.pool,
+    humanQueue,
     manualDimension,
     manualPair,
     judgeDimensionDone: judgeDone.dim,
@@ -299,8 +298,8 @@ export function EvaluationPage(): ReactElement {
             batches={data.batches}
             strategies={data.strategies}
             samples={data.samples}
-            itemCount={data.itemCount}
-            humanQueueCount={humanQueue?.length ?? 0}
+            pool={data.pool}
+            humanQueue={humanQueue}
             onOpenSettings={() =>
               selection !== null &&
               openSettings({ wid: selection.workdirId, batchId: selectedBatch.id })
@@ -322,7 +321,7 @@ export function EvaluationPage(): ReactElement {
               <HumanDimensionView
                 wid={selection.workdirId}
                 batch={selectedBatch}
-                sampleItems={humanQueue}
+                sampleQueue={humanQueue}
                 manual={data.manual}
                 onManualChanged={() => setDataRevision((value) => value + 1)}
               />

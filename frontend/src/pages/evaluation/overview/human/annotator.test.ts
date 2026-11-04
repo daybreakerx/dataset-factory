@@ -24,13 +24,15 @@ describe("blindOrder", () => {
 });
 
 describe("dimensionTasks", () => {
-  it("题单 × 候选展开、每素材槽号 1..n 连续", () => {
-    const tasks = dimensionTasks(["i1", "i2"], [2, 3, 4]);
-    expect(tasks).toHaveLength(6);
-    for (const item of ["i1", "i2"]) {
-      const slots = tasks.filter((t) => t.item === item).map((t) => t.slot);
-      expect([...slots].sort((a, b) => a - b)).toEqual([1, 2, 3]);
-    }
+  it("题单条目按各自候选展开、每素材槽号 1..n 连续", () => {
+    const tasks = dimensionTasks([
+      { item: "i1", candidates: [2, 3, 4] },
+      { item: "i2", candidates: [2] },
+    ]);
+    expect(tasks).toHaveLength(4);
+    const slots = tasks.filter((t) => t.item === "i1").map((t) => t.slot);
+    expect([...slots].sort((a, b) => a - b)).toEqual([1, 2, 3]);
+    expect(tasks.find((t) => t.item === "i2")?.slot).toBe(1);
     // 真身批次号全部在场（提交用），界面只显示槽号。
     expect(new Set(tasks.map((t) => t.batch))).toEqual(new Set([2, 3, 4]));
   });

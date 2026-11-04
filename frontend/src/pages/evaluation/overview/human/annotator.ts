@@ -66,16 +66,15 @@ export interface DimensionTask {
   slot: number;
 }
 
-/** 题单 × 候选 → 任务队列（每素材独立盲化）。 */
+/** 题单条目（素材 × 该素材有产物的被测候选）→ 任务队列（每素材独立盲化）。 */
 export function dimensionTasks(
-  items: readonly string[],
-  candidates: readonly number[],
+  queue: readonly { item: string; candidates: readonly number[] }[],
 ): DimensionTask[] {
   const tasks: DimensionTask[] = [];
-  for (const item of items) {
-    const ordered = blindOrder(item, [...candidates]);
+  for (const entry of queue) {
+    const ordered = blindOrder(entry.item, [...entry.candidates]);
     ordered.forEach((batch, slotIndex) => {
-      tasks.push({ item, batch, slot: slotIndex + 1 });
+      tasks.push({ item: entry.item, batch, slot: slotIndex + 1 });
     });
   }
   return tasks;

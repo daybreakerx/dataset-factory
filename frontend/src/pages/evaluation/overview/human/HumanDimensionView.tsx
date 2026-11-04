@@ -25,8 +25,9 @@ import {
 interface Props {
   wid: string;
   batch: EvalBatchView;
-  /** 题单（随机∪定向并集）；null＝还没跑过（人工样本尚未生成）。 */
-  sampleItems: string[] | null;
+  /** 题单（全量＝参评全集、否则随机∪定向并集；条目只带该素材**有产物**的
+   * 被测候选）；null＝还没跑过或产物未知（人工样本尚未生成）。 */
+  sampleQueue: { item: string; candidates: number[] }[] | null;
   manual: ManualScoreView[];
   onManualChanged: () => void;
 }
@@ -37,14 +38,13 @@ const taskKey = (item: string, batch: number) => `${item}::${batch}`;
 export function HumanDimensionView({
   wid,
   batch,
-  sampleItems,
+  sampleQueue,
   manual,
   onManualChanged,
 }: Props) {
   const tasks = useMemo(
-    () =>
-      sampleItems === null ? [] : dimensionTasks(sampleItems, batch.config.candidates),
-    [sampleItems, batch.config.candidates],
+    () => (sampleQueue === null ? [] : dimensionTasks(sampleQueue)),
+    [sampleQueue],
   );
   // 既有记录：item × batch → 打分形状（带入面板与完成分组）。
   const doneMap = useMemo(() => {
@@ -178,7 +178,7 @@ export function HumanDimensionView({
     [],
   );
 
-  if (sampleItems === null || sampleItems.length === 0) {
+  if (sampleQueue === null || sampleQueue.length === 0) {
     return (
       <section className="mt-2 rounded-xl border border-border bg-card p-8 text-center shadow-(--sh-1)">
         <h2 className="text-t-xl font-medium text-text-1">人工样本尚未生成</h2>

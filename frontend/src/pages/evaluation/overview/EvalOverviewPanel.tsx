@@ -11,9 +11,11 @@ import type { components } from "../../../api-types.gen";
 import { Button } from "../../../components/ui/button";
 import {
   type EvalPageState,
+  type HumanQueueItem,
   humanTotals,
   judgeDimensionTotal,
   judgePairTotal,
+  type PoolMember,
   STATE_BADGE,
 } from "./activity-model";
 
@@ -50,8 +52,8 @@ export function EvalOverviewPanel({
   batches,
   strategies,
   samples,
-  itemCount,
-  humanQueueCount,
+  pool,
+  humanQueue,
   onOpenSettings,
 }: {
   batch: EvalBatchView;
@@ -59,9 +61,10 @@ export function EvalOverviewPanel({
   batches: BatchView[];
   strategies: StrategyView[];
   samples: EvalSamplesView | null;
-  itemCount: number | null;
-  /** 人工题单长度（全量＝参评全集，否则随机∪定向并集；没跑过＝0）。 */
-  humanQueueCount: number;
+  /** 池成员产物集（null＝条目视图未知，总量行按 0 呈现并视为未知）。 */
+  pool: PoolMember[] | null;
+  /** 人工题单（全量＝参评全集，否则随机∪定向并集；null＝没跑过/未知）。 */
+  humanQueue: HumanQueueItem[] | null;
   /** 进评测设置（概览行尾 ghost 钮，编辑当前打分批次）。 */
   onOpenSettings: () => void;
 }): ReactElement {
@@ -87,8 +90,8 @@ export function EvalOverviewPanel({
         : `${dimension.name}（1–5）`,
     )
     .join("、");
-  const count = itemCount ?? 0;
-  const human = humanTotals(humanQueueCount, config);
+  const known = pool !== null;
+  const human = humanTotals(humanQueue ?? [], pool, config);
   const targetedCount = (() => {
     const targeted = samples?.targeted;
     if (targeted === null || targeted === undefined) return 0;
@@ -145,16 +148,16 @@ export function EvalOverviewPanel({
         <Row
           label="judge 维度分"
           value={
-            config.dimension_scoring && itemCount !== null
-              ? `${judgeDimensionTotal(count, config)} 条`
+            config.dimension_scoring && known
+              ? `${judgeDimensionTotal(pool ?? [], config)} 条`
               : "未启用"
           }
         />
         <Row
           label="judge 对比"
           value={
-            config.pairwise && itemCount !== null
-              ? `${judgePairTotal(count, config)} 对`
+            config.pairwise && known
+              ? `${judgePairTotal(pool ?? [], config)} 对`
               : "未启用"
           }
         />
@@ -162,7 +165,7 @@ export function EvalOverviewPanel({
           label="人工样本"
           value={
             config.human.full
-              ? `${humanQueueCount} 题（全量）`
+              ? `${humanQueue?.length ?? 0} 题（全量）`
               : samples === null || samples.random.length === 0
                 ? "未启用"
                 : `${samples.random.length} 题（定向含 ${targetedCount}）`

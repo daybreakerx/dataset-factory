@@ -6,6 +6,7 @@
  * 模式显隐读数；对数与题数的计法＝PRD（判定按「对」计、题＝一条素材）。
  */
 
+import type { EvalSamplesView } from "../../../api/eval";
 import type { components } from "../../../api-types.gen";
 
 export type EvalConfig = components["schemas"]["EvalConfigPayload"];
@@ -35,40 +36,138 @@ export function poolSize(config: EvalConfig): number {
   return config.candidates.length + (config.benchmark === null ? 0 : 1);
 }
 
-/** 每素材对数＝C(pool, 2)。 */
+/** 每素材对数上限＝C(pool, 2)（实际对数按各条目有产物的池成员数计）。 */
 export function pairsPerItem(config: EvalConfig): number {
   const pool = poolSize(config);
   return (pool * (pool - 1)) / 2;
 }
 
-/** judge 维度总量＝条目 × 候选 × 裁判（调用量＝判定量）。 */
-export function judgeDimensionTotal(itemCount: number, config: EvalConfig): number {
-  if (!config.dimension_scoring) return 0;
-  return itemCount * config.candidates.length * config.judges.length;
+/**
+ * 池成员（一个被测或基准批次）的产物素材集——总量推导的原子输入。与 runner
+ * 的参评规则对齐：产物按「素材×批次」逐对存在（status=done＝该批次有 caption），
+ * 没有产物的候选不产生判定量，也不进人工题单。
+ */
+export interface PoolMember {
+  /** 批次序号（sN 的 N）。 */
+  seq: number;
+  /** 是被测批次（true）还是基准批次（false）。 */
+  isCandidate: boolean;
+  /** 该批次有产物的素材主干集合。 */
+  done: ReadonlySet<string>;
 }
 
-/** judge 对比总量＝对数（按对计，双序不加倍）；子采样上限（对数）时收口。 */
-export function judgePairTotal(itemCount: number, config: EvalConfig): number {
+/** 参评条目全集（任一池成员有产物的素材主干并集）。 */
+export function participatingStemsOf(members: readonly PoolMember[]): Set<string> {
+  const all = new Set<string>();
+  for (const member of members) {
+    for (const stem of member.done) all.add(stem);
+  }
+  return all;
+}
+
+/**
+ * judge 维度总量＝Σ 各被测批次产物数 × 裁判（与 runner 按产物逐对计数一致，
+ * 不是条目数×候选数——候选没跑完打标时后者会虚高）。
+ */
+export function judgeDimensionTotal(
+  members: readonly PoolMember[],
+  config: EvalConfig,
+): number {
+  if (!config.dimension_scoring) return 0;
+  let done = 0;
+  for (const member of members) {
+    if (member.isCandidate) done += member.done.size;
+  }
+  return done * config.judges.length;
+}
+
+/** judge 对比总量＝Σ 每条目 C(k, 2)（k＝该条目有产物的池成员数，含基准）× 裁判；
+ * 子采样上限（对数）时收口；双序不加倍（按对计）。 */
+export function judgePairTotal(
+  members: readonly PoolMember[],
+  config: EvalConfig,
+): number {
   if (!config.pairwise) return 0;
-  const all = itemCount * pairsPerItem(config);
+  let pairs = 0;
+  for (const stem of participatingStemsOf(members)) {
+    let k = 0;
+    for (const member of members) {
+      if (member.done.has(stem)) k += 1;
+    }
+    pairs += (k * (k - 1)) / 2;
+  }
   const limit = config.pairwise_settings?.limit ?? null;
-  const pairs = limit === null ? all : Math.min(all, limit);
+  if (limit !== null) pairs = Math.min(pairs, limit);
   return pairs * config.judges.length;
 }
 
-/** 人工两路总量：题单 × 每题候选数 / × 每题对数。题单口径＝全量时参评条目
- * 全集（全量通道不落名单，见暂存设计「人工样本题单随运行留痕」）、否则
- * 随机∪定向并集（GET samples 的 random 字段）——由页面层算好队列再传长度。 */
+/** 人工题单条目：一个素材 × 该素材**有产物**的被测候选（盲化与提交按对进行）。 */
+export interface HumanQueueItem {
+  item: string;
+  /** 该素材有产物的被测批次序号（界面盲化，提交时用真身）。 */
+  candidates: number[];
+}
+
+/**
+ * 人工题单：全量＝参评全集逐素材带其有产物候选（全量通道不落名单——暂存设计
+ * 口径，在此推导）；否则随机∪定向并集（GET samples 的 random）过滤出有产物
+ * 候选。samples 为 null（没跑过）＝null；pool 未知＝null。
+ */
+export function humanQueueOf(
+  members: readonly PoolMember[] | null,
+  samples: EvalSamplesView | null,
+  config: EvalConfig,
+): HumanQueueItem[] | null {
+  if (members === null) return null;
+  const candidatesOf = (stem: string): number[] => {
+    const list: number[] = [];
+    for (const member of members) {
+      if (member.isCandidate && member.done.has(stem)) list.push(member.seq);
+    }
+    return list;
+  };
+  if (config.human.full) {
+    const queue: HumanQueueItem[] = [];
+    for (const stem of [...participatingStemsOf(members)].sort()) {
+      const candidates = candidatesOf(stem);
+      if (candidates.length > 0) queue.push({ item: stem, candidates });
+    }
+    return queue;
+  }
+  if (samples === null) return null;
+  const queue: HumanQueueItem[] = [];
+  for (const stem of samples.random) {
+    const candidates = candidatesOf(stem);
+    if (candidates.length > 0) queue.push({ item: stem, candidates });
+  }
+  return queue;
+}
+
+/** 人工两路总量：题单 Σ 每题有产物候选数（维度）／Σ 每题 C(k,2)（对比，k＝
+ * 该题有产物的池成员数含基准）。题单由 humanQueueOf 推导（全量＝参评全集）。 */
 export function humanTotals(
-  queueCount: number,
+  queue: readonly HumanQueueItem[],
+  members: readonly PoolMember[] | null,
   config: EvalConfig,
 ): { dimension: number; pair: number } {
-  return {
-    dimension: config.human.dimension_manual
-      ? queueCount * config.candidates.length
-      : 0,
-    pair: config.human.pairwise_manual ? queueCount * pairsPerItem(config) : 0,
+  if (members === null) return { dimension: 0, pair: 0 };
+  const poolCountOf = (stem: string): number => {
+    let k = 0;
+    for (const member of members) {
+      if (member.done.has(stem)) k += 1;
+    }
+    return k;
   };
+  let dimension = 0;
+  let pair = 0;
+  for (const entry of queue) {
+    if (config.human.dimension_manual) dimension += entry.candidates.length;
+    if (config.human.pairwise_manual) {
+      const k = poolCountOf(entry.item);
+      pair += (k * (k - 1)) / 2;
+    }
+  }
+  return { dimension, pair };
 }
 
 /**
@@ -77,10 +176,11 @@ export function humanTotals(
  * 读数归零——滑块页签随评测模式与人工设置显隐，不在本函数判定。
  */
 export function activityProgress(input: {
-  itemCount: number;
   config: EvalConfig;
-  /** 人工题单长度（全量＝参评条目全集；否则随机∪定向并集；没跑过＝0）。 */
-  humanQueueCount: number;
+  /** 池成员产物集（null＝未知，总量按 0 呈现）。 */
+  pool: PoolMember[] | null;
+  /** 人工题单（humanQueueOf 的产物；null＝没跑过或未知）。 */
+  humanQueue: HumanQueueItem[] | null;
   /** 人工打分记录（已按 kind 分好组）。 */
   manualDimension: number;
   manualPair: number;
@@ -89,15 +189,16 @@ export function activityProgress(input: {
   /** SSE 累计：judge 对比成功数。 */
   judgePairDone: number;
 }): Record<ActivityKey, ActivityProgress> {
-  const human = humanTotals(input.humanQueueCount, input.config);
+  const members = input.pool ?? [];
+  const human = humanTotals(input.humanQueue ?? [], input.pool, input.config);
   return {
     "judge-dim": {
       done: input.judgeDimensionDone,
-      total: judgeDimensionTotal(input.itemCount, input.config),
+      total: judgeDimensionTotal(members, input.config),
     },
     "judge-pair": {
       done: input.judgePairDone,
-      total: judgePairTotal(input.itemCount, input.config),
+      total: judgePairTotal(members, input.config),
     },
     "human-dim": { done: input.manualDimension, total: human.dimension },
     "human-pair": { done: input.manualPair, total: human.pair },

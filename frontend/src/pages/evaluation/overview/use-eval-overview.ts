@@ -1,6 +1,6 @@
 /**
  * 评测概览的取数链：选中打分批次后装载概览三区与活动滑块要用的全部只读数据
- * ——打标批次（sN 名）、裁判策略名、题单与人工进度、人工打分计数、素材总数。
+ * ——打标批次（sN 名）、裁判策略名、题单与人工进度、人工打分计数、条目产物集。
  * 全部只读、并发装载、单点失败不拦页面（对应区降级为「读取失败」）。
  */
 import { useEffect, useState } from "react";
@@ -11,6 +11,7 @@ import type {
   ManualScoreView,
 } from "../../../api/eval";
 import type { components } from "../../../api-types.gen";
+import type { PoolMember } from "./activity-model";
 
 type BatchView = components["schemas"]["BatchView"];
 type StrategyView = components["schemas"]["StrategyView"];
@@ -23,10 +24,11 @@ export interface EvalOverviewData {
   manual: ManualScoreView[];
   /** 首个成功装载的被测批次条目行（条目浏览列的数据源）。 */
   items: ItemRowView[] | null;
-  /** 参评条目数（任一被测批次有产物的条目并集）——judge 总量与题数上限同源。 */
+  /** 参评条目数（任一池成员有产物的条目并集）——人工抽检题数上限同源。 */
   itemCount: number | null;
-  /** 参评条目主干并集（全量人工题单的数据源；全视图失败＝null）。 */
-  participatingStems: string[] | null;
+  /** 池成员（被测＋基准）各自的产物素材集——judge 两路总量与人工题单的数据源；
+   * 全部被测批次视图读取失败＝null（未知）。基准视图失败按空集降级（只影响对比总量）。 */
+  pool: PoolMember[] | null;
 }
 
 const EMPTY: EvalOverviewData = {
@@ -36,29 +38,28 @@ const EMPTY: EvalOverviewData = {
   manual: [],
   items: null,
   itemCount: null,
-  participatingStems: null,
+  pool: null,
 };
 
 /** listItems 的返回形状（helper 的入参类型）。 */
 type ItemsView = Awaited<ReturnType<typeof api.listItems>>;
 
 /**
- * 参评条目全集＝各被测批次条目状态为 done（有产物 caption）的素材主干并集——
- * 与后端 runner 的参评规则对齐（无任何 caption 的素材不参评）。全量通道不落
- * 名单（暂存设计口径），人工题单在此推导。
+ * 从条目视图取「有产物」素材集（status=done＝该批次有 caption）——与 runner
+ * 的参评规则对齐：无任何 caption 的素材不参评，按「素材×批次」逐对计数。
  */
-export function unionDoneStems(views: readonly (ItemsView | null)[]): string[] {
+export function doneStemsOf(view: ItemsView | null): Set<string> {
   const stems = new Set<string>();
-  for (const view of views) {
-    if (view === null) continue;
-    for (const row of Object.values(view.groups).flat()) {
-      if (row.status === "done") stems.add(row.item);
-    }
+  if (view === null) return stems;
+  for (const row of Object.values(view.groups).flat()) {
+    if (row.status === "done") stems.add(row.item);
   }
-  return [...stems].sort();
+  return stems;
 }
 
-/** 装载概览数据；batch 为 null（无选择）时清空。 */
+/**
+ * 装载概览数据；batch 为 null（无选择）时清空。
+ */
 export function useEvalOverviewData(
   wid: string | null,
   batch: EvalBatchView | null,
@@ -90,17 +91,30 @@ export function useEvalOverviewData(
             .listManualScores(activeWid, activeBatch.id)
             .catch(() => [] as ManualScoreView[]),
         ]);
-        // 条目视图按被测批次各取一份：浏览列用首个成功视图，参评全集取
-        // 「任一批次有产物」的并集（单批失败不拖垮整体，全失败才算未知）。
-        const itemViews = await Promise.all(
-          activeBatch.config.candidates.map((seq) =>
-            api.listItems(activeWid, `s${seq}`).catch(() => null),
-          ),
+        // 条目视图按池成员（被测＋基准）各取一份：浏览列用首个成功视图，产物集
+        // 逐成员提取（单批失败不拖垮整体，被测全失败才算未知）。
+        const benchmarkSeq = activeBatch.config.benchmark;
+        const seqs: { seq: number; isCandidate: boolean }[] = [
+          ...activeBatch.config.candidates.map((seq) => ({
+            seq,
+            isCandidate: true,
+          })),
+          ...(benchmarkSeq === null || benchmarkSeq === undefined
+            ? []
+            : [{ seq: benchmarkSeq, isCandidate: false }]),
+        ];
+        const views = await Promise.all(
+          seqs.map(({ seq }) => api.listItems(activeWid, `s${seq}`).catch(() => null)),
         );
-        const firstView = itemViews.find((view) => view !== null) ?? null;
+        const pool = seqs.map(({ seq, isCandidate }, index) => ({
+          seq,
+          isCandidate,
+          done: doneStemsOf(views[index] ?? null),
+        }));
+        const firstView = views.find((view) => view !== null) ?? null;
         const items =
           firstView === null ? null : Object.values(firstView.groups).flat();
-        const participatingStems = unionDoneStems(itemViews);
+        const itemCount = firstView === null ? null : participatingCount(pool);
         if (cancelled) return;
         setData({
           batches,
@@ -108,8 +122,8 @@ export function useEvalOverviewData(
           samples,
           manual,
           items,
-          itemCount: firstView === null ? null : participatingStems.length,
-          participatingStems: firstView === null ? null : participatingStems,
+          itemCount,
+          pool: firstView === null ? null : pool,
         });
       } catch (reason) {
         if (cancelled) return;
@@ -124,4 +138,13 @@ export function useEvalOverviewData(
   }, [wid, batch, revision + inner]);
 
   return { data, loadError, reload: () => setInner((value) => value + 1) };
+}
+
+/** 参评条目数＝任一池成员有产物的条目并集大小。 */
+function participatingCount(pool: readonly PoolMember[]): number {
+  const all = new Set<string>();
+  for (const member of pool) {
+    for (const stem of member.done) all.add(stem);
+  }
+  return all.size;
 }

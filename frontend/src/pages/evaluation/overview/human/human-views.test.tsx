@@ -165,7 +165,7 @@ describe("HumanDimensionView", () => {
       <HumanDimensionView
         wid="wd-1"
         batch={batch}
-        sampleItems={["img_0017"]}
+        sampleQueue={[{ item: "img_0017", candidates: [2, 3] }]}
         manual={manual}
         onManualChanged={vi.fn()}
       />,
