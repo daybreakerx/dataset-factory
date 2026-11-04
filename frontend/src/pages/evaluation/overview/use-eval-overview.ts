@@ -21,9 +21,12 @@ export interface EvalOverviewData {
   strategies: StrategyView[];
   samples: EvalSamplesView | null;
   manual: ManualScoreView[];
-  /** 首个被测批次的条目行（条目标左列与素材总数同源）。 */
+  /** 首个成功装载的被测批次条目行（条目浏览列的数据源）。 */
   items: ItemRowView[] | null;
+  /** 参评条目数（任一被测批次有产物的条目并集）——judge 总量与题数上限同源。 */
   itemCount: number | null;
+  /** 参评条目主干并集（全量人工题单的数据源；全视图失败＝null）。 */
+  participatingStems: string[] | null;
 }
 
 const EMPTY: EvalOverviewData = {
@@ -33,7 +36,27 @@ const EMPTY: EvalOverviewData = {
   manual: [],
   items: null,
   itemCount: null,
+  participatingStems: null,
 };
+
+/** listItems 的返回形状（helper 的入参类型）。 */
+type ItemsView = Awaited<ReturnType<typeof api.listItems>>;
+
+/**
+ * 参评条目全集＝各被测批次条目状态为 done（有产物 caption）的素材主干并集——
+ * 与后端 runner 的参评规则对齐（无任何 caption 的素材不参评）。全量通道不落
+ * 名单（暂存设计口径），人工题单在此推导。
+ */
+export function unionDoneStems(views: readonly (ItemsView | null)[]): string[] {
+  const stems = new Set<string>();
+  for (const view of views) {
+    if (view === null) continue;
+    for (const row of Object.values(view.groups).flat()) {
+      if (row.status === "done") stems.add(row.item);
+    }
+  }
+  return [...stems].sort();
+}
 
 /** 装载概览数据；batch 为 null（无选择）时清空。 */
 export function useEvalOverviewData(
@@ -67,17 +90,17 @@ export function useEvalOverviewData(
             .listManualScores(activeWid, activeBatch.id)
             .catch(() => [] as ManualScoreView[]),
         ]);
-        // 素材清单与总数取首个被测批次的条目视图（各候选同素材，任一批次即全集）。
-        const firstCandidate =
-          activeBatch.config.candidates[0] === undefined
-            ? null
-            : `s${activeBatch.config.candidates[0]}`;
-        const items = await (firstCandidate === null
-          ? Promise.resolve([] as ItemRowView[])
-          : api
-              .listItems(activeWid, firstCandidate)
-              .then((view) => Object.values(view.groups).flat())
-              .catch(() => null));
+        // 条目视图按被测批次各取一份：浏览列用首个成功视图，参评全集取
+        // 「任一批次有产物」的并集（单批失败不拖垮整体，全失败才算未知）。
+        const itemViews = await Promise.all(
+          activeBatch.config.candidates.map((seq) =>
+            api.listItems(activeWid, `s${seq}`).catch(() => null),
+          ),
+        );
+        const firstView = itemViews.find((view) => view !== null) ?? null;
+        const items =
+          firstView === null ? null : Object.values(firstView.groups).flat();
+        const participatingStems = unionDoneStems(itemViews);
         if (cancelled) return;
         setData({
           batches,
@@ -85,7 +108,8 @@ export function useEvalOverviewData(
           samples,
           manual,
           items,
-          itemCount: items === null ? null : items.length,
+          itemCount: firstView === null ? null : participatingStems.length,
+          participatingStems: firstView === null ? null : participatingStems,
         });
       } catch (reason) {
         if (cancelled) return;

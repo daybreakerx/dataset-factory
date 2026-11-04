@@ -67,12 +67,11 @@ describe("judge 总量", () => {
 
 describe("人工总量与进度汇总", () => {
   it("题单并集×候选／×对数；未开的活动读数归零", () => {
-    const samples = { random: ["a", "b"], run_id: "r1", progress: {}, targeted: null };
-    expect(humanTotals(samples, config({ benchmark: 1 }))).toEqual({
+    expect(humanTotals(2, config({ benchmark: 1 }))).toEqual({
       dimension: 6,
       pair: 12,
     });
-    expect(humanTotals(null, config({}))).toEqual({ dimension: 0, pair: 0 });
+    expect(humanTotals(0, config({}))).toEqual({ dimension: 0, pair: 0 });
     const off = config({
       human: {
         dimension_manual: false,
@@ -85,7 +84,7 @@ describe("人工总量与进度汇总", () => {
     const progress = activityProgress({
       itemCount: 10,
       config: off,
-      samples,
+      humanQueueCount: 2,
       manualDimension: 3,
       manualPair: 2,
       judgeDimensionDone: 5,

@@ -51,6 +51,7 @@ export function EvalOverviewPanel({
   strategies,
   samples,
   itemCount,
+  humanQueueCount,
   onOpenSettings,
 }: {
   batch: EvalBatchView;
@@ -59,6 +60,8 @@ export function EvalOverviewPanel({
   strategies: StrategyView[];
   samples: EvalSamplesView | null;
   itemCount: number | null;
+  /** 人工题单长度（全量＝参评全集，否则随机∪定向并集；没跑过＝0）。 */
+  humanQueueCount: number;
   /** 进评测设置（概览行尾 ghost 钮，编辑当前打分批次）。 */
   onOpenSettings: () => void;
 }): ReactElement {
@@ -85,7 +88,7 @@ export function EvalOverviewPanel({
     )
     .join("、");
   const count = itemCount ?? 0;
-  const human = humanTotals(samples, config);
+  const human = humanTotals(humanQueueCount, config);
   const targetedCount = (() => {
     const targeted = samples?.targeted;
     if (targeted === null || targeted === undefined) return 0;
@@ -158,9 +161,11 @@ export function EvalOverviewPanel({
         <Row
           label="人工样本"
           value={
-            samples === null || samples.random.length === 0
-              ? "未启用"
-              : `${samples.random.length} 题（定向含 ${targetedCount}）`
+            config.human.full
+              ? `${humanQueueCount} 题（全量）`
+              : samples === null || samples.random.length === 0
+                ? "未启用"
+                : `${samples.random.length} 题（定向含 ${targetedCount}）`
           }
         />
         <Row label="人工对比" value={human.pair > 0 ? `${human.pair} 对` : "未启用"} />

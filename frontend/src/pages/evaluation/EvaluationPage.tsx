@@ -120,6 +120,15 @@ export function EvaluationPage(): ReactElement {
     reportCount,
   });
 
+  // 人工题单：全量＝参评条目全集（全量通道不落名单、前端推导，见 use-eval-overview
+  // 的 unionDoneStems）；否则随机∪定向并集（GET samples 的 random）。没跑过＝null。
+  const humanQueue =
+    selectedBatch === null
+      ? null
+      : selectedBatch.config.human.full
+        ? data.participatingStems
+        : (data.samples?.random ?? null);
+
   const manualDimension = data.manual.filter(
     (score) => score.kind === "dimension",
   ).length;
@@ -141,7 +150,7 @@ export function EvaluationPage(): ReactElement {
       judges: [],
       pairwise: false,
     },
-    samples: data.samples,
+    humanQueueCount: humanQueue?.length ?? 0,
     manualDimension,
     manualPair,
     judgeDimensionDone: judgeDone.dim,
@@ -291,6 +300,7 @@ export function EvaluationPage(): ReactElement {
             strategies={data.strategies}
             samples={data.samples}
             itemCount={data.itemCount}
+            humanQueueCount={humanQueue?.length ?? 0}
             onOpenSettings={() =>
               selection !== null &&
               openSettings({ wid: selection.workdirId, batchId: selectedBatch.id })
@@ -312,7 +322,7 @@ export function EvaluationPage(): ReactElement {
               <HumanDimensionView
                 wid={selection.workdirId}
                 batch={selectedBatch}
-                sampleItems={data.samples?.random ?? null}
+                sampleItems={humanQueue}
                 manual={data.manual}
                 onManualChanged={() => setDataRevision((value) => value + 1)}
               />

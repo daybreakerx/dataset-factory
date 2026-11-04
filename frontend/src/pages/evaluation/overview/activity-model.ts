@@ -6,7 +6,6 @@
  * 模式显隐读数；对数与题数的计法＝PRD（判定按「对」计、题＝一条素材）。
  */
 
-import type { EvalSamplesView } from "../../../api/eval";
 import type { components } from "../../../api-types.gen";
 
 export type EvalConfig = components["schemas"]["EvalConfigPayload"];
@@ -57,15 +56,18 @@ export function judgePairTotal(itemCount: number, config: EvalConfig): number {
   return pairs * config.judges.length;
 }
 
-/** 人工两路总量：题单（随机∪定向并集）× 每题候选数 / × 每题对数。 */
+/** 人工两路总量：题单 × 每题候选数 / × 每题对数。题单口径＝全量时参评条目
+ * 全集（全量通道不落名单，见暂存设计「人工样本题单随运行留痕」）、否则
+ * 随机∪定向并集（GET samples 的 random 字段）——由页面层算好队列再传长度。 */
 export function humanTotals(
-  samples: EvalSamplesView | null,
+  queueCount: number,
   config: EvalConfig,
 ): { dimension: number; pair: number } {
-  const items = samples?.random.length ?? 0;
   return {
-    dimension: config.human.dimension_manual ? items * config.candidates.length : 0,
-    pair: config.human.pairwise_manual ? items * pairsPerItem(config) : 0,
+    dimension: config.human.dimension_manual
+      ? queueCount * config.candidates.length
+      : 0,
+    pair: config.human.pairwise_manual ? queueCount * pairsPerItem(config) : 0,
   };
 }
 
@@ -77,7 +79,8 @@ export function humanTotals(
 export function activityProgress(input: {
   itemCount: number;
   config: EvalConfig;
-  samples: EvalSamplesView | null;
+  /** 人工题单长度（全量＝参评条目全集；否则随机∪定向并集；没跑过＝0）。 */
+  humanQueueCount: number;
   /** 人工打分记录（已按 kind 分好组）。 */
   manualDimension: number;
   manualPair: number;
@@ -86,7 +89,7 @@ export function activityProgress(input: {
   /** SSE 累计：judge 对比成功数。 */
   judgePairDone: number;
 }): Record<ActivityKey, ActivityProgress> {
-  const human = humanTotals(input.samples, input.config);
+  const human = humanTotals(input.humanQueueCount, input.config);
   return {
     "judge-dim": {
       done: input.judgeDimensionDone,
