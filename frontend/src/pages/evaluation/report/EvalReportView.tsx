@@ -111,7 +111,7 @@ export function EvalReportView({ wid, batch, batches, reports, onBack }: Props) 
           评测报告
         </h1>
         {reports.length > 0 && (
-          <span className="rounded-full bg-muted px-3 py-1 text-t-sm text-text-2">
+          <span className="rounded-full border border-border bg-card px-3 py-1 text-t-sm text-text-2">
             {batch.id} · {batch.name} · {reportId === null ? "未选报告" : reportId}
           </span>
         )}
@@ -141,6 +141,18 @@ export function EvalReportView({ wid, batch, batches, reports, onBack }: Props) 
         >
           <DownloadIcon />
           导出报告
+        </Button>
+        <Button
+          variant="ghost"
+          size="lg"
+          disabled={report === null}
+          onClick={() => {
+            void navigator.clipboard
+              .writeText(JSON.stringify(report, null, 2))
+              .catch(() => undefined);
+          }}
+        >
+          复制报告
         </Button>
       </header>
       {error !== "" && (
@@ -542,7 +554,7 @@ function ReproLayer({
         {pills.map((pill) => (
           <span
             key={pill}
-            className="rounded-full bg-muted px-3 py-1 text-t-sm text-text-2"
+            className="rounded-full border border-border bg-card px-3 py-1 text-t-sm text-text-2"
           >
             {pill}
           </span>

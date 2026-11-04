@@ -134,7 +134,7 @@ export function humanQueueOf(
     }
     return queue;
   }
-  if (samples === null) return null;
+  if (samples === null || samples.run_id === null) return null;
   const queue: HumanQueueItem[] = [];
   for (const stem of samples.random) {
     const candidates = candidatesOf(stem);

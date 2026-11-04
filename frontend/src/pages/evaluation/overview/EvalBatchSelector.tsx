@@ -57,13 +57,6 @@ export function EvalBatchSelector({
     >
       <DropdownMenuTrigger asChild>
         <Button variant="secondary" size="lg" className="max-w-[420px] min-w-0">
-          {selected !== null && (
-            <span
-              role="img"
-              aria-label="批次状态"
-              className={cn("size-2 shrink-0 rounded-full bg-current", statusClass)}
-            />
-          )}
           <span className="min-w-0 truncate">
             {selected === null ? (
               "选择打分批次"
@@ -76,6 +69,16 @@ export function EvalBatchSelector({
               </>
             )}
           </span>
+          {selected !== null && (
+            <span
+              role="img"
+              aria-label="批次状态"
+              className={cn(
+                "size-2 shrink-0 rounded-full border-2 border-current bg-card",
+                statusClass,
+              )}
+            />
+          )}
           <ChevronDownIcon />
         </Button>
       </DropdownMenuTrigger>

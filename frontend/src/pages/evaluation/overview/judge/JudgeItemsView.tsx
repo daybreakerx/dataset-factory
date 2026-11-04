@@ -9,11 +9,13 @@
  * 随端点走查定形（任务线在案）。
  */
 import {
-  ChevronDownIcon,
-  ChevronUpIcon,
+  ArrowDownIcon,
+  ArrowUpIcon,
+  ExternalLinkIcon,
   FileIcon,
   FilmIcon,
   ImageIcon,
+  SearchIcon,
 } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import { api } from "../../../../api";
@@ -231,13 +233,14 @@ export function JudgeItemsView({
       <aside className="flex w-[248px] shrink-0 flex-col border-r border-border">
         <div className="flex items-center gap-2 px-3 py-2">
           <span className="text-t-md font-medium text-text-1">素材</span>
-          <span className="text-t-sm text-n-500">{filtered.length}</span>
         </div>
-        <div className="px-3 pb-2">
+        <div className="relative px-3 pb-2">
+          <SearchIcon className="pointer-events-none absolute left-6 top-1/2 size-4 -translate-y-1/2 text-n-400" />
           <Input
             type="search"
             aria-label="搜索人工样本"
             placeholder="搜索人工样本"
+            className="pl-8"
             value={query}
             onChange={(event) => setQuery(event.currentTarget.value)}
           />
@@ -297,8 +300,21 @@ export function JudgeItemsView({
       {/* 右画布：画布头＋舞台＋caption 对照 */}
       <div className="flex min-w-0 flex-1 flex-col">
         <div className="flex shrink-0 items-center gap-2 px-4 py-2">
-          <span className="min-w-0 flex-1 truncate text-t-md font-medium text-text-1">
-            {current?.name ?? "未选择素材"}
+          <span className="flex min-w-0 flex-1 items-center gap-1.5">
+            <span className="min-w-0 truncate text-t-md font-medium text-text-1">
+              {current?.name ?? "未选择素材"}
+            </span>
+            {assetUrl !== null && (
+              <a
+                href={assetUrl}
+                target="_blank"
+                rel="noreferrer"
+                aria-label="新窗口打开素材"
+                className="shrink-0 text-n-400 hover:text-text-2"
+              >
+                <ExternalLinkIcon className="size-4" />
+              </a>
+            )}
           </span>
           <span className="text-t-sm text-n-500">
             {position + 1} / {filtered.length}
@@ -310,7 +326,7 @@ export function JudgeItemsView({
             disabled={position <= 0}
             onClick={() => setSelected(filtered[position - 1]?.item ?? null)}
           >
-            <ChevronUpIcon />
+            <ArrowUpIcon />
             上一条
           </Button>
           <Button
@@ -321,7 +337,7 @@ export function JudgeItemsView({
             onClick={() => setSelected(filtered[position + 1]?.item ?? null)}
           >
             下一条
-            <ChevronDownIcon />
+            <ArrowDownIcon />
           </Button>
         </div>
         {assetUrl !== null && (

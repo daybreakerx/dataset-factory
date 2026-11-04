@@ -5,6 +5,7 @@
  * 保存＝PATCH 打分批次配置（human 全量替换、其余原样携带）；题单在下次运行
  * 时按新配置生成（每轮题单随运行留痕）。
  */
+import type { ReactNode } from "react";
 import { useEffect, useState } from "react";
 import { api } from "../../../../api";
 import type { EvalBatchView, EvalHumanPayload } from "../../../../api/eval";
@@ -185,6 +186,7 @@ export function HumanRangeDialog({ wid, batch, itemCount, onClose, onSaved }: Pr
             checked={draft.full}
             disabled={saving}
             onCheckedChange={(full) => setDraft((prev) => ({ ...prev, full }))}
+            inline={null}
           />
           {anyIntervention && (
             <div className="flex flex-col gap-2">
@@ -259,12 +261,15 @@ function ChannelRow({
   checked,
   disabled,
   onCheckedChange,
+  inline,
 }: {
   title: string;
   desc: string;
   checked: boolean;
   disabled: boolean;
   onCheckedChange: (checked: boolean) => void;
+  /** 题数内联区（随开关展开；缺省＝不展开）。 */
+  inline?: ReactNode;
 }) {
   return (
     <div className="flex items-start gap-3">
@@ -275,10 +280,13 @@ function ChannelRow({
         onCheckedChange={onCheckedChange}
         className="mt-0.5"
       />
-      <span className="flex min-w-0 flex-col gap-0.5">
-        <span className="text-t-sm font-medium text-text-1">{title}</span>
+      <div className="flex min-w-0 flex-1 flex-col gap-0.5">
+        <span className="flex flex-wrap items-center gap-2">
+          <span className="text-t-sm font-medium text-text-1">{title}</span>
+          {inline ?? null}
+        </span>
         <span className="text-t-xs text-n-500">{desc}</span>
-      </span>
+      </div>
     </div>
   );
 }
@@ -302,7 +310,7 @@ function CountInline({
   onChange: (value: string) => void;
 }) {
   return (
-    <div className="ml-11 flex flex-wrap items-center gap-2">
+    <span className="flex flex-wrap items-center gap-2">
       <Input
         id={id}
         aria-label={label}
@@ -322,7 +330,7 @@ function CountInline({
       <span id={`${id}-hint`} className="text-t-xs text-n-500">
         {invalid ? "题数须为 ≥1 的整数，不超素材总数" : hint}
       </span>
-    </div>
+    </span>
   );
 }
 

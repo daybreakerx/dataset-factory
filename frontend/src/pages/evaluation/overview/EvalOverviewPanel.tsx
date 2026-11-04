@@ -45,11 +45,9 @@ function Section({
   return (
     <section className="flex flex-col gap-2">
       <div className="flex items-baseline gap-3">
-        <h3 className="text-t-md font-medium text-text-1">{title}</h3>
+        <h3 className="shrink-0 text-t-md font-medium text-text-1">{title}</h3>
         {summary !== undefined && (
-          <span className="min-w-0 flex-1 truncate text-right text-t-xs text-n-400">
-            {summary}
-          </span>
+          <span className="min-w-0 truncate text-t-xs text-n-400">{summary}</span>
         )}
       </div>
       {children}
@@ -147,7 +145,9 @@ export function EvalOverviewPanel({
         ? `计划 ${(config.human.random_count ?? 0) + (config.human.targeted_count ?? 0)} 题（随机 ${config.human.random_count ?? 0}＋定向 ${config.human.targeted_count ?? 0}）`
         : "未启用";
   const sampleHead =
-    humanQueue === null ? "人工样本 · 尚未生成" : `人工样本 · ${humanQueue.length} 题`;
+    humanQueue === null || humanQueue.length === 0
+      ? "人工样本 · 尚未生成"
+      : `人工样本 · ${humanQueue.length} 题`;
 
   return (
     <div className="mt-2 flex min-w-0 items-stretch gap-4">
@@ -157,10 +157,9 @@ export function EvalOverviewPanel({
           <span className="text-t-md font-medium text-text-1">{sampleHead}</span>
         </div>
         {humanQueue === null ? (
-          <p className="px-4 pt-6 text-t-sm text-n-500">
-            人工样本尚未生成
-            <br />
-            开始评分后生成
+          <p className="flex flex-1 flex-col items-center justify-center gap-1 px-4 py-10 text-center">
+            <span className="text-t-sm text-text-2">人工样本尚未生成</span>
+            <span className="text-t-sm text-n-500">开始评分后生成</span>
           </p>
         ) : (
           <div className="flex max-h-[420px] min-h-0 flex-1 flex-col gap-1 overflow-y-auto px-2 py-2">
@@ -180,10 +179,7 @@ export function EvalOverviewPanel({
         )}
       </aside>
       {/* 右画布：评测概览三区。 */}
-      <section
-        className="flex min-w-0 flex-1 flex-col gap-6 rounded-xl border border-border bg-card p-6 shadow-(--sh-1)"
-        aria-label="评测概览"
-      >
+      <section className="flex min-w-0 flex-1 flex-col gap-6 p-6" aria-label="评测概览">
         <div className="flex items-center gap-3">
           <h2 className="text-t-xl font-medium text-text-1">评测概览</h2>
           <span className="min-w-0 flex-1" />

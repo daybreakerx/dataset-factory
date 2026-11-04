@@ -7,7 +7,7 @@
  * 不显 judge 读数（随机抽检可先于 judge 跑，防锚定）；编辑即时静默保存、
  * 切走（换任务）即视为提交；完成由必填项齐全自动判定（低分必填理由）。
  */
-import { ChevronDownIcon, ChevronUpIcon } from "lucide-react";
+import { ChevronDownIcon, ChevronUpIcon, SearchIcon } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { api } from "../../../../api";
 import type { EvalBatchView, ManualScoreView } from "../../../../api/eval";
@@ -201,11 +201,13 @@ export function HumanDimensionView({
         <div className="flex items-center gap-2 px-3 py-2">
           <span className="text-t-md font-medium text-text-1">任务</span>
         </div>
-        <div className="px-3 pb-2">
+        <div className="relative px-3 pb-2">
+          <SearchIcon className="pointer-events-none absolute left-6 top-1/2 size-4 -translate-y-1/2 text-n-400" />
           <Input
             type="search"
             aria-label="搜索任务"
             placeholder="搜索任务"
+            className="pl-8"
             value={query}
             onChange={(event) => setQuery(event.currentTarget.value)}
           />
@@ -213,7 +215,9 @@ export function HumanDimensionView({
         <div className="min-h-0 flex-1 overflow-y-auto">
           <div className="flex items-center gap-2 px-3 py-1">
             <span className="h-3.5 w-[3px] rounded-full bg-primary" />
-            <span className="text-t-xs text-n-500">未完成 {undone.length}</span>
+            <span className="text-t-xs font-medium text-primary">
+              未完成 {undone.length}
+            </span>
           </div>
           {undone.map((entry) => {
             const index = tasks.indexOf(entry);
@@ -230,7 +234,9 @@ export function HumanDimensionView({
           {finished.length > 0 && (
             <div className="mt-1 flex items-center gap-2 border-t border-border px-3 py-1">
               <span className="h-3.5 w-[3px] rounded-full bg-ok-ink" />
-              <span className="text-t-xs text-n-500">已完成 {finished.length}</span>
+              <span className="text-t-xs font-medium text-ok-ink">
+                已完成 {finished.length}
+              </span>
             </div>
           )}
           {finished.map((entry) => {
@@ -288,7 +294,7 @@ export function HumanDimensionView({
         </div>
         {task !== null && (
           <>
-            <div className="flex h-[44vh] min-h-[100px] shrink-0 items-center justify-center bg-n-100 px-4">
+            <div className="mx-4 flex h-[44vh] min-h-[100px] shrink-0 items-center justify-center rounded-xl border border-border bg-n-100 p-3">
               {/\.(mp4|webm|mov|avi|mkv|m4v)$/i.test(task.item) ? (
                 <video
                   src={`/api/workdirs/${encodeURIComponent(wid)}/items/${encodeURIComponent(task.item)}/asset`}
@@ -415,12 +421,6 @@ function TaskRow({
       )}
       onClick={() => onSelect(index)}
     >
-      <span
-        className={cn(
-          "size-1.5 shrink-0 rounded-full",
-          done ? "bg-ok-ink" : "bg-n-400",
-        )}
-      />
       <span className="min-w-0 flex-1 truncate text-text-2">
         维度打分_{entry.item} · 候选 {entry.slot}
       </span>
