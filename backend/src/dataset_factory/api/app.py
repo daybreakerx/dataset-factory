@@ -10,12 +10,12 @@ from __future__ import annotations
 
 import logging
 import threading
-from collections.abc import Callable
+from collections.abc import Awaitable, Callable
 from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Any, NamedTuple, cast
 
-from fastapi import FastAPI, Request
+from fastapi import FastAPI, Request, Response
 from fastapi.responses import JSONResponse
 from fastapi.staticfiles import StaticFiles
 
@@ -129,6 +129,26 @@ def create_app(frontend_dir: Path | None = None) -> FastAPI:
     )
     # 访问日志中间件：放在最外层，它量到的耗时才是整个请求的真实总耗时。
     app.add_middleware(RequestLogMiddleware)
+
+    # SPA 缓存头（2026-11-04 白屏事故）：index.html 不带缓存头时浏览器会做启发式
+    # 缓存——前端重建后资源哈希轮换，缓存的旧 html 引用旧哈希 → 404 → 白屏。
+    # 修法：html 文档一律 no-cache（ETag 命中即 304，代价一次回源校验）；
+    # /assets/ 文件名自带内容哈希，可放心长期不可变缓存。/api/ 不归本中间件管。
+    @app.middleware("http")
+    async def _spa_cache_headers(
+        request: Request, call_next: Callable[[Request], Awaitable[Response]]
+    ) -> Response:
+        response = await call_next(request)
+        path = request.url.path
+        if not path.startswith("/api/"):
+            if path.startswith("/assets/"):
+                response.headers["Cache-Control"] = (
+                    "public, max-age=31536000, immutable"
+                )
+            elif "text/html" in response.headers.get("content-type", ""):
+                response.headers["Cache-Control"] = "no-cache"
+        return response
+
     _register_error_handlers(app)
     # 长任务管理器随应用实例装配（内存态、重启即丢；测试各自 create_app 天然隔离）。
     app.state.task_manager = TaskManager()
