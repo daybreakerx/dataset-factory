@@ -123,6 +123,8 @@ export function EvaluationPage(): ReactElement {
     setReportsCheckedFor(selectedBatch.id);
     setJudgeDone({ dim: 0, pair: 0 });
     setJudgeDoneItems({ dim: new Set(), pair: new Set() });
+    // 报告计数同步清零：上一批次的残留会让新批次瞬时误判「已完成」。
+    setReportCount(0);
     api
       .listEvalReports(wid, selectedBatch.id)
       .then((reports) => {

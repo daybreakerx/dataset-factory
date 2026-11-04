@@ -76,6 +76,9 @@ export function useEvalOverviewData(
       setLoadError(null);
       return;
     }
+    // 换批次先同步回未知——旧批次的 samples/items 短暂残留会让页面级状态误判
+    // （如全新批次被旧报告数误判成「已完成」、画布错切到条目视图）。
+    setData(EMPTY);
     // 闭包里用的收窄副本（TS 不为嵌套函数保留外层 const 的 null 收窄）。
     const activeWid = wid;
     const activeBatch = batch;
