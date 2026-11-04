@@ -2,19 +2,32 @@
  * 评测页（编排薄壳）：以工作目录为基本单位、打分批次（eN）为最小评测单位——
  * 对打标产物逐条打分（judge 自动、人工可选介入）、打完出报告的页面落点。
  *
- * 页内三视图：概览（主页面，默认）／评测设置／评测报告。设置与报告都从主页面
- * 进出，不占主导航；视图切换页内自持（切页保活由壳层 Activity 承担）。
+ * 页内视图：概览（默认）／评测设置／四个活动视图（judge 维度、judge 对比、
+ * 人工维度、人工对比——随对应阶段落成）。设置从主页面进出，不占主导航；
+ * 视图切换页内自持（切页保活由壳层 Activity 承担）。
  */
 import type { ReactElement } from "react";
 import { useCallback, useState } from "react";
+import { api } from "../../api";
 import type { components } from "../../api-types.gen";
 import { Button } from "../../components/ui/button";
+import { reportError } from "../../lib/feedback";
+import { toast } from "../../lib/toast";
+import {
+  type ActivityKey,
+  activityProgress,
+  pageStateOf,
+} from "./overview/activity-model";
 import { EvalBatchSelector } from "./overview/EvalBatchSelector";
+import { EvalOverviewPanel } from "./overview/EvalOverviewPanel";
+import { EvalTopbar } from "./overview/EvalTopbar";
+import { useEvalOverviewData } from "./overview/use-eval-overview";
+import { useEvalRunWatch } from "./overview/use-eval-run";
 import { useEvalWorkdirs } from "./overview/use-eval-workdirs";
 import { EvalSettings } from "./settings/EvalSettings";
 
-/** 页内视图：overview＝主页面（默认）；settings＝评测设置。 */
-type EvalView = "overview" | "settings";
+/** 页内顶层视图。 */
+type EvalView = "overview" | "settings" | ActivityKey;
 
 /** 评测设置的目标：目录＋编辑对象（null＝新建）。 */
 interface SettingsTarget {
@@ -25,21 +38,133 @@ interface SettingsTarget {
 export function EvaluationPage(): ReactElement {
   const [view, setView] = useState<EvalView>("overview");
   const [settingsTarget, setSettingsTarget] = useState<SettingsTarget | null>(null);
-  const evalWorkdirs = useEvalWorkdirs();
+  const [busy, setBusy] = useState(false);
+  const [actionError, setActionError] = useState("");
+  const [reportCount, setReportCount] = useState(0);
+  const [reportsCheckedFor, setReportsCheckedFor] = useState<string | null>(null);
+  // judge 两路的 SSE 逐事件计数（活动滑块分子；重订阅会清零、终态刷新兜底）。
+  const [judgeDone, setJudgeDone] = useState({ dim: 0, pair: 0 });
+  const [dataRevision, setDataRevision] = useState(0);
+
   const {
+    workdirs,
     selection,
     setSelection,
-    workdirs,
     loading,
     loadError,
     reload,
     selectedBatch,
-  } = evalWorkdirs;
+  } = useEvalWorkdirs();
+  const wid = selection?.workdirId ?? null;
+
+  const overview = useEvalOverviewData(wid, selectedBatch, dataRevision);
+  const { data } = overview;
+
+  const refreshAfterRun = useCallback(() => {
+    setDataRevision((value) => value + 1);
+    // 报告计数随终态刷新（运行完成自动出报告）。
+    if (wid !== null && selectedBatch !== null) {
+      api
+        .listEvalReports(wid, selectedBatch.id)
+        .then((reports) => setReportCount(reports.length))
+        .catch(() => setReportCount(0));
+    }
+  }, [wid, selectedBatch]);
+
+  const runWatch = useEvalRunWatch({
+    wid: wid ?? "",
+    batch: selectedBatch?.id ?? "",
+    onFinish: refreshAfterRun,
+    onItem: (event) => {
+      setJudgeDone((prev) =>
+        event.phase === "dimension"
+          ? { ...prev, dim: prev.dim + 1 }
+          : { ...prev, pair: prev.pair + 1 },
+      );
+    },
+  });
+
+  // 换选打分批次：清 judge 计数、拉一次报告计数（终态由 refreshAfterRun 补拉）。
+  if (
+    wid !== null &&
+    selectedBatch !== null &&
+    reportsCheckedFor !== selectedBatch.id
+  ) {
+    setReportsCheckedFor(selectedBatch.id);
+    setJudgeDone({ dim: 0, pair: 0 });
+    api
+      .listEvalReports(wid, selectedBatch.id)
+      .then((reports) => setReportCount(reports.length))
+      .catch(() => setReportCount(0));
+  }
+
+  const pageState = pageStateOf({
+    selected: selectedBatch !== null,
+    running: runWatch.running,
+    samplesRunId: data.samples?.run_id ?? null,
+    reportCount,
+  });
+
+  const manualDimension = data.manual.filter(
+    (score) => score.kind === "dimension",
+  ).length;
+  const manualPair = data.manual.filter((score) => score.kind === "pair").length;
+  const progress = activityProgress({
+    itemCount: data.itemCount ?? 0,
+    config: selectedBatch?.config ?? {
+      benchmark: null,
+      candidates: [],
+      dimension_scoring: false,
+      dimensions: [],
+      human: {
+        dimension_manual: false,
+        full: false,
+        pairwise_manual: false,
+        random_enabled: false,
+        targeted_enabled: false,
+      },
+      judges: [],
+      pairwise: false,
+    },
+    samples: data.samples,
+    manualDimension,
+    manualPair,
+    judgeDimensionDone: judgeDone.dim,
+    judgePairDone: judgeDone.pair,
+  });
 
   const openSettings = useCallback((target: SettingsTarget) => {
     setSettingsTarget(target);
     setView("settings");
   }, []);
+
+  async function startRun(): Promise<void> {
+    if (wid === null || selectedBatch === null || busy) return;
+    setBusy(true);
+    setActionError("");
+    try {
+      const accepted = await api.startEvalRun(wid, selectedBatch.id);
+      setJudgeDone({ dim: 0, pair: 0 });
+      runWatch.reportAccepted(accepted.run_id);
+    } catch (reason) {
+      setActionError(reportError(reason) ?? "");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function stopRun(): Promise<void> {
+    if (wid === null || selectedBatch === null || busy) return;
+    setBusy(true);
+    try {
+      await api.stopEvalRun(wid, selectedBatch.id);
+      toast("已请求停止——当前调用在安全点停下");
+    } catch (reason) {
+      setActionError(reportError(reason) ?? "");
+    } finally {
+      setBusy(false);
+    }
+  }
 
   if (view === "settings" && settingsTarget !== null) {
     const widEntry = workdirs.find((entry) => entry.id === settingsTarget.wid);
@@ -54,9 +179,8 @@ export function EvaluationPage(): ReactElement {
         batch={batch}
         existing={widEntry?.batches ?? []}
         onBack={() => setView("overview")}
-        onSaved={(view: components["schemas"]["EvalBatchView"]) => {
-          // 保存回执直接选中（新建落在「未开始」态；编辑保持原选中）。
-          setSelection({ workdirId: settingsTarget.wid, batchId: view.id });
+        onSaved={(saved: components["schemas"]["EvalBatchView"]) => {
+          setSelection({ workdirId: settingsTarget.wid, batchId: saved.id });
           setView("overview");
           reload();
         }}
@@ -64,19 +188,45 @@ export function EvaluationPage(): ReactElement {
     );
   }
 
+  const selector = (
+    <EvalBatchSelector
+      workdirs={workdirs}
+      value={selection}
+      loading={loading}
+      loadError={loadError}
+      onSelect={setSelection}
+      onNew={(targetWid) => openSettings({ wid: targetWid, batchId: null })}
+      onOpen={reload}
+    />
+  );
+
   return (
     <div className="flex h-full min-h-0 flex-col" data-testid="eval-overview">
-      <header className="flex shrink-0 items-center gap-3 px-6 pt-4 pb-2">
-        <EvalBatchSelector
-          workdirs={workdirs}
-          value={selection}
-          loading={loading}
-          loadError={loadError}
-          onSelect={setSelection}
-          onNew={(wid) => openSettings({ wid, batchId: null })}
-          onOpen={reload}
-        />
-      </header>
+      <EvalTopbar
+        selector={selector}
+        progress={progress}
+        tabEnabled={(key) => {
+          if (selectedBatch === null) return false;
+          const config = selectedBatch.config;
+          if (key === "judge-dim") return config.dimension_scoring;
+          if (key === "judge-pair") return config.pairwise;
+          if (key === "human-dim") return config.human.dimension_manual;
+          return config.human.pairwise_manual;
+        }}
+        activeView={view === "overview" || view === "settings" ? null : view}
+        onTabSelect={(key) => setView(key ?? "overview")}
+        pageState={pageState}
+        onOpenHuman={() => setActionError("人工范围设置随人工视图阶段落成")}
+        onStart={() => void startRun()}
+        onStop={() => void stopRun()}
+        onOpenReport={() => setActionError("评测报告视图随报告页阶段落成")}
+        busy={busy}
+      />
+      {actionError !== "" && (
+        <p role="alert" className="shrink-0 px-6 pb-1 text-t-sm text-bad-ink">
+          {actionError}
+        </p>
+      )}
       <div className="min-h-0 flex-1 overflow-y-auto px-6 pb-6">
         {selectedBatch === null ? (
           <section className="mt-10 flex flex-col items-center gap-3 rounded-xl border border-border bg-card p-10 text-center shadow-(--sh-1)">
@@ -97,26 +247,32 @@ export function EvaluationPage(): ReactElement {
                 );
               })()}
           </section>
+        ) : view === "overview" ? (
+          <EvalOverviewPanel
+            batch={selectedBatch}
+            pageState={pageState}
+            batches={data.batches}
+            strategies={data.strategies}
+            samples={data.samples}
+            itemCount={data.itemCount}
+            onOpenSettings={() =>
+              selection !== null &&
+              openSettings({ wid: selection.workdirId, batchId: selectedBatch.id })
+            }
+          />
         ) : (
-          <section className="mt-2 rounded-xl border border-border bg-card p-6 shadow-(--sh-1)">
-            <div className="flex items-center gap-3">
-              <h2 className="text-t-xl font-medium text-text-1">
-                {selectedBatch.id} · {selectedBatch.name}
-              </h2>
-              <span className="flex-1" />
-              <Button
-                variant="ghost"
-                onClick={() =>
-                  openSettings({
-                    wid: selection?.workdirId ?? "",
-                    batchId: selectedBatch.id,
-                  })
-                }
-              >
-                评测设置
-              </Button>
-            </div>
-            {/* 概览三区（评测对象／裁判与维度／评分规模）与运行链随主页面阶段落。 */}
+          // 四个活动视图（judge 条目／judge 对比／人工维度／人工对比）随后续阶段落成。
+          <section className="mt-10 flex flex-col items-center gap-3 rounded-xl border border-border bg-card p-10 text-center shadow-(--sh-1)">
+            <h2 className="text-t-xl font-medium text-text-1">
+              {view === "judge-dim"
+                ? "judge 维度"
+                : view === "judge-pair"
+                  ? "judge 对比"
+                  : view === "human-dim"
+                    ? "人工维度"
+                    : "人工对比"}
+            </h2>
+            <p className="text-t-sm text-n-500">该视图随主页面后续阶段落成。</p>
           </section>
         )}
       </div>
