@@ -25,6 +25,7 @@ import { EvalBatchSelector } from "./overview/EvalBatchSelector";
 import { EvalOverviewPanel } from "./overview/EvalOverviewPanel";
 import { EvalTopbar } from "./overview/EvalTopbar";
 import { HumanDimensionView } from "./overview/human/HumanDimensionView";
+import { HumanPairView } from "./overview/human/HumanPairView";
 import { HumanRangeDialog } from "./overview/human/HumanRangeDialog";
 import { JudgeItemsView } from "./overview/judge/JudgeItemsView";
 import { useEvalOverviewData } from "./overview/use-eval-overview";
@@ -174,6 +175,13 @@ export function EvaluationPage(): ReactElement {
     selectedBatch === null
       ? null
       : humanQueueOf(data.pool, data.samples, selectedBatch.config);
+  // 基准批次产物集（对比任务按池成员含基准配对——与 judge 对战池同集）。
+  const benchmarkMember =
+    data.pool === null ? null : (data.pool.find((m) => !m.isCandidate) ?? null);
+  const pairBenchmark =
+    benchmarkMember === null
+      ? null
+      : { seq: benchmarkMember.seq, done: benchmarkMember.done };
 
   const manualDimension = data.manual.filter(
     (score) => score.kind === "dimension",
@@ -318,7 +326,10 @@ export function EvaluationPage(): ReactElement {
       <div
         className={cn(
           "min-h-0 flex-1 px-6 pb-6",
-          view === "judge-dim" || view === "judge-pair" || view === "human-dim"
+          view === "judge-dim" ||
+            view === "judge-pair" ||
+            view === "human-dim" ||
+            view === "human-pair"
             ? "overflow-hidden pb-4"
             : "overflow-y-auto",
         )}
@@ -380,11 +391,18 @@ export function EvaluationPage(): ReactElement {
             </div>
           )
         ) : (
-          // 人工对比：页面状态稿未画（任务线待裁项），随走查落成。
-          <section className="mt-10 flex flex-col items-center gap-3 rounded-xl border border-border bg-card p-10 text-center shadow-(--sh-1)">
-            <h2 className="text-t-xl font-medium text-text-1">人工对比</h2>
-            <p className="text-t-sm text-n-500">页面状态稿未画，随设计走查落成。</p>
-          </section>
+          selection !== null && (
+            <div className="h-full">
+              <HumanPairView
+                wid={selection.workdirId}
+                batch={selectedBatch}
+                sampleQueue={humanQueue}
+                benchmark={pairBenchmark}
+                manual={data.manual}
+                onManualChanged={() => setDataRevision((value) => value + 1)}
+              />
+            </div>
+          )
         )}
       </div>
       {humanDialogOpen && wid !== null && selectedBatch !== null && (

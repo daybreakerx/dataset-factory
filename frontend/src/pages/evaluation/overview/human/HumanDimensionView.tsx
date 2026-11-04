@@ -118,29 +118,28 @@ export function HumanDimensionView({
       });
   }
 
-  const prevDraftRef = useRef<{
-    task: { item: string; batch: number };
-    answers: DimensionAnswers;
-  } | null>(null);
+  const prevIdentityRef = useRef<{ item: string; batch: number } | null>(null);
 
   // 任务切换：落库上一任务 → 带入新任务既有记录与 caption。触发源＝「任务身份
   // （素材×批次）＋基准位」组成的装载键——数据链刷新会重建题单数组但身份不变，
   // 此时**不重放**（带入会冲掉当前草稿、caption 会闪「正在读取…」）；doneMap 经
-  // ref 读最新值。
+  // ref 读最新值。切走任务的最新草稿＝本渲染 draftRef 里的 answers（setAnswers
+  // 尚未重置，正是上一任务的最后编辑）；身份用 prevIdentityRef——若配「上次
+  // effect 快照」的旧答案，会把更早任务的答案错存到新任务键上（跨任务幽灵落库）。
   const currentKey = task === null ? null : taskKey(task.item, task.batch);
   const loadKey = currentKey === null ? null : `${currentKey}::${benchmarkSeq}`;
   const currentKeyRef = useRef<string | null>(null);
   // biome-ignore lint/correctness/useExhaustiveDependencies: 手动管理触发源（装载键）；saveTask/wid/task 每渲染重建，入列反而重放带入。
   useEffect(() => {
-    const previous = prevDraftRef.current;
-    prevDraftRef.current = draftRef.current;
+    const previous = prevIdentityRef.current;
+    prevIdentityRef.current =
+      task === null ? null : { item: task.item, batch: task.batch };
     if (
       previous !== null &&
-      (task === null ||
-        previous.task.item !== task.item ||
-        previous.task.batch !== task.batch)
+      (task === null || previous.item !== task.item || previous.batch !== task.batch)
     ) {
-      saveTask(previous.task, previous.answers);
+      const latest = draftRef.current?.answers;
+      if (latest !== undefined) saveTask(previous, latest);
     }
     if (task === null) return;
     const switched = currentKeyRef.current !== currentKey;
@@ -178,13 +177,16 @@ export function HumanDimensionView({
     };
   }, [loadKey]);
 
-  // 完成瞬间即落库（不等切走）：完成判定翻转时立即保存当前草稿。
-  // biome-ignore lint/correctness/useExhaustiveDependencies: 触发源＝草稿与维度清单；saveTask/onManualChanged 每渲染重建，入列会让落库重放。
-  useEffect(() => {
-    if (task !== null && isComplete(batch.config.dimensions, answers)) {
-      saveTask({ item: task.item, batch: task.batch }, answers);
+  // 答案变更入口：完成瞬间即落库（不等切走）。落库由编辑入口直接触发而非
+  // [answers, task] effect——切任务的过渡渲染上「新任务 × 旧答案」的组合会被
+  // effect 误判为完成，把上一任务的答案存到新任务的键上（跨任务幽灵落库）。
+  function applyAnswers(updater: (prev: DimensionAnswers) => DimensionAnswers): void {
+    const next = updater(answers);
+    setAnswers(next);
+    if (task !== null && isComplete(batch.config.dimensions, next)) {
+      saveTask({ item: task.item, batch: task.batch }, next);
     }
-  }, [answers, task, batch.config.dimensions]);
+  }
 
   // 卸载兜底：最后一个任务的草稿也要落库（切视图／换打分批次）。
   // biome-ignore lint/correctness/useExhaustiveDependencies: 只在卸载时执行一次；saveTask 每渲染重建，入列反而让兜底反复触发。
@@ -281,7 +283,7 @@ export function HumanDimensionView({
             <span
               className={cn("text-t-sm", currentDone ? "text-ok-ink" : "text-n-500")}
             >
-              {currentDone ? "已完成 · 已自动保存" : "填写中 · 已自动保存"}
+              {currentDone ? "已完成 · 已自动保存" : "进行中 · 已自动保存"}
             </span>
           )}
           <span className="text-t-sm text-n-500">
@@ -352,7 +354,7 @@ export function HumanDimensionView({
                             label={value === "有" ? "有编造" : "无编造"}
                             selected={answers.scores[dimension.name] === value}
                             onClick={() =>
-                              setAnswers((prev) => ({
+                              applyAnswers((prev) => ({
                                 ...prev,
                                 scores: { ...prev.scores, [dimension.name]: value },
                               }))
@@ -372,7 +374,7 @@ export function HumanDimensionView({
                             label={String(value)}
                             selected={answers.scores[dimension.name] === value}
                             onClick={() =>
-                              setAnswers((prev) => ({
+                              applyAnswers((prev) => ({
                                 ...prev,
                                 scores: { ...prev.scores, [dimension.name]: value },
                               }))
@@ -394,7 +396,7 @@ export function HumanDimensionView({
                     value={answers.reason}
                     onChange={(event) => {
                       const value = event.currentTarget.value;
-                      setAnswers((prev) => ({ ...prev, reason: value }));
+                      applyAnswers((prev) => ({ ...prev, reason: value }));
                     }}
                   />
                   <span className="text-t-xs text-n-500">
@@ -432,7 +434,8 @@ function TaskRow({
       aria-current={active || undefined}
       className={cn(
         "flex w-full items-center gap-2 border-b border-border px-3 py-2 text-left text-t-sm hover:bg-accent",
-        active && "bg-accent font-medium text-text-1",
+        // 选中态照稿（12 页家族量测）：info 浅底＋info 边＋主色字。
+        active && "border-info-bd bg-info-bg font-medium text-primary",
       )}
       onClick={() => onSelect(index)}
     >
@@ -469,8 +472,9 @@ function GradeButton({
       aria-pressed={selected}
       className={cn(
         "h-(--h-sm) min-w-[30px] rounded-md border px-2 text-t-sm",
+        // 选中态照稿（组件本体量测：深灰底深灰边＋主色数字；非浅蓝 tint）。
         selected
-          ? "border-primary/30 bg-primary/10 font-medium text-primary"
+          ? "border-text-3 bg-text-3 font-medium text-primary"
           : "border-input bg-card text-text-3 hover:bg-accent",
       )}
       onClick={onClick}

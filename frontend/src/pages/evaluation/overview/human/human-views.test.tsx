@@ -1,15 +1,16 @@
 /**
- * 人工范围弹窗与人工维度打分视图测试：通道互斥与校验、保存 PATCH human、
- * 盲化面板与低分必填、切任务即提交。
+ * 人工范围弹窗与人工打分双视图测试：通道互斥与校验、保存 PATCH human、
+ * 盲化面板与低分必填、切任务即提交、对比任务配对与判定落库。
  */
-import { render, screen } from "@testing-library/react";
+import { cleanup, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { api } from "../../../../api";
 import type { EvalBatchView, ManualScoreView } from "../../../../api/eval";
 import type { components } from "../../../../api-types.gen";
-import { blindOrder } from "./annotator";
+import { blindOrder, pairTasks } from "./annotator";
 import { HumanDimensionView } from "./HumanDimensionView";
+import { HumanPairView } from "./HumanPairView";
 import { HumanRangeDialog } from "./HumanRangeDialog";
 
 vi.mock("../../../../api", () => ({
@@ -181,7 +182,7 @@ describe("HumanDimensionView", () => {
     // 打分：场景描述 2（低分）＋幻觉有——完成判定为否（理由未填）。
     await user.click(screen.getByRole("button", { name: "2" }));
     await user.click(screen.getByRole("button", { name: "有编造" }));
-    expect(screen.getByText("填写中 · 已自动保存")).toBeInTheDocument();
+    expect(screen.getByText("进行中 · 已自动保存")).toBeInTheDocument();
     expect(api.putManualScore).not.toHaveBeenCalled();
 
     await user.type(screen.getByRole("textbox", { name: "理由" }), "漏了主体");
@@ -288,5 +289,101 @@ describe("HumanDimensionView", () => {
       screen.getByText(firstBatch === 2 ? "候选内容甲" : "候选内容乙"),
     ).toBeInTheDocument();
     expect(vi.mocked(api.readCaption).mock.calls.length).toBe(captionCalls);
+  });
+});
+
+describe("HumanPairView", () => {
+  const benchmark = { seq: 1, done: new Set(["img_0017"]) };
+  // 池＝候选 2/3＋基准 1 → C(3,2)=3 对。
+  const queue = [{ item: "img_0017", candidates: [2, 3] }];
+  const firstPair = pairTasks(queue, benchmark)[0];
+  if (firstPair === undefined) throw new Error("测试前置失败：题单无对");
+
+  it("盲化呈现＋池含基准配对；选判定即完成落库（kind=pair）", async () => {
+    const user = userEvent.setup();
+    render(
+      <HumanPairView
+        wid="wd-1"
+        batch={batch}
+        sampleQueue={queue}
+        benchmark={benchmark}
+        manual={[]}
+        onManualChanged={vi.fn()}
+      />,
+    );
+    // 任务行＝素材 × 池成员对（含基准；盲化——不带批次号）。
+    expect(await screen.findByText("对比打分_1")).toBeInTheDocument();
+    expect(screen.getByText("对比打分_2")).toBeInTheDocument();
+    expect(screen.getByText("对比打分_3")).toBeInTheDocument();
+    expect(screen.getByText("参照")).toBeInTheDocument();
+    expect(screen.getByText("候选 A")).toBeInTheDocument();
+    expect(screen.getByText("候选 B")).toBeInTheDocument();
+    expect(screen.queryByText(/s2|s3/)).not.toBeInTheDocument();
+
+    // 未选判定＝进行中；选「候选 A 更好」即完成落库。
+    expect(screen.getByText("进行中 · 已自动保存")).toBeInTheDocument();
+    expect(api.putManualScore).not.toHaveBeenCalled();
+    await user.click(screen.getByRole("radio", { name: "候选 A 更好" }));
+    await screen.findByText("已完成 · 已自动保存");
+    const payload = vi.mocked(api.putManualScore).mock.calls[0]?.[2];
+    expect(payload).toMatchObject({
+      item: "img_0017",
+      kind: "pair",
+      winner: "A",
+    });
+    expect(typeof payload?.a_batch).toBe("number");
+    expect(typeof payload?.b_batch).toBe("number");
+  });
+
+  it("查看已完成对不重放落库；无基准不渲染参照条", async () => {
+    const user = userEvent.setup();
+    const record: ManualScoreView = {
+      annotator: "annotator-hzqx",
+      a_batch: firstPair.aBatch,
+      b_batch: firstPair.bBatch,
+      item: "img_0017",
+      kind: "pair",
+      reason: null,
+      recorded_at: "",
+      winner: "A",
+    };
+    render(
+      <HumanPairView
+        wid="wd-1"
+        batch={batch}
+        sampleQueue={queue}
+        benchmark={benchmark}
+        manual={[record]}
+        onManualChanged={vi.fn()}
+      />,
+    );
+    await screen.findByText("已完成 · 已自动保存");
+    expect(api.putManualScore).not.toHaveBeenCalled();
+    // 判定回显（记录 A 侧与任务同批→原样）。
+    expect(screen.getByRole("radio", { name: "候选 A 更好" })).toHaveAttribute(
+      "aria-checked",
+      "true",
+    );
+    // 切走再切回——不重放。
+    await user.click(screen.getByRole("button", { name: "对比打分_2" }));
+    await user.click(screen.getByRole("button", { name: "对比打分_1" }));
+    expect(api.putManualScore).not.toHaveBeenCalled();
+
+    // 无基准＝参照条不渲染、只剩候选两栏。
+    cleanup();
+    render(
+      <HumanPairView
+        wid="wd-1"
+        batch={{ ...batch, config: { ...batch.config, benchmark: null } }}
+        sampleQueue={queue}
+        benchmark={null}
+        manual={[]}
+        onManualChanged={vi.fn()}
+      />,
+    );
+    expect(await screen.findByText("候选 A")).toBeInTheDocument();
+    expect(screen.queryByText("参照")).not.toBeInTheDocument();
+    // 无基准时池＝候选 2/3 → C(2,2)=1 对。
+    expect(screen.getByText("1 / 1")).toBeInTheDocument();
   });
 });

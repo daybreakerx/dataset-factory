@@ -106,3 +106,80 @@ export function isComplete(
   if (lowScored && answers.reason.trim() === "") return false;
   return true;
 }
+
+/** 一条对比任务（同一素材的一对候选；A/B＝盲化序里的前后位）。 */
+export interface PairTask {
+  item: string;
+  /** A 侧被测批次序号（真身——只在提交时用，界面盲化为「候选 A」）。 */
+  aBatch: number;
+  bBatch: number;
+  /** A/B 的盲化槽号（1 起）。 */
+  aSlot: number;
+  bSlot: number;
+}
+
+/**
+ * 题单条目 → 对比任务队列：每素材取**池成员**（有产物候选＋该题有产物的基准）
+ * 盲化序的全部两两组合（C(k,2)）——与 judge 对战池同集（humanTotals 同口径、
+ * 人机一致率按同题比对），A/B 位次由同素材的确定性盲化序决定（刷新不跳变）。
+ */
+export function pairTasks(
+  queue: readonly { item: string; candidates: readonly number[] }[],
+  benchmark: { seq: number; done: ReadonlySet<string> } | null,
+): PairTask[] {
+  const tasks: PairTask[] = [];
+  for (const entry of queue) {
+    const pool = [...entry.candidates];
+    if (benchmark !== null && benchmark.done.has(entry.item)) pool.push(benchmark.seq);
+    const ordered = blindOrder(entry.item, pool);
+    for (let i = 0; i < ordered.length; i += 1) {
+      for (let j = i + 1; j < ordered.length; j += 1) {
+        const aBatch = ordered[i];
+        const bBatch = ordered[j];
+        if (aBatch !== undefined && bBatch !== undefined) {
+          tasks.push({ item: entry.item, aBatch, bBatch, aSlot: i + 1, bSlot: j + 1 });
+        }
+      }
+    }
+  }
+  return tasks;
+}
+
+/** 对比任务键：素材 × 无序批次对（a<b 归一——两侧存的记录都能对上）。 */
+export function pairKey(item: string, one: number, other: number): string {
+  const [lo, hi] = one < other ? [one, other] : [other, one];
+  return `${item}::${lo}::${hi}`;
+}
+
+export interface PairAnswers {
+  /** 判定结果（相对 A 侧）：A / B / tie。 */
+  winner: "A" | "B" | "tie" | null;
+  reason: string;
+}
+
+/**
+ * 对比任务完成判定：选了判定即完成（对比侧无低分必填概念，理由选填——与
+ * 「人工每条约 3–5 分钟」的成本口径一致）。
+ */
+export function isPairComplete(answers: PairAnswers): boolean {
+  return answers.winner !== null;
+}
+
+/**
+ * 把落库记录的判定（相对记录的 a/b 位）换算成当前任务 A 位视角：记录的 A 侧
+ * 与任务 A 侧同批则原样，反侧则翻 A↔B（tie 不变）。
+ */
+export function winnerFromRecord(
+  record: { a_batch?: number | null; b_batch?: number | null; winner?: string | null },
+  task: PairTask,
+): "A" | "B" | "tie" | null {
+  if (record.winner !== "A" && record.winner !== "B" && record.winner !== "tie") {
+    return null;
+  }
+  if (record.winner === "tie") return "tie";
+  return record.a_batch === task.aBatch
+    ? record.winner
+    : record.winner === "A"
+      ? "B"
+      : "A";
+}
