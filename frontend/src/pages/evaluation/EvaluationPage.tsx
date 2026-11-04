@@ -28,10 +28,11 @@ import { JudgeItemsView } from "./overview/judge/JudgeItemsView";
 import { useEvalOverviewData } from "./overview/use-eval-overview";
 import { useEvalRunWatch } from "./overview/use-eval-run";
 import { useEvalWorkdirs } from "./overview/use-eval-workdirs";
+import { EvalReportView } from "./report/EvalReportView";
 import { EvalSettings } from "./settings/EvalSettings";
 
 /** 页内顶层视图。 */
-type EvalView = "overview" | "settings" | ActivityKey;
+type EvalView = "overview" | "settings" | "report" | ActivityKey;
 
 /** 评测设置的目标：目录＋编辑对象（null＝新建）。 */
 interface SettingsTarget {
@@ -45,6 +46,9 @@ export function EvaluationPage(): ReactElement {
   const [busy, setBusy] = useState(false);
   const [actionError, setActionError] = useState("");
   const [reportCount, setReportCount] = useState(0);
+  const [reports, setReports] = useState<
+    components["schemas"]["EvalReportSummaryView"][]
+  >([]);
   const [reportsCheckedFor, setReportsCheckedFor] = useState<string | null>(null);
   const [humanDialogOpen, setHumanDialogOpen] = useState(false);
   // judge 两路的 SSE 逐事件计数（活动滑块分子；重订阅会清零、终态刷新兜底）。
@@ -67,11 +71,14 @@ export function EvaluationPage(): ReactElement {
 
   const refreshAfterRun = useCallback(() => {
     setDataRevision((value) => value + 1);
-    // 报告计数随终态刷新（运行完成自动出报告）。
+    // 报告清单随终态刷新（运行完成自动出报告）。
     if (wid !== null && selectedBatch !== null) {
       api
         .listEvalReports(wid, selectedBatch.id)
-        .then((reports) => setReportCount(reports.length))
+        .then((reports) => {
+          setReportCount(reports.length);
+          setReports(reports);
+        })
         .catch(() => setReportCount(0));
     }
   }, [wid, selectedBatch]);
@@ -89,7 +96,7 @@ export function EvaluationPage(): ReactElement {
     },
   });
 
-  // 换选打分批次：清 judge 计数、拉一次报告计数（终态由 refreshAfterRun 补拉）。
+  // 换选打分批次：清 judge 计数、拉一次报告清单（终态由 refreshAfterRun 补拉）。
   if (
     wid !== null &&
     selectedBatch !== null &&
@@ -99,7 +106,10 @@ export function EvaluationPage(): ReactElement {
     setJudgeDone({ dim: 0, pair: 0 });
     api
       .listEvalReports(wid, selectedBatch.id)
-      .then((reports) => setReportCount(reports.length))
+      .then((reports) => {
+        setReportCount(reports.length);
+        setReports(reports);
+      })
       .catch(() => setReportCount(0));
   }
 
@@ -193,6 +203,18 @@ export function EvaluationPage(): ReactElement {
     );
   }
 
+  if (view === "report" && wid !== null && selectedBatch !== null) {
+    return (
+      <EvalReportView
+        wid={wid}
+        batch={selectedBatch}
+        batches={data.batches}
+        reports={reports}
+        onBack={() => setView("overview")}
+      />
+    );
+  }
+
   const selector = (
     <EvalBatchSelector
       workdirs={workdirs}
@@ -218,13 +240,15 @@ export function EvaluationPage(): ReactElement {
           if (key === "human-dim") return config.human.dimension_manual;
           return config.human.pairwise_manual;
         }}
-        activeView={view === "overview" || view === "settings" ? null : view}
+        activeView={
+          view === "overview" || view === "settings" || view === "report" ? null : view
+        }
         onTabSelect={(key) => setView(key ?? "overview")}
         pageState={pageState}
         onOpenHuman={() => setHumanDialogOpen(true)}
         onStart={() => void startRun()}
         onStop={() => void stopRun()}
-        onOpenReport={() => setActionError("评测报告视图随报告页阶段落成")}
+        onOpenReport={() => setView("report")}
         busy={busy}
       />
       {actionError !== "" && (
