@@ -70,10 +70,17 @@ export function HumanRangeDialog({ wid, batch, itemCount, onClose, onSaved }: Pr
     (!/^\d+$/.test(value.trim()) ||
       Number(value.trim()) < 1 ||
       (cap > 0 && Number(value.trim()) > cap));
+  const anyIntervention = draft.full || draft.randomEnabled || draft.targetedEnabled;
+  // 与后端规则同源（EvalBatchConfig.validate）：开了人工通道就必须勾选至少一种
+  // 人工活动——先在前端拦住，别等 400 聚合报（勾选随评测模式显隐，只算可见项）。
+  const manualChecked =
+    (batch.config.dimension_scoring && draft.dimensionManual) ||
+    (batch.config.pairwise && draft.pairwiseManual);
+  const manualMissing = anyIntervention && !manualChecked;
   const invalid =
     countInvalid(draft.randomEnabled, draft.randomCount) ||
-    countInvalid(draft.targetedEnabled, draft.targetedCount);
-  const anyIntervention = draft.full || draft.randomEnabled || draft.targetedEnabled;
+    countInvalid(draft.targetedEnabled, draft.targetedCount) ||
+    manualMissing;
 
   async function save(): Promise<void> {
     if (invalid || saving) return;
@@ -236,6 +243,11 @@ export function HumanRangeDialog({ wid, batch, itemCount, onClose, onSaved }: Pr
               <p className="text-t-xs text-n-500">
                 影响句：改范围会重新生成人工样本；已打分保留；新条目需补打。
               </p>
+              {manualMissing && (
+                <p className="text-t-xs text-bad-ink">
+                  开了人工通道，至少勾选一种人工活动（维度或对比）
+                </p>
+              )}
             </div>
           )}
           {saveError !== "" && (

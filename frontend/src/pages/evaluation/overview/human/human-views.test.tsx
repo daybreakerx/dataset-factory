@@ -130,6 +130,30 @@ describe("HumanRangeDialog", () => {
     });
     expect(onSaved).toHaveBeenCalledTimes(1);
   });
+
+  it("开通道但人工活动全不勾：保存禁用并提示（后端同款规则前置）", async () => {
+    const user = userEvent.setup();
+    render(
+      <HumanRangeDialog
+        wid="wd-1"
+        batch={batch}
+        itemCount={5}
+        onClose={vi.fn()}
+        onSaved={vi.fn()}
+      />,
+    );
+    const save = screen.getByRole("button", { name: "保存" });
+    expect(save).toBeEnabled();
+
+    await user.click(screen.getByRole("checkbox", { name: /维度人工/ }));
+    expect(save).toBeDisabled();
+    expect(
+      screen.getByText("开了人工通道，至少勾选一种人工活动（维度或对比）"),
+    ).toBeInTheDocument();
+
+    await user.click(screen.getByRole("checkbox", { name: /维度人工/ }));
+    expect(save).toBeEnabled();
+  });
 });
 
 describe("HumanDimensionView", () => {

@@ -72,6 +72,14 @@ export function useEvalRunWatch({ wid, batch, onFinish, onItem }: Options) {
 
   // biome-ignore lint/correctness/useExhaustiveDependencies: acceptedRunId resubscribes the stream after a run is accepted.
   useEffect(() => {
+    // 无选择＝无观测对象：停摆（不探测、不排慢轮）——否则空串路径会以 15 秒
+    // 慢轮无限打 404（空态页常驻时的实测噪声）；选择落地后本 effect 重跑。
+    if (wid === "" || batch === "") {
+      setStatus(null);
+      setRunning(false);
+      setError("");
+      return;
+    }
     let source: EventSource | null = null;
     let timer: ReturnType<typeof setTimeout> | undefined;
     let disposed = false;

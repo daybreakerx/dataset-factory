@@ -88,6 +88,17 @@ describe("EvaluationPage", () => {
     ).not.toBeInTheDocument();
   });
 
+  it("空选择不观测：不探测当前运行、不建流（空串慢轮 404 回归）", async () => {
+    vi.mocked(api.listWorkdirs).mockResolvedValue([
+      { id: "wd-1", title: "docci", path: "D:/docci", last_used_at: 0 },
+    ]);
+    vi.mocked(api.listEvalBatches).mockResolvedValue([]);
+    render(<EvaluationPage />);
+    await screen.findByText("还没有打分批次");
+    expect(api.currentEvalRun).not.toHaveBeenCalled();
+    expect(FakeEventSource.instances.length).toBe(0);
+  });
+
   it("有工作目录无打分批次：空态可进设置（新建）", async () => {
     vi.mocked(api.listWorkdirs).mockResolvedValue([
       { id: "wd-1", title: "docci", path: "D:/docci", last_used_at: 0 },
