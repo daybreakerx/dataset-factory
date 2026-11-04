@@ -203,9 +203,11 @@ describe("EvaluationPage", () => {
     await user.click(await screen.findByRole("menuitem", { name: "e1 · j1" }));
 
     // 概览三区齐：状态行＋对象三行＋裁判与维度＋评分规模＋引导句。
-    expect(await screen.findByText("e1 · j1 · 尚未开始")).toBeInTheDocument();
+    expect(await screen.findByText("打分批次 j1 · 尚未开始")).toBeInTheDocument();
     expect(screen.getByText("s1 · 官方参照")).toBeInTheDocument();
-    expect(screen.getByText("s2 · Qwen3-VL-4B、s3 · Qwen3-VL-8B")).toBeInTheDocument();
+    // 被测批次子节：每批一行（稿版式），行尾带产物条数。
+    expect(screen.getByText("s2 · Qwen3-VL-4B")).toBeInTheDocument();
+    expect(screen.getByText("s3 · Qwen3-VL-8B")).toBeInTheDocument();
     expect(screen.getByText("画面质量评审")).toBeInTheDocument();
     expect(screen.getByText(/配置确认无误后/)).toBeInTheDocument();
     // 未开始态：开始评分在、查看报告不在；评测设置入口在概览行尾。

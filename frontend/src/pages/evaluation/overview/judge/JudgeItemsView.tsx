@@ -1,13 +1,20 @@
 /**
- * judge 条目浏览视图（12 页「骨架」稿的可落成部分）：左列按素材列出（搜索、
- * 未完成／已完成按人工进度分组）、右画布＝素材舞台（44vh）＋caption 对照栏
- * （基准列固定在左＋候选列，横向滚动）。
+ * judge 条目浏览视图（12 页「骨架」稿）：左列按素材列出（搜索、行首媒体类型
+ * 图标、行尾活动方块组——judge 位吃 SSE 会话内逐条完成集、人工位吃题单进度）、
+ * 右画布＝画布头（位置/上一条/下一条）＋素材舞台（44vh，视频原生渲染）＋
+ * caption 对照栏（基准列固定在左＋候选列，横向滚动）。
  *
- * 走查项（条目级 judge 读数／理由段、行尾 judge 活动方块）：条目级评分视图
- * （items）端点未设——judge 逐条读数无 API 来源，本视图先落条目浏览与产物
- * 对照，读数段随端点走查定形（任务线在案）。人工方块吃题单进度（有 API）。
+ * 走查项（条目级 judge 读数／理由段、按完成分组的折叠列表）：条目级评分视图
+ * （items）端点未设——judge 逐条读数与跨会话完成态无 API 来源，读数段与分组
+ * 随端点走查定形（任务线在案）。
  */
-import { ChevronDownIcon, ChevronUpIcon } from "lucide-react";
+import {
+  ChevronDownIcon,
+  ChevronUpIcon,
+  FileIcon,
+  FilmIcon,
+  ImageIcon,
+} from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import { api } from "../../../../api";
 import type { EvalBatchView, EvalSamplesView } from "../../../../api/eval";
@@ -25,6 +32,8 @@ interface Props {
   batches: BatchView[];
   samples: EvalSamplesView | null;
   items: ItemRowView[] | null;
+  /** judge 逐条完成集（SSE 会话内；条目级端点未设，跨会话按「未开始」降级）。 */
+  judgeDoneItems: { dim: Set<string>; pair: Set<string> };
 }
 
 /** 一条素材在一个批次里的 caption（null＝读取中/失败都按占位处理）。 */
@@ -36,7 +45,42 @@ interface CaptionSlot {
   failed: boolean;
 }
 
-export function JudgeItemsView({ wid, batch, batches, samples, items }: Props) {
+/** 活动方块四态（骨架稿 States：形状＋颜色双编码）。 */
+type SquareState = "done" | "active" | "pending" | "off";
+
+function ActivitySquare({ state, label }: { state: SquareState; label: string }) {
+  return (
+    <span
+      role="img"
+      aria-label={label}
+      title={label}
+      className={cn(
+        "size-[7px] shrink-0 rounded-[2px] border",
+        state === "done" && "border-ok-ink bg-ok-ink",
+        state === "active" && "border-primary bg-primary",
+        state === "pending" && "border-n-400 bg-transparent",
+        // 不涉及＝浅底加斜线（形状＋颜色双编码，斜线用渐变画）。
+        state === "off" &&
+          "border-transparent bg-n-200 bg-[linear-gradient(45deg,transparent_42%,--color-n-400_42%,--color-n-400_58%,transparent_58%)]",
+      )}
+    />
+  );
+}
+
+const MEDIA_ICON = {
+  image: ImageIcon,
+  video: FilmIcon,
+  file: FileIcon,
+} as const;
+
+export function JudgeItemsView({
+  wid,
+  batch,
+  batches,
+  samples,
+  items,
+  judgeDoneItems,
+}: Props) {
   const [query, setQuery] = useState("");
   const [selected, setSelected] = useState<string | null>(null);
   const [captions, setCaptions] = useState<CaptionSlot[]>([]);
@@ -57,12 +101,56 @@ export function JudgeItemsView({ wid, batch, batches, samples, items }: Props) {
     });
   }, [batch, batches]);
 
-  // 人工进度分组（题单有 API；judge 逐条完成无 API——方块段随走查落）。
+  // 人工进度（题单有 API）；judge 完成态只在 SSE 会话内可知（走查项降级）。
   const progress = samples?.progress ?? {};
-  const humanDone = (item: string): boolean => {
+  const humanDone = (item: string, phase: "dimension" | "pair"): boolean => {
     const entry = progress[item];
     if (entry === undefined) return false;
-    return Boolean(entry.dimension || entry.pair);
+    return Boolean(phase === "dimension" ? entry.dimension : entry.pair);
+  };
+  const humanQueued = (item: string): boolean =>
+    samples !== null && progress[item] !== undefined;
+
+  // 活动方块（填序固定 judge维度→judge对比→人工维度→人工对比；1–3 横排、4 2×2）。
+  const squaresOf = (item: string) => {
+    const list: { state: SquareState; label: string }[] = [];
+    if (batch.config.dimension_scoring) {
+      list.push({
+        state: judgeDoneItems.dim.has(item) ? "done" : "pending",
+        label: judgeDoneItems.dim.has(item) ? "judge 维度已完成" : "judge 维度未开始",
+      });
+    }
+    if (batch.config.pairwise) {
+      list.push({
+        state: judgeDoneItems.pair.has(item) ? "done" : "pending",
+        label: judgeDoneItems.pair.has(item) ? "judge 对比已完成" : "judge 对比未开始",
+      });
+    }
+    if (batch.config.human.dimension_manual) {
+      list.push({
+        state: humanDone(item, "dimension")
+          ? "done"
+          : humanQueued(item)
+            ? "pending"
+            : "off",
+        label: humanDone(item, "dimension")
+          ? "人工维度已完成"
+          : humanQueued(item)
+            ? "人工维度未完成"
+            : "人工维度不在本轮题单",
+      });
+    }
+    if (batch.config.human.pairwise_manual) {
+      list.push({
+        state: humanDone(item, "pair") ? "done" : humanQueued(item) ? "pending" : "off",
+        label: humanDone(item, "pair")
+          ? "人工对比已完成"
+          : humanQueued(item)
+            ? "人工对比未完成"
+            : "人工对比不在本轮题单",
+      });
+    }
+    return list;
   };
 
   const filtered = useMemo(() => {
@@ -135,6 +223,7 @@ export function JudgeItemsView({ wid, batch, batches, samples, items }: Props) {
     current === null
       ? null
       : `/api/workdirs/${encodeURIComponent(wid)}/items/${encodeURIComponent(current.item)}/asset`;
+  const isVideo = current?.media === "video";
 
   return (
     <div className="mt-2 flex h-full min-h-0 gap-0" data-testid="judge-items-view">
@@ -147,39 +236,57 @@ export function JudgeItemsView({ wid, batch, batches, samples, items }: Props) {
         <div className="px-3 pb-2">
           <Input
             type="search"
-            aria-label="搜索素材"
-            placeholder="搜索素材"
+            aria-label="搜索人工样本"
+            placeholder="搜索人工样本"
             value={query}
             onChange={(event) => setQuery(event.currentTarget.value)}
           />
         </div>
         <div className="min-h-0 flex-1 overflow-y-auto">
-          {filtered.map((row) => (
-            <button
-              key={row.item}
-              type="button"
-              aria-current={row.item === selected || undefined}
-              className={cn(
-                "flex w-full items-center gap-2 border-b border-border px-3 py-2 text-left text-t-sm hover:bg-accent",
-                row.item === selected && "bg-accent font-medium text-text-1",
-              )}
-              onClick={() => setSelected(row.item)}
-            >
-              <span className="min-w-0 flex-1 truncate text-text-2" title={row.item}>
-                {row.name}
-              </span>
-              {samples !== null && progress[row.item] !== undefined && (
+          {filtered.map((row) => {
+            const squares = squaresOf(row.item);
+            const Icon = MEDIA_ICON[row.media] ?? FileIcon;
+            return (
+              <button
+                key={row.item}
+                type="button"
+                aria-current={row.item === selected || undefined}
+                className={cn(
+                  "mx-2 my-0.5 flex w-[calc(100%-16px)] items-center gap-2 rounded-md border border-transparent px-2 py-1.5 text-left text-t-sm hover:bg-accent",
+                  row.item === selected &&
+                    "border-primary/30 bg-primary/8 text-primary dark:bg-primary/22",
+                )}
+                onClick={() => setSelected(row.item)}
+              >
+                <span className="grid size-6 shrink-0 place-items-center rounded-md border border-border bg-card text-n-500">
+                  <Icon className="size-3.5" />
+                </span>
                 <span
-                  role="img"
                   className={cn(
-                    "size-1.5 shrink-0 rounded-full",
-                    humanDone(row.item) ? "bg-ok-ink" : "bg-n-400",
+                    "min-w-0 flex-1 truncate",
+                    row.item === selected ? "text-primary" : "text-text-2",
                   )}
-                  aria-label={humanDone(row.item) ? "人工已完成" : "人工未完成"}
-                />
-              )}
-            </button>
-          ))}
+                  title={row.item}
+                >
+                  {row.name}
+                </span>
+                <span
+                  className={cn(
+                    "grid shrink-0 gap-[2px]",
+                    squares.length > 3 ? "grid-cols-2" : "grid-cols-1",
+                  )}
+                >
+                  {squares.map((square, index) => (
+                    <ActivitySquare
+                      key={index}
+                      state={square.state}
+                      label={square.label}
+                    />
+                  ))}
+                </span>
+              </button>
+            );
+          })}
           {filtered.length === 0 && (
             <p className="px-3 py-4 text-t-sm text-n-500">
               {items === null ? "正在读取…" : "没有匹配的素材"}
@@ -198,30 +305,41 @@ export function JudgeItemsView({ wid, batch, batches, samples, items }: Props) {
           </span>
           <Button
             variant="ghost"
-            size="icon-sm"
+            size="sm"
             aria-label="上一条"
             disabled={position <= 0}
             onClick={() => setSelected(filtered[position - 1]?.item ?? null)}
           >
             <ChevronUpIcon />
+            上一条
           </Button>
           <Button
             variant="ghost"
-            size="icon-sm"
+            size="sm"
             aria-label="下一条"
             disabled={position < 0 || position >= filtered.length - 1}
             onClick={() => setSelected(filtered[position + 1]?.item ?? null)}
           >
+            下一条
             <ChevronDownIcon />
           </Button>
         </div>
         {assetUrl !== null && (
-          <div className="flex h-[44vh] min-h-[100px] shrink-0 items-center justify-center bg-n-100 px-4">
-            <img
-              src={assetUrl}
-              alt={current?.name ?? ""}
-              className="max-h-full max-w-full object-contain"
-            />
+          <div className="mx-4 flex h-[44vh] min-h-[100px] shrink-0 items-center justify-center rounded-xl border border-border bg-n-100 p-3">
+            {isVideo ? (
+              <video
+                src={assetUrl}
+                controls
+                muted
+                className="max-h-full max-w-full object-contain"
+              />
+            ) : (
+              <img
+                src={assetUrl}
+                alt={current?.name ?? ""}
+                className="max-h-full max-w-full object-contain"
+              />
+            )}
           </div>
         )}
         <div className="min-h-0 flex-1 overflow-x-auto px-4 py-3">
@@ -247,7 +365,7 @@ export function JudgeItemsView({ wid, batch, batches, samples, items }: Props) {
                 <p className="min-h-0 flex-1 overflow-y-auto text-t-sm leading-(--lh-loose) text-text-2">
                   {slot.text === null
                     ? slot.failed
-                      ? "读取失败"
+                      ? "该批次暂无描述"
                       : "正在读取…"
                     : slot.text}
                 </p>

@@ -1,8 +1,9 @@
 /**
- * 评测页顶栏（12 页稿 Topbar）：左段＝打分批次选择＋人工设置图标
- * （UserRoundCog，槽位对应打标页「新建批次」）；右段＝活动滑块（四页签恒在、
- * 文字右侧内嵌 16px 进度环）＋行尾运行钮（开始评分／停止／查看报告——随
- * 页面状态换装，环随活动读数上色：满绿、进行蓝弧、未开灰）。
+ * 评测页顶栏（12 页稿 Topbar）：左段＝打分批次选择（触发件带状态点）＋人工
+ * 设置图标（UserRoundCog，槽位对应打标页「新建批次」）；中段＝活动滑块（四
+ * 页签恒在、文字右侧内嵌 16px 进度环——judge 系绿、人工系蓝、未开灰）；右段＝
+ * 运行钮（开始评分／停止／查看报告——随页面状态换装；条目视图态收起开始/报告
+ * 钮、停止保留——运行安全口，稿上无此钮的偏差走查再裁）。
  */
 import { CircleStopIcon, UserRoundCogIcon } from "lucide-react";
 import type { ReactElement } from "react";
@@ -16,12 +17,16 @@ import {
   type EvalPageState,
 } from "./activity-model";
 
-/** 16px 进度环（viewBox 16）：满＝ok 实环、进行＝primary 弧、零＝灰描边。 */
-function Ring({ done, total }: ActivityProgress) {
+/** 16px 进度环（viewBox 16）：judge 系＝ok、人工系＝primary、零＝灰描边。 */
+function Ring({
+  done,
+  total,
+  family,
+}: ActivityProgress & { family: "judge" | "human" }) {
   const ratio = total > 0 ? Math.min(done / total, 1) : 0;
   const circumference = 2 * Math.PI * 6;
   const tone =
-    total === 0 ? "text-n-400" : ratio >= 1 ? "text-ok-ink" : "text-info-ink";
+    total === 0 ? "text-n-400" : family === "judge" ? "text-ok-ink" : "text-primary";
   return (
     <svg viewBox="0 0 16 16" className="size-4 shrink-0" aria-hidden="true" role="img">
       <circle
@@ -82,6 +87,8 @@ export function EvalTopbar({
   onOpenReport,
   busy,
 }: Props) {
+  // 条目视图态收起开始/报告钮（稿：画布视图右段只有滑块）；停止保留（安全口）。
+  const inCanvasView = activeView !== null;
   return (
     <header className="flex shrink-0 flex-wrap items-center gap-3 px-6 pt-4 pb-2">
       {selector}
@@ -104,6 +111,7 @@ export function EvalTopbar({
       >
         {ACTIVITIES.map((activity) => {
           const active = activeView === activity.key;
+          const family = activity.key.startsWith("judge") ? "judge" : "human";
           return (
             <button
               key={activity.key}
@@ -113,36 +121,39 @@ export function EvalTopbar({
               disabled={!tabEnabled(activity.key)}
               title={`${activity.label} ${progress[activity.key].done}/${progress[activity.key].total}`}
               className={cn(
-                "flex h-(--h-sm) items-center gap-1.5 rounded-md px-3 text-t-sm disabled:cursor-not-allowed disabled:text-n-400",
+                "flex h-(--h-sm) items-center gap-1.5 rounded-md border border-transparent px-3 text-t-sm disabled:cursor-not-allowed disabled:text-n-400",
                 active
-                  ? "bg-card font-medium text-text-1 shadow-(--sh-1)"
+                  ? "border-primary/30 bg-card font-medium text-primary shadow-(--sh-1)"
                   : "text-text-3",
               )}
               onClick={() => onTabSelect(active ? null : activity.key)}
             >
               {activity.label}
-              <Ring {...progress[activity.key]} />
+              <Ring {...progress[activity.key]} family={family} />
             </button>
           );
         })}
       </div>
+      <span className="flex-1" />
       {pageState === "running" ? (
         <Button variant="secondary" size="lg" disabled={busy} onClick={onStop}>
           <CircleStopIcon />
           停止
         </Button>
       ) : (
-        <Button
-          variant="default"
-          size="lg"
-          disabled={busy || pageState === "empty"}
-          onClick={onStart}
-        >
-          开始评分
-        </Button>
+        !inCanvasView && (
+          <Button
+            variant="default"
+            size="lg"
+            disabled={busy || pageState === "empty"}
+            onClick={onStart}
+          >
+            开始评分
+          </Button>
+        )
       )}
-      {pageState === "completed" && (
-        <Button variant="secondary" size="lg" onClick={onOpenReport}>
+      {pageState === "completed" && !inCanvasView && (
+        <Button variant="outline" size="lg" onClick={onOpenReport}>
           查看报告
         </Button>
       )}

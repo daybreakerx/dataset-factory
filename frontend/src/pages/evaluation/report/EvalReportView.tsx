@@ -175,21 +175,26 @@ export function EvalReportView({ wid, batch, batches, reports, onBack }: Props) 
 }
 
 function LayerShell({
-  index,
   title,
+  subtitle,
   children,
   note,
 }: {
-  index: string;
   title: string;
+  subtitle?: string;
   children?: ReactNode;
   note?: string;
 }) {
   return (
-    <section className="flex flex-col gap-3 rounded-xl border border-border bg-card p-4 shadow-(--sh-1)">
-      <h2 className="text-t-md font-medium text-text-1">
-        {index} {title}
-      </h2>
+    <section className="flex flex-col gap-2 border-b border-border pb-4 last:border-b-0 last:pb-0">
+      <div className="flex items-baseline gap-3">
+        <h2 className="text-t-md font-medium text-text-1">{title}</h2>
+        {subtitle !== undefined && (
+          <span className="min-w-0 flex-1 truncate text-t-xs text-n-400">
+            {subtitle}
+          </span>
+        )}
+      </div>
       {children === undefined || children === null ? (
         <p className="text-t-sm text-n-500">{note ?? "本次未运行。"}</p>
       ) : (
@@ -211,15 +216,19 @@ function RankingLayer({
   batchNames: (id: string) => string;
 }) {
   if (!enabled) {
-    return <LayerShell index="①" title="批次排名" note="未运行对比模式。" />;
+    return (
+      <LayerShell title="批次排名" subtitle="Bradley-Terry 强度 · 名次区间" note="未运行对比模式。" />
+    );
   }
   if (layer === null) {
-    return <LayerShell index="①" title="批次排名" note="本次没有对局数据。" />;
+    return (
+      <LayerShell title="批次排名" subtitle="Bradley-Terry 强度 · 名次区间" note="本次没有对局数据。" />
+    );
   }
   const sorted = [...layer.ranking].sort((a, b) => a.rank - b.rank);
   const maxStrength = Math.max(...layer.ranking.map((row) => row.strength), 0.0001);
   return (
-    <LayerShell index="①" title="批次排名">
+    <LayerShell title="批次排名" subtitle="Bradley-Terry 强度 · 名次区间">
       {!layer.comparable && (
         <p className="text-t-sm text-warn-ink">
           对局图分成多个连通分量，跨分量名次不可比（下列名次仅分量内有效）。
@@ -284,13 +293,13 @@ function DimensionsLayer({
   batchNames: (id: string) => string;
 }) {
   if (!enabled) {
-    return <LayerShell index="②" title="维度得分" note="未运行维度模式。" />;
+    return <LayerShell title="维度得分" subtitle="各批次均分与置信区间" note="未运行维度模式。" />;
   }
   if (layer === null) {
-    return <LayerShell index="②" title="维度得分" note="本次没有维度评分数据。" />;
+    return <LayerShell title="维度得分" subtitle="各批次均分与置信区间" note="本次没有维度评分数据。" />;
   }
   return (
-    <LayerShell index="②" title="维度得分">
+    <LayerShell title="维度得分" subtitle="各批次均分与置信区间">
       {/* v1 口径：各维度合并的批次均分±CI（逐维度分列随条目级端点走查）。 */}
       <table className="w-full text-left text-t-sm">
         <thead>
@@ -359,12 +368,12 @@ function TrustLayer({
   judges: string[];
 }) {
   if (layer === null) {
-    return <LayerShell index="③" title="裁判可信度" note="本次没有可信度数据。" />;
+    return <LayerShell title="可信度" note="本次没有可信度数据。" />;
   }
   const bands = layer.landis_koch_bands ?? [];
   const judgeEntries = Object.entries(layer.judges ?? {});
   return (
-    <LayerShell index="③" title="裁判可信度">
+    <LayerShell title="可信度" subtitle="κ 与一致率——只列本次实际有的证据">
       {judgeEntries.length === 0 && (
         <p className="text-t-sm text-n-500">
           本次没有人工校准数据——只呈现裁判配置快照（见⑤层）；工具不跟踪裁判验没验过。
@@ -419,12 +428,12 @@ function TrustLayer({
 
 function BadcaseLayer({ layer }: { layer: ReturnType<typeof layerOf<"badcase">> }) {
   if (layer === null) {
-    return <LayerShell index="④" title="badcase 下钻" note="本次没有 badcase 数据。" />;
+    return <LayerShell title="badcase" note="本次没有 badcase 数据。" />;
   }
   const hallucination = Object.entries(layer.judge_hallucination);
   const lowScores = Object.entries(layer.manual_low_scores);
   return (
-    <LayerShell index="④" title="badcase 下钻">
+    <LayerShell title="badcase" subtitle="幻觉与低分条目">
       {layer.targeted !== undefined && layer.targeted.precision !== null && (
         <p className="text-t-sm text-text-3">
           <span className="mr-2 rounded-full bg-info-bg px-2 py-0.5 text-t-xs font-medium text-info-ink">
@@ -482,7 +491,9 @@ function ReproLayer({
   batch: EvalBatchView;
 }) {
   if (layer === null) {
-    return <LayerShell index="⑤" title="可复现信息" note="本次没有可复现数据。" />;
+    return (
+      <LayerShell title="可复现信息" subtitle="来源与许可 · 调用与判定计数" note="本次没有可复现数据。" />
+    );
   }
   const pills: string[] = [];
   if (layer.dataset_source !== null) {
@@ -502,7 +513,7 @@ function ReproLayer({
     pills.push(`工具 ${layer.dsf_version}`);
   }
   return (
-    <LayerShell index="⑤" title="可复现信息">
+    <LayerShell title="可复现信息" subtitle="来源与许可 · 调用与判定计数">
       <div className="flex flex-wrap gap-2">
         {pills.map((pill) => (
           <span

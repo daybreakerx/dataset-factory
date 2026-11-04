@@ -3,7 +3,7 @@
  * （eN · 名称），工作目录行尾「＋」＝在该目录新建打分批次（进评测设置）。
  * 触发件显当前选择；与打标页批次选择器同族形态、独立实现（两域批次空间不同）。
  */
-import { ChevronDownIcon, FolderIcon, PlusIcon } from "lucide-react";
+import { ChevronDownIcon, PlusIcon } from "lucide-react";
 import { useState } from "react";
 import { Button } from "../../../components/ui/button";
 import {
@@ -21,6 +21,8 @@ interface Props {
   value: EvalBatchSelection | null;
   loading: boolean;
   loadError: string | null;
+  /** 触发件状态点颜色（页面级状态 tone；null＝无选择不出点）。 */
+  statusClass?: string;
   onSelect: (value: EvalBatchSelection) => void;
   /** 在某工作目录新建打分批次（弹层内目录行尾 ＋）。 */
   onNew: (wid: string) => void;
@@ -32,6 +34,7 @@ export function EvalBatchSelector({
   value,
   loading,
   loadError,
+  statusClass,
   onSelect,
   onNew,
   onOpen,
@@ -54,9 +57,24 @@ export function EvalBatchSelector({
     >
       <DropdownMenuTrigger asChild>
         <Button variant="secondary" size="lg" className="max-w-[420px] min-w-0">
-          <FolderIcon />
+          {selected !== null && (
+            <span
+              role="img"
+              aria-label="批次状态"
+              className={cn("size-2 shrink-0 rounded-full bg-current", statusClass)}
+            />
+          )}
           <span className="min-w-0 truncate">
-            {selected === null ? "选择打分批次" : `${selected.id} · ${selected.name}`}
+            {selected === null ? (
+              "选择打分批次"
+            ) : (
+              <>
+                {selected.name}
+                <span className="ml-2 text-t-sm font-normal text-n-400">
+                  {selected.id}
+                </span>
+              </>
+            )}
           </span>
           <ChevronDownIcon />
         </Button>

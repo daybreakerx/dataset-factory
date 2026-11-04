@@ -200,9 +200,6 @@ export function HumanDimensionView({
       <aside className="flex w-[248px] shrink-0 flex-col border-r border-border">
         <div className="flex items-center gap-2 px-3 py-2">
           <span className="text-t-md font-medium text-text-1">任务</span>
-          <span className="text-t-sm text-n-500">
-            未完成 {undone.length} · 已完成 {finished.length}
-          </span>
         </div>
         <div className="px-3 pb-2">
           <Input
@@ -214,6 +211,10 @@ export function HumanDimensionView({
           />
         </div>
         <div className="min-h-0 flex-1 overflow-y-auto">
+          <div className="flex items-center gap-2 px-3 py-1">
+            <span className="h-3.5 w-[3px] rounded-full bg-primary" />
+            <span className="text-t-xs text-n-500">未完成 {undone.length}</span>
+          </div>
           {undone.map((entry) => {
             const index = tasks.indexOf(entry);
             return (
@@ -227,8 +228,9 @@ export function HumanDimensionView({
             );
           })}
           {finished.length > 0 && (
-            <div className="border-t border-border px-3 py-1 text-t-xs text-n-500">
-              已完成
+            <div className="mt-1 flex items-center gap-2 border-t border-border px-3 py-1">
+              <span className="h-3.5 w-[3px] rounded-full bg-ok-ink" />
+              <span className="text-t-xs text-n-500">已完成 {finished.length}</span>
             </div>
           )}
           {finished.map((entry) => {
@@ -287,11 +289,20 @@ export function HumanDimensionView({
         {task !== null && (
           <>
             <div className="flex h-[44vh] min-h-[100px] shrink-0 items-center justify-center bg-n-100 px-4">
-              <img
-                src={`/api/workdirs/${encodeURIComponent(wid)}/items/${encodeURIComponent(task.item)}/asset`}
-                alt={task.item}
-                className="max-h-full max-w-full object-contain"
-              />
+              {/\.(mp4|webm|mov|avi|mkv|m4v)$/i.test(task.item) ? (
+                <video
+                  src={`/api/workdirs/${encodeURIComponent(wid)}/items/${encodeURIComponent(task.item)}/asset`}
+                  controls
+                  muted
+                  className="max-h-full max-w-full object-contain"
+                />
+              ) : (
+                <img
+                  src={`/api/workdirs/${encodeURIComponent(wid)}/items/${encodeURIComponent(task.item)}/asset`}
+                  alt={task.item}
+                  className="max-h-full max-w-full object-contain"
+                />
+              )}
             </div>
             <div className="flex min-h-0 flex-1 gap-0 overflow-hidden">
               {/* 左：参照 / 当前候选 caption 对照（盲化标签） */}
@@ -315,7 +326,7 @@ export function HumanDimensionView({
                         {(["有", "无"] as const).map((value) => (
                           <GradeButton
                             key={value}
-                            label={value}
+                            label={value === "有" ? "有编造" : "无编造"}
                             selected={answers.scores[dimension.name] === value}
                             onClick={() =>
                               setAnswers((prev) => ({

@@ -179,7 +179,7 @@ describe("HumanDimensionView", () => {
 
     // 打分：场景描述 2（低分）＋幻觉有——完成判定为否（理由未填）。
     await user.click(screen.getByRole("button", { name: "2" }));
-    await user.click(screen.getByRole("button", { name: "有" }));
+    await user.click(screen.getByRole("button", { name: "有编造" }));
     expect(screen.getByText("填写中 · 已自动保存")).toBeInTheDocument();
     expect(api.putManualScore).not.toHaveBeenCalled();
 

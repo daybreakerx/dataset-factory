@@ -7,7 +7,7 @@
  * 视图切换页内自持（切页保活由壳层 Activity 承担）。
  */
 import type { ReactElement } from "react";
-import { useCallback, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { api } from "../../api";
 import type { components } from "../../api-types.gen";
 import { Button } from "../../components/ui/button";
@@ -19,6 +19,7 @@ import {
   activityProgress,
   humanQueueOf,
   pageStateOf,
+  STATE_BADGE,
 } from "./overview/activity-model";
 import { EvalBatchSelector } from "./overview/EvalBatchSelector";
 import { EvalOverviewPanel } from "./overview/EvalOverviewPanel";
@@ -54,6 +55,12 @@ export function EvaluationPage(): ReactElement {
   const [humanDialogOpen, setHumanDialogOpen] = useState(false);
   // judge 两路的 SSE 逐事件计数（活动滑块分子；重订阅会清零、终态刷新兜底）。
   const [judgeDone, setJudgeDone] = useState({ dim: 0, pair: 0 });
+  // judge 逐条完成集（SSE 会话内累计；条目行活动方块的 judge 位——条目级评分
+  // 端点未设（走查项），跨会话拿不到，方块按「未开始」空心降级）。
+  const [judgeDoneItems, setJudgeDoneItems] = useState<{
+    dim: Set<string>;
+    pair: Set<string>;
+  }>({ dim: new Set(), pair: new Set() });
   const [dataRevision, setDataRevision] = useState(0);
 
   const {
@@ -94,6 +101,16 @@ export function EvaluationPage(): ReactElement {
           ? { ...prev, dim: prev.dim + 1 }
           : { ...prev, pair: prev.pair + 1 },
       );
+      if (event.status === "succeeded") {
+        setJudgeDoneItems((prev) => {
+          const next = {
+            dim: new Set(prev.dim),
+            pair: new Set(prev.pair),
+          };
+          (event.phase === "dimension" ? next.dim : next.pair).add(event.item);
+          return next;
+        });
+      }
     },
   });
 
@@ -105,6 +122,7 @@ export function EvaluationPage(): ReactElement {
   ) {
     setReportsCheckedFor(selectedBatch.id);
     setJudgeDone({ dim: 0, pair: 0 });
+    setJudgeDoneItems({ dim: new Set(), pair: new Set() });
     api
       .listEvalReports(wid, selectedBatch.id)
       .then((reports) => {
@@ -120,6 +138,30 @@ export function EvaluationPage(): ReactElement {
     samplesRunId: data.samples?.run_id ?? null,
     reportCount,
   });
+
+  // 画布随页面状态切（12 页骨架稿口径）：评测概览＝未开始/空态的画布；跑过
+  // （评分中/已完成/已中断）即落条目标浏览视图（首个启用页签）。概览仍可经
+  // 再点当前页签回到（「评测设置」入口在概览头行）。
+  useEffect(() => {
+    if (view !== "overview" || selectedBatch === null) return;
+    if (
+      pageState === "running" ||
+      pageState === "completed" ||
+      pageState === "interrupted"
+    ) {
+      const config = selectedBatch.config;
+      const enabled = (key: EvalView): boolean => {
+        if (key === "judge-dim") return config.dimension_scoring;
+        if (key === "judge-pair") return config.pairwise;
+        if (key === "human-dim") return config.human.dimension_manual;
+        return config.human.pairwise_manual;
+      };
+      const target = (
+        ["judge-dim", "judge-pair", "human-dim", "human-pair"] as EvalView[]
+      ).find((key) => enabled(key));
+      if (target !== undefined) setView(target);
+    }
+  }, [pageState, view, selectedBatch]);
 
   // 人工题单：全量＝参评全集逐素材带其有产物候选（全量通道不落名单——暂存设计
   // 口径，前端从池成员产物集推导）；否则随机∪定向并集过滤有产物候选。没跑过＝null。
@@ -168,6 +210,9 @@ export function EvaluationPage(): ReactElement {
     try {
       const accepted = await api.startEvalRun(wid, selectedBatch.id);
       setJudgeDone({ dim: 0, pair: 0 });
+      setJudgeDoneItems({ dim: new Set(), pair: new Set() });
+      // 题单随运行落盘（随机抽检不依赖 judge、可先跑可并行）——受理即刷新。
+      setDataRevision((value) => value + 1);
       runWatch.reportAccepted(accepted.run_id);
     } catch (reason) {
       setActionError(reportError(reason) ?? "");
@@ -229,6 +274,7 @@ export function EvaluationPage(): ReactElement {
       value={selection}
       loading={loading}
       loadError={loadError}
+      statusClass={STATE_BADGE[pageState].tone}
       onSelect={setSelection}
       onNew={(targetWid) => openSettings({ wid: targetWid, batchId: null })}
       onOpen={reload}
@@ -313,6 +359,7 @@ export function EvaluationPage(): ReactElement {
               batches={data.batches}
               samples={data.samples}
               items={data.items}
+              judgeDoneItems={judgeDoneItems}
             />
           )
         ) : view === "human-dim" ? (

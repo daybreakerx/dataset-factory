@@ -180,13 +180,13 @@ describe("EvalReportView", () => {
         onBack={vi.fn()}
       />,
     );
-    expect(await screen.findByText("① 批次排名")).toBeInTheDocument();
+    expect(await screen.findByText("批次排名")).toBeInTheDocument();
     // 排名行带批次名与基准章；对基准胜率行。
     expect(screen.getAllByText("s3 · 8B").length).toBeGreaterThan(0);
     expect(screen.getByText("基准")).toBeInTheDocument();
     expect(screen.getByText(/s3 · 8B 对基准胜率 60%/)).toBeInTheDocument();
     // 维度层表格。
-    expect(screen.getByText("② 维度得分")).toBeInTheDocument();
+    expect(screen.getByText("维度得分")).toBeInTheDocument();
     expect(screen.getByText("3.82")).toBeInTheDocument();
     // κ 带 substantial 章。
     expect(screen.getByText(/场景描述：κ＝0.66/)).toBeInTheDocument();
@@ -223,9 +223,9 @@ describe("EvalReportView", () => {
         onBack={vi.fn()}
       />,
     );
-    expect(await screen.findByText("① 批次排名")).toBeInTheDocument();
+    expect(await screen.findByText("批次排名")).toBeInTheDocument();
     expect(screen.getByText("未运行对比模式。")).toBeInTheDocument();
-    expect(screen.getByText("② 维度得分")).toBeInTheDocument();
+    expect(screen.getByText("维度得分")).toBeInTheDocument();
     // 可信度层无人工证据 → 兜底句。
     expect(screen.getByText(/本次没有人工校准数据/)).toBeInTheDocument();
   });
@@ -255,7 +255,7 @@ describe("EvalReportView", () => {
       />,
     );
     // 缺省最新（清单首份）。
-    await screen.findByText("① 批次排名");
+    await screen.findByText("批次排名");
     expect(api.getEvalReport).toHaveBeenCalledWith("wd-1", "e1", "20261102-000000");
 
     await user.selectOptions(

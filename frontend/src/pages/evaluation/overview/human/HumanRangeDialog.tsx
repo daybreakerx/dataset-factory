@@ -58,7 +58,7 @@ export function HumanRangeDialog({ wid, batch, itemCount, onClose, onSaved }: Pr
   const [saveError, setSaveError] = useState("");
   const cap = itemCount ?? 0;
 
-  // 全量与另两条互斥：开全量即压掉双通道与题数行。
+  // 全量与另两条互斥：开全量即压掉双通道开关与题数行。
   useEffect(() => {
     if (draft.full) {
       setDraft((prev) => ({ ...prev, randomEnabled: false, targetedEnabled: false }));
@@ -132,96 +132,70 @@ export function HumanRangeDialog({ wid, batch, itemCount, onClose, onSaved }: Pr
         </DialogTitle>
         <div className="flex flex-col gap-4">
           <span className="text-t-md font-medium text-text-1">人工介入</span>
-          {!anyIntervention && (
-            <p className="text-t-sm text-n-500">
-              不开人工介入时，judge 跑完直接出报告。
-            </p>
-          )}
-          <span className="flex items-center justify-between gap-3">
-            <span className="flex flex-col">
-              <span className="text-t-sm text-text-2">全量</span>
-              <span className="text-t-xs text-n-500">
-                全部登记素材都人工打分（人工当正主、judge 交叉验证）
-              </span>
-            </span>
-            <Switch
-              aria-label="全量"
-              checked={draft.full}
+          <p className="text-t-xs text-n-500">
+            三条通道都关 = 不介入；全量与另两条互斥。
+          </p>
+          <ChannelRow
+            title="随机抽检"
+            desc="随机抽样——总体 κ／一致率只由这一组算；不依赖 judge，可先跑可并行。"
+            checked={draft.randomEnabled}
+            disabled={saving}
+            onCheckedChange={(randomEnabled) =>
+              setDraft((prev) => ({ ...prev, randomEnabled }))
+            }
+          />
+          {!draft.full && draft.randomEnabled && (
+            <CountInline
+              id="eval-random-count"
+              label="随机抽检题数"
+              value={draft.randomCount}
+              hint={costLine(draft.randomCount)}
+              invalid={countInvalid(true, draft.randomCount)}
               disabled={saving}
-              onCheckedChange={(full) => setDraft((prev) => ({ ...prev, full }))}
+              onChange={(value) =>
+                setDraft((prev) => ({ ...prev, randomCount: value }))
+              }
             />
-          </span>
-          {!draft.full && (
-            <>
-              <span className="flex items-center justify-between gap-3">
-                <span className="flex flex-col">
-                  <span className="text-t-sm text-text-2">随机抽检</span>
-                  <span className="text-t-xs text-n-500">
-                    量裁判准不准（κ／一致率）——不依赖 judge，可先跑
-                  </span>
-                </span>
-                <Switch
-                  aria-label="随机抽检"
-                  checked={draft.randomEnabled}
-                  disabled={saving}
-                  onCheckedChange={(randomEnabled) =>
-                    setDraft((prev) => ({ ...prev, randomEnabled }))
-                  }
-                />
-              </span>
-              {draft.randomEnabled && (
-                <ChannelCountRow
-                  id="eval-random-count"
-                  label="随机抽检题数"
-                  unit="题"
-                  value={draft.randomCount}
-                  hint={costLine(draft.randomCount)}
-                  invalid={countInvalid(true, draft.randomCount)}
-                  disabled={saving}
-                  onChange={(value) =>
-                    setDraft((prev) => ({ ...prev, randomCount: value }))
-                  }
-                />
-              )}
-              <span className="flex items-center justify-between gap-3">
-                <span className="flex flex-col">
-                  <span className="text-t-sm text-text-2">定向筛查</span>
-                  <span className="text-t-xs text-n-500">
-                    捞坏条目（查准率与 badcase 清单）——须等 judge 跑完生成
-                  </span>
-                </span>
-                <Switch
-                  aria-label="定向筛查"
-                  checked={draft.targetedEnabled}
-                  disabled={saving}
-                  onCheckedChange={(targetedEnabled) =>
-                    setDraft((prev) => ({ ...prev, targetedEnabled }))
-                  }
-                />
-              </span>
-              {draft.targetedEnabled && (
-                <ChannelCountRow
-                  id="eval-targeted-count"
-                  label="定向筛查题数"
-                  unit="题"
-                  value={draft.targetedCount}
-                  hint={costLine(draft.targetedCount)}
-                  invalid={countInvalid(true, draft.targetedCount)}
-                  disabled={saving}
-                  onChange={(value) =>
-                    setDraft((prev) => ({ ...prev, targetedCount: value }))
-                  }
-                />
-              )}
-            </>
           )}
+          <ChannelRow
+            title="定向筛查"
+            desc="只挑 judge 认为有问题的条目（幻觉／低分／胜负分歧），读数是查准率；须等 judge 跑完生成。"
+            checked={draft.targetedEnabled}
+            disabled={saving}
+            onCheckedChange={(targetedEnabled) =>
+              setDraft((prev) => ({ ...prev, targetedEnabled }))
+            }
+          />
+          {!draft.full && draft.targetedEnabled && (
+            <CountInline
+              id="eval-targeted-count"
+              label="定向筛查题数"
+              value={draft.targetedCount}
+              hint={costLine(draft.targetedCount)}
+              invalid={countInvalid(true, draft.targetedCount)}
+              disabled={saving}
+              onChange={(value) =>
+                setDraft((prev) => ({ ...prev, targetedCount: value }))
+              }
+            />
+          )}
+          <ChannelRow
+            title="全量"
+            desc="全部登记素材都由人打分；开时上面两条自动关。"
+            checked={draft.full}
+            disabled={saving}
+            onCheckedChange={(full) => setDraft((prev) => ({ ...prev, full }))}
+          />
           {anyIntervention && (
             <div className="flex flex-col gap-2">
               <span className="text-t-md font-medium text-text-1">人工打哪些</span>
+              <p className="text-t-xs text-n-500">
+                随评测模式显隐，两个模式都开时可只勾一层。
+              </p>
               {batch.config.dimension_scoring && (
                 <CheckRow
                   label="维度人工"
-                  desc="在抽中的题上做维度打分（校准维度层）"
+                  desc="在抽中的题上做维度打分"
                   checked={draft.dimensionManual}
                   disabled={saving}
                   onChange={(dimensionManual) =>
@@ -232,7 +206,7 @@ export function HumanRangeDialog({ wid, batch, itemCount, onClose, onSaved }: Pr
               {batch.config.pairwise && (
                 <CheckRow
                   label="对比人工"
-                  desc="在抽中的题上做 pairwise 对比（校准排名层）"
+                  desc="做 pairwise 对比"
                   checked={draft.pairwiseManual}
                   disabled={saving}
                   onChange={(pairwiseManual) =>
@@ -240,15 +214,20 @@ export function HumanRangeDialog({ wid, batch, itemCount, onClose, onSaved }: Pr
                   }
                 />
               )}
-              <p className="text-t-xs text-n-500">
-                影响句：改范围会重新生成人工样本；已打分保留；新条目需补打。
-              </p>
               {manualMissing && (
                 <p className="text-t-xs text-bad-ink">
                   开了人工通道，至少勾选一种人工活动（维度或对比）
                 </p>
               )}
+              <p className="text-t-xs text-n-500">
+                改范围会重新生成人工样本；已打分保留；新条目需补打。
+              </p>
             </div>
+          )}
+          {!anyIntervention && (
+            <p className="text-t-sm text-text-2">
+              不开人工介入时，judge 跑完直接出报告。
+            </p>
           )}
           {saveError !== "" && (
             <p role="alert" className="text-t-sm text-bad-ink">
@@ -273,10 +252,41 @@ export function HumanRangeDialog({ wid, batch, itemCount, onClose, onSaved }: Pr
   );
 }
 
-function ChannelCountRow({
+/** 通道行（稿：开关行首，标题同行，描述缩进跟随）。 */
+function ChannelRow({
+  title,
+  desc,
+  checked,
+  disabled,
+  onCheckedChange,
+}: {
+  title: string;
+  desc: string;
+  checked: boolean;
+  disabled: boolean;
+  onCheckedChange: (checked: boolean) => void;
+}) {
+  return (
+    <div className="flex items-start gap-3">
+      <Switch
+        aria-label={title}
+        checked={checked}
+        disabled={disabled}
+        onCheckedChange={onCheckedChange}
+        className="mt-0.5"
+      />
+      <span className="flex min-w-0 flex-col gap-0.5">
+        <span className="text-t-sm font-medium text-text-1">{title}</span>
+        <span className="text-t-xs text-n-500">{desc}</span>
+      </span>
+    </div>
+  );
+}
+
+/** 题数行（稿：输入框与通道标签左缘对齐内联，提示跟随右侧/换行）。 */
+function CountInline({
   id,
   label,
-  unit,
   value,
   hint,
   invalid,
@@ -285,7 +295,6 @@ function ChannelCountRow({
 }: {
   id: string;
   label: string;
-  unit: string;
   value: string;
   hint: string;
   invalid: boolean;
@@ -293,27 +302,23 @@ function ChannelCountRow({
   onChange: (value: string) => void;
 }) {
   return (
-    <div className="ml-6 flex flex-col gap-1">
-      <div className="flex items-center gap-2">
-        <label htmlFor={id} className="text-t-sm text-text-2">
-          {label}
-        </label>
-        <Input
-          id={id}
-          type="number"
-          min="1"
-          step="1"
-          inputMode="numeric"
-          className={cn("w-24", invalid && "border-bad-bd")}
-          value={value}
-          placeholder="0"
-          disabled={disabled}
-          aria-invalid={invalid || undefined}
-          aria-describedby={`${id}-hint`}
-          onChange={(event) => onChange(event.currentTarget.value)}
-        />
-        <span className="text-t-sm text-n-500">{unit}</span>
-      </div>
+    <div className="ml-11 flex flex-wrap items-center gap-2">
+      <Input
+        id={id}
+        aria-label={label}
+        type="number"
+        min="1"
+        step="1"
+        inputMode="numeric"
+        className={cn("w-20", invalid && "border-bad-bd")}
+        value={value}
+        placeholder="0"
+        disabled={disabled}
+        aria-invalid={invalid || undefined}
+        aria-describedby={`${id}-hint`}
+        onChange={(event) => onChange(event.currentTarget.value)}
+      />
+      <span className="text-t-sm text-n-500">题</span>
       <span id={`${id}-hint`} className="text-t-xs text-n-500">
         {invalid ? "题数须为 ≥1 的整数，不超素材总数" : hint}
       </span>
@@ -321,6 +326,7 @@ function ChannelCountRow({
   );
 }
 
+/** 人工活动勾选（稿：说明内联在标签右侧、深色正文）。 */
 function CheckRow({
   label,
   desc,
@@ -343,10 +349,8 @@ function CheckRow({
         disabled={disabled}
         onChange={() => onChange(!checked)}
       />
-      <span className="flex flex-col">
-        <span className="text-t-sm text-text-2">{label}</span>
-        <span className="text-t-xs text-n-500">{desc}</span>
-      </span>
+      <span className="text-t-sm text-text-2">{label}</span>
+      <span className="text-t-sm text-n-500">{desc}</span>
     </label>
   );
 }

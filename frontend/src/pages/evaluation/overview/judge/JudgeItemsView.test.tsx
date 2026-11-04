@@ -99,6 +99,7 @@ describe("JudgeItemsView", () => {
         batches={batches as components["schemas"]["BatchView"][]}
         samples={null}
         items={[row("img_0017"), row("img_0076"), row("img_0100")]}
+        judgeDoneItems={{ dim: new Set(), pair: new Set() }}
       />,
     );
     // 首选第一行。
@@ -119,6 +120,7 @@ describe("JudgeItemsView", () => {
         batches={batches as components["schemas"]["BatchView"][]}
         samples={null}
         items={[row("img_0017"), row("img_0076")]}
+        judgeDoneItems={{ dim: new Set(), pair: new Set() }}
       />,
     );
     await screen.findByText("s1 的描述");
@@ -127,7 +129,7 @@ describe("JudgeItemsView", () => {
     expect(await screen.findByText("2 / 2")).toBeInTheDocument();
     expect(api.readCaption).toHaveBeenCalledWith("wd-1", "s1", "img_0076");
 
-    await user.type(screen.getByRole("searchbox", { name: "搜索素材" }), "0017");
+    await user.type(screen.getByRole("searchbox", { name: "搜索人工样本" }), "0017");
     expect(await screen.findByText("1 / 1")).toBeInTheDocument();
   });
 
@@ -143,9 +145,10 @@ describe("JudgeItemsView", () => {
         batches={batches as components["schemas"]["BatchView"][]}
         samples={null}
         items={[row("img_0017")]}
+        judgeDoneItems={{ dim: new Set(), pair: new Set() }}
       />,
     );
-    expect(await screen.findByText("读取失败")).toBeInTheDocument();
+    expect(await screen.findByText("该批次暂无描述")).toBeInTheDocument();
     expect(screen.getByText("s1 的描述")).toBeInTheDocument();
   });
 });
