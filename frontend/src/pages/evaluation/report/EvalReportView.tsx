@@ -13,7 +13,10 @@ import { ArrowLeftIcon, DownloadIcon } from "lucide-react";
 import type { ReactNode } from "react";
 import { useEffect, useState } from "react";
 import { api, errorMessage } from "../../../api";
-import type { EvalBatchView, EvalReportView as EvalReportFull } from "../../../api/eval";
+import type {
+  EvalBatchView,
+  EvalReportView as EvalReportFull,
+} from "../../../api/eval";
 import type { components } from "../../../api-types.gen";
 import { Button } from "../../../components/ui/button";
 import { cn } from "../../../lib/utils";

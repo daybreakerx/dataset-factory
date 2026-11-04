@@ -5,9 +5,9 @@
 import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import type { components } from "../../../api-types.gen";
 import { api } from "../../../api";
 import type { EvalBatchView } from "../../../api/eval";
+import type { components } from "../../../api-types.gen";
 import { EvalReportView } from "./EvalReportView";
 
 vi.mock("../../../api", () => ({
@@ -45,9 +45,36 @@ const batch: EvalBatchView = {
 };
 
 const batches = [
-  { id: "s1", seq: 1, name: "官方参照", benchmark: true, active: true, created_at: "", description: "", product_count: 500 },
-  { id: "s2", seq: 2, name: "4B", benchmark: false, active: true, created_at: "", description: "", product_count: 500 },
-  { id: "s3", seq: 3, name: "8B", benchmark: false, active: true, created_at: "", description: "", product_count: 500 },
+  {
+    id: "s1",
+    seq: 1,
+    name: "官方参照",
+    benchmark: true,
+    active: true,
+    created_at: "",
+    description: "",
+    product_count: 500,
+  },
+  {
+    id: "s2",
+    seq: 2,
+    name: "4B",
+    benchmark: false,
+    active: true,
+    created_at: "",
+    description: "",
+    product_count: 500,
+  },
+  {
+    id: "s3",
+    seq: 3,
+    name: "8B",
+    benchmark: false,
+    active: true,
+    created_at: "",
+    description: "",
+    product_count: 500,
+  },
 ] as components["schemas"]["BatchView"][];
 
 const REPORT = {
@@ -83,7 +110,12 @@ const REPORT = {
       judges: {
         "st-1": {
           kappa: [
-            { dimension: "场景描述", kappa: 0.66, ci: { low: 0.5, high: 0.78 }, n: 100 },
+            {
+              dimension: "场景描述",
+              kappa: 0.66,
+              ci: { low: 0.5, high: 0.78 },
+              n: 100,
+            },
           ],
           confusion: [
             {
@@ -102,7 +134,7 @@ const REPORT = {
     },
     badcase: {
       judge_hallucination: { img_0017: ["s2·无幻觉"], img_0100: ["s3·无幻觉"] },
-      manual_low_scores: { "img_0017·s2": "漏了主体" },
+      manual_low_scores: { img_0017·s2: "漏了主体" },
       targeted: {
         items: ["img_0017", "img_0100"],
         precision: { value: 0.8, ci: { low: 0.5, high: 1 }, n: 5, hits: 4 },
@@ -137,7 +169,14 @@ describe("EvalReportView", () => {
         wid="wd-1"
         batch={batch}
         batches={batches}
-        reports={[{ generated_at: "", report_id: "20261101-000000", run_id: "r", status: "completed" }]}
+        reports={[
+          {
+            generated_at: "",
+            report_id: "20261101-000000",
+            run_id: "r",
+            status: "completed",
+          },
+        ]}
         onBack={vi.fn()}
       />,
     );
@@ -178,7 +217,9 @@ describe("EvalReportView", () => {
         wid="wd-1"
         batch={{ ...batch, config: { ...config, pairwise: false } }}
         batches={batches}
-        reports={[{ generated_at: "", report_id: "r1", run_id: "r", status: "completed" }]}
+        reports={[
+          { generated_at: "", report_id: "r1", run_id: "r", status: "completed" },
+        ]}
         onBack={vi.fn()}
       />,
     );
@@ -197,8 +238,18 @@ describe("EvalReportView", () => {
         batch={batch}
         batches={batches}
         reports={[
-          { generated_at: "", report_id: "20261102-000000", run_id: "r2", status: "completed" },
-          { generated_at: "", report_id: "20261101-000000", run_id: "r1", status: "completed" },
+          {
+            generated_at: "",
+            report_id: "20261102-000000",
+            run_id: "r2",
+            status: "completed",
+          },
+          {
+            generated_at: "",
+            report_id: "20261101-000000",
+            run_id: "r1",
+            status: "completed",
+          },
         ]}
         onBack={vi.fn()}
       />,
@@ -207,7 +258,10 @@ describe("EvalReportView", () => {
     await screen.findByText("① 批次排名");
     expect(api.getEvalReport).toHaveBeenCalledWith("wd-1", "e1", "20261102-000000");
 
-    await user.selectOptions(screen.getByRole("combobox", { name: "选择报告" }), "20261101-000000");
+    await user.selectOptions(
+      screen.getByRole("combobox", { name: "选择报告" }),
+      "20261101-000000",
+    );
     expect(api.getEvalReport).toHaveBeenLastCalledWith("wd-1", "e1", "20261101-000000");
   });
 });
