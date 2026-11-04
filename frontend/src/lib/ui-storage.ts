@@ -9,9 +9,14 @@
 
 /** 外壳：上次停留的页面（重开后回到它）。 */
 export const SHELL_PAGE_KEY = "dsf-shell-page";
-export type ShellPage = "prompts" | "settings" | "labeling";
+export type ShellPage = "prompts" | "settings" | "labeling" | "evaluation";
 export function isShellPage(value: unknown): value is ShellPage {
-  return value === "prompts" || value === "settings" || value === "labeling";
+  return (
+    value === "prompts" ||
+    value === "settings" ||
+    value === "labeling" ||
+    value === "evaluation"
+  );
 }
 
 /** 外壳：侧栏折叠。 */

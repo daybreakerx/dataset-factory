@@ -9,6 +9,7 @@
 
 import { batchesApi } from "./batches";
 import { endpointsApi } from "./endpoints";
+import { evalApi } from "./eval";
 import { exportApi } from "./export";
 import { filesystemApi } from "./filesystem";
 import { labelApi } from "./label";
@@ -30,6 +31,23 @@ export type {
   EndpointTestResult,
   EndpointUpdateRequest,
 } from "./endpoints";
+export type {
+  EvalBatchCreateRequest,
+  EvalBatchUpdateRequest,
+  EvalBatchView,
+  EvalConfigPayload,
+  EvalDimensionPayload,
+  EvalHumanPayload,
+  EvalPairwisePayload,
+  EvalReportCreateRequest,
+  EvalReportSummaryView,
+  EvalReportView,
+  EvalRunAccepted,
+  EvalRunStatusView,
+  EvalSamplesView,
+  ManualScoreRequest,
+  ManualScoreView,
+} from "./eval";
 export type { LabelRequest } from "./label";
 export type {
   PromptCreated,
@@ -64,5 +82,6 @@ export const api = {
   ...promptsApi,
   ...skillsApi,
   ...endpointsApi,
+  ...evalApi,
   ...serviceApi,
 };

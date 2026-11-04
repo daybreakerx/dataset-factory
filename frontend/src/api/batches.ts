@@ -48,6 +48,14 @@ export const batchesApi = {
       {},
     ),
 
+  /** 置／复位基准位：置位＝该批次产物为摆放的参照、禁跑批（评测指定基准用，发车侧硬闸兜底）。 */
+  setBatchBenchmark: (wid: string, batch: string, benchmark: boolean) =>
+    request<components["schemas"]["BatchView"]>(
+      "POST",
+      `/api/workdirs/${encodeURIComponent(wid)}/batches/${encodeURIComponent(batch)}/${benchmark ? "benchmark" : "unbenchmark"}`,
+      {},
+    ),
+
   deleteBatch: (wid: string, batch: string) =>
     request<void>(
       "DELETE",

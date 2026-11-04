@@ -7,6 +7,7 @@ import type { LucideIcon } from "lucide-react";
 import {
   ActivityIcon,
   ArrowLeftIcon,
+  ClipboardCheckIcon,
   FileTextIcon,
   FolderInputIcon,
   PanelLeftCloseIcon,
@@ -41,7 +42,13 @@ const NAV_GROUPS: readonly NavGroup[] = [
     title: "工作区",
     items: [{ key: "prompts", label: "策略", icon: FileTextIcon }],
   },
-  { title: "流水线", items: [{ key: "labeling", label: "打标", icon: TagsIcon }] },
+  {
+    title: "流水线",
+    items: [
+      { key: "labeling", label: "打标", icon: TagsIcon },
+      { key: "evaluation", label: "评测", icon: ClipboardCheckIcon },
+    ],
+  },
 ];
 
 /** 产品版本号（侧栏脚注）；与 package.json / 后端 app version 同步维护。 */

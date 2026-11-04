@@ -28,44 +28,57 @@ module.exports = {
           "^src/pages/labeling/LabelingPage\\.tsx$",
           "^src/pages/prompt-workbench/PromptWorkbench\\.tsx$",
           "^src/pages/settings/SettingsPage\\.tsx$",
+          "^src/pages/evaluation/EvaluationPage\\.tsx$",
         ],
       },
     },
     {
       name: "pages-no-cross-page-imports--labeling",
       comment:
-        "pages 同层不互引：labeling 禁 import 另两个页面的文件（同页内部互引不受限）。跨页等价于「页面目录两两互斥」，dependency-cruiser 无跨 from/to 回引机制，按三个页面各立一条等价规则。",
+        "pages 同层不互引：labeling 禁 import 另三个页面的文件（同页内部互引不受限）。跨页等价于「页面目录两两互斥」，dependency-cruiser 无跨 from/to 回引机制，按每个页面各立一条等价规则。",
       severity: "error",
       from: {
         path: "^src/pages/labeling/",
         pathNot: ["\\.test\\.[jt]sx?$"],
       },
       to: {
-        path: "^src/pages/(prompt-workbench|settings)/",
+        path: "^src/pages/(prompt-workbench|settings|evaluation)/",
       },
     },
     {
       name: "pages-no-cross-page-imports--prompt-workbench",
-      comment: "同上：prompt-workbench 禁 import 另两个页面的文件。",
+      comment: "同上：prompt-workbench 禁 import 另三个页面的文件。",
       severity: "error",
       from: {
         path: "^src/pages/prompt-workbench/",
         pathNot: ["\\.test\\.[jt]sx?$"],
       },
       to: {
-        path: "^src/pages/(labeling|settings)/",
+        path: "^src/pages/(labeling|settings|evaluation)/",
       },
     },
     {
       name: "pages-no-cross-page-imports--settings",
-      comment: "同上：settings 禁 import 另两个页面的文件。",
+      comment: "同上：settings 禁 import 另三个页面的文件。",
       severity: "error",
       from: {
         path: "^src/pages/settings/",
         pathNot: ["\\.test\\.[jt]sx?$"],
       },
       to: {
-        path: "^src/pages/(labeling|prompt-workbench)/",
+        path: "^src/pages/(labeling|prompt-workbench|evaluation)/",
+      },
+    },
+    {
+      name: "pages-no-cross-page-imports--evaluation",
+      comment: "同上：evaluation 禁 import 另三个页面的文件。",
+      severity: "error",
+      from: {
+        path: "^src/pages/evaluation/",
+        pathNot: ["\\.test\\.[jt]sx?$"],
+      },
+      to: {
+        path: "^src/pages/(labeling|prompt-workbench|settings)/",
       },
     },
     {

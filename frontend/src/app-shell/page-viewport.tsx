@@ -19,6 +19,11 @@ import { PromptWorkbench } from "../pages/prompt-workbench/PromptWorkbench";
 const LabelingPage = lazy(() =>
   import("../pages/labeling/LabelingPage").then((m) => ({ default: m.LabelingPage })),
 );
+const EvaluationPage = lazy(() =>
+  import("../pages/evaluation/EvaluationPage").then((m) => ({
+    default: m.EvaluationPage,
+  })),
+);
 const SettingsPage = lazy(() =>
   import("../pages/settings/SettingsPage").then((m) => ({ default: m.SettingsPage })),
 );
@@ -93,6 +98,15 @@ export function PageViewport({
                 onNavigateToSettings={openSettings}
                 onOpenWorkbench={onOpenWorkbench}
               />
+            </div>
+          </Suspense>
+        </Activity>
+      )}
+      {visited.has("evaluation") && (
+        <Activity mode={page === "evaluation" ? "visible" : "hidden"}>
+          <Suspense fallback={null}>
+            <div className="h-full overflow-y-auto" data-testid="page-evaluation">
+              <EvaluationPage />
             </div>
           </Suspense>
         </Activity>
