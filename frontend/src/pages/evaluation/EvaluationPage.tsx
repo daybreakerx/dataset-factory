@@ -7,7 +7,7 @@
  * 视图切换页内自持（切页保活由壳层 Activity 承担）。
  */
 import type { ReactElement } from "react";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { api } from "../../api";
 import type { components } from "../../api-types.gen";
 import { Button } from "../../components/ui/button";
@@ -142,15 +142,18 @@ export function EvaluationPage(): ReactElement {
   });
 
   // 画布随页面状态切（12 页骨架稿口径）：评测概览＝未开始/空态的画布；跑过
-  // （评分中/已完成/已中断）即落条目标浏览视图（首个启用页签）。概览仍可经
-  // 再点当前页签回到（「评测设置」入口在概览头行）。
+  // （评分中/已完成/已中断）即落条目标浏览视图（首个启用页签）。每次选中只
+  // 自动切一次——之后再点当前页签回概览不被覆盖（「评测设置」入口在概览头行）。
+  const autoSwitchedFor = useRef<string | null>(null);
   useEffect(() => {
     if (view !== "overview" || selectedBatch === null) return;
+    if (autoSwitchedFor.current === selectedBatch.id) return;
     if (
       pageState === "running" ||
       pageState === "completed" ||
       pageState === "interrupted"
     ) {
+      autoSwitchedFor.current = selectedBatch.id;
       const config = selectedBatch.config;
       const enabled = (key: EvalView): boolean => {
         if (key === "judge-dim") return config.dimension_scoring;
