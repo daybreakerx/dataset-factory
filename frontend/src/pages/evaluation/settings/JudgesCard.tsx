@@ -48,15 +48,18 @@ export function JudgesCard({ strategies, judges, inert, onChange }: Props) {
     <section className="flex min-w-0 flex-col rounded-xl border border-border bg-card p-4 shadow-(--sh-1)">
       <div className="flex items-center gap-3">
         <h2 className="text-t-md font-medium text-text-1">裁判配置</h2>
-        <Button
-          variant="ghost"
-          size="sm"
-          disabled={inert}
-          onClick={() => onChange([...judges, ""])}
-        >
-          <PlusIcon />
-          添加裁判
-        </Button>
+        <span className="min-w-0 flex-1" />
+        <Tip label="添加裁判">
+          <Button
+            variant="ghost"
+            size="icon-sm"
+            aria-label="添加裁判"
+            disabled={inert}
+            onClick={() => onChange([...judges, ""])}
+          >
+            <PlusIcon />
+          </Button>
+        </Tip>
       </div>
       <div className="mt-4 flex flex-col gap-6">
         {judges.map((judge, index) => {

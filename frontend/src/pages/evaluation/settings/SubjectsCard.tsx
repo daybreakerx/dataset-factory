@@ -105,6 +105,7 @@ export function SubjectsCard({
       <div className="mt-6 flex flex-col gap-2">
         <div className="flex items-center gap-2">
           <span className="text-t-md font-medium text-text-1">被测批次</span>
+          <span className="min-w-0 flex-1" />
           <SelectAllIcon
             state={selectAllState}
             inert={inert || selectable.length === 0}
@@ -125,7 +126,7 @@ export function SubjectsCard({
             const isBenchmark = batch.benchmark || batch.seq === benchmark;
             const checked = candidateSet.has(batch.seq);
             return (
-              <li key={batch.id} className="border-b border-border last:border-b-0">
+              <li key={batch.id}>
                 <label
                   className={cn(
                     "flex cursor-pointer items-center gap-3 rounded-md px-2 py-2 hover:bg-accent",
@@ -139,17 +140,15 @@ export function SubjectsCard({
                     disabled={inert || isBenchmark}
                     onChange={() => toggle(batch.seq)}
                   />
-                  <span className="min-w-0 flex-1">
-                    <span
-                      className={cn(
-                        "block truncate text-t-sm text-text-2",
-                        isBenchmark && "text-n-400",
-                      )}
-                      title={batchLine(batch)}
-                    >
-                      {batchLine(batch)}
-                    </span>
-                    <span className="block truncate text-t-sm text-n-500">
+                  <span
+                    className={cn(
+                      "min-w-0 flex-1 truncate text-t-sm text-text-2",
+                      isBenchmark && "text-n-400",
+                    )}
+                    title={batchLine(batch)}
+                  >
+                    {batchLine(batch)}
+                    <span className="ml-2 text-t-xs text-n-400">
                       {isBenchmark
                         ? batch.benchmark
                           ? "基准批次，不参评"
