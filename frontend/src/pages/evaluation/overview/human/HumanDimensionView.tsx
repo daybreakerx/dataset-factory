@@ -247,7 +247,6 @@ export function HumanDimensionView({
                 index={index}
                 entry={entry}
                 active={index === selected}
-                done
                 onSelect={setSelected}
               />
             );
@@ -402,13 +401,11 @@ function TaskRow({
   index,
   entry,
   active,
-  done,
   onSelect,
 }: {
   index: number;
   entry: { item: string; batch: number; slot: number };
   active: boolean;
-  done?: boolean;
   onSelect: (index: number) => void;
 }) {
   return (
