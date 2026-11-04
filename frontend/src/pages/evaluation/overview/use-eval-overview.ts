@@ -3,7 +3,7 @@
  * ——打标批次（sN 名）、裁判策略名、题单与人工进度、人工打分计数、条目产物集。
  * 全部只读、并发装载、单点失败不拦页面（对应区降级为「读取失败」）。
  */
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { api, errorMessage } from "../../../api";
 import type {
   EvalBatchView,
@@ -68,17 +68,25 @@ export function useEvalOverviewData(
   const [data, setData] = useState<EvalOverviewData>(EMPTY);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [inner, setInner] = useState(0);
+  // 装载身份（wid＋批次 id）：同身份的 revision 刷新**不清空旧数据**——在位换新
+  // （人工打分每次落库都会刷数据链，清空会让整页闪一下空态）；换身份才同步回
+  // 未知——旧批次的 samples/items 短暂残留会让页面级状态误判（如全新批次被旧
+  // 报告数误判成「已完成」、画布错切到条目视图）。
+  const loadedForRef = useRef<string | null>(null);
 
   // biome-ignore lint/correctness/useExhaustiveDependencies: revision/inner are reload triggers after run completion or in-page refresh.
   useEffect(() => {
     if (wid === null || batch === null) {
+      loadedForRef.current = null;
       setData(EMPTY);
       setLoadError(null);
       return;
     }
-    // 换批次先同步回未知——旧批次的 samples/items 短暂残留会让页面级状态误判
-    // （如全新批次被旧报告数误判成「已完成」、画布错切到条目视图）。
-    setData(EMPTY);
+    const identity = `${wid}::${batch.id}`;
+    if (loadedForRef.current !== identity) {
+      loadedForRef.current = identity;
+      setData(EMPTY);
+    }
     // 闭包里用的收窄副本（TS 不为嵌套函数保留外层 const 的 null 收窄）。
     const activeWid = wid;
     const activeBatch = batch;

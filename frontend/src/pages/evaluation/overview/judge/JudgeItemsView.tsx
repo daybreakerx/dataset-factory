@@ -281,6 +281,7 @@ export function JudgeItemsView({
                 >
                   {squares.map((square, index) => (
                     <ActivitySquare
+                      // biome-ignore lint/suspicious/noArrayIndexKey: 活动方块组是位置性槽位（judge 维/对×人工维/对的固定位次），位次即身份
                       key={index}
                       state={square.state}
                       label={square.label}

@@ -58,6 +58,13 @@ export function HumanDimensionView({
     }
     return map;
   }, [manual]);
+  // 数据链刷新会换 doneMap 身份而任务不变——effect 走 ref 读最新值，不入依赖
+  // （否则每次落库后的刷新都会重放「带入既有记录」冲掉当前草稿、重载 caption）。
+  const doneMapRef = useRef(doneMap);
+  doneMapRef.current = doneMap;
+  // 已落库载荷登记（key → payload）：服务端已有的记录（带入的既有分与刚保存的
+  // 草稿）不再重放 PUT——查看一条已完成任务不触发落库，也就不刷整页数据链。
+  const savedPayloadsRef = useRef(new Map<string, string>());
 
   const [query, setQuery] = useState("");
   const [selected, setSelected] = useState(0);
@@ -83,8 +90,6 @@ export function HumanDimensionView({
   } | null>(null);
   draftRef.current =
     task === null ? null : { task: { item: task.item, batch: task.batch }, answers };
-  const savedRef = useRef<{ key: string; payload: string } | null>(null);
-
   function saveTask(
     target: { item: string; batch: number },
     draft: DimensionAnswers,
@@ -92,8 +97,8 @@ export function HumanDimensionView({
     if (!isComplete(batch.config.dimensions, draft)) return;
     const key = taskKey(target.item, target.batch);
     const payload = JSON.stringify(draft);
-    if (savedRef.current?.key === key && savedRef.current.payload === payload) return;
-    savedRef.current = { key, payload };
+    if (savedPayloadsRef.current.get(key) === payload) return;
+    savedPayloadsRef.current.set(key, payload);
     void api
       .putManualScore(wid, batch.id, {
         annotator: annotatorId(),
@@ -104,7 +109,13 @@ export function HumanDimensionView({
         scores: draft.scores,
       })
       .then(() => onManualChanged())
-      .catch((reason: unknown) => setSavingError(reportError(reason) ?? ""));
+      .catch((reason: unknown) => {
+        // 落库失败回退登记——这份草稿下次触发（再编辑／切走）还能重试。
+        if (savedPayloadsRef.current.get(key) === payload) {
+          savedPayloadsRef.current.delete(key);
+        }
+        setSavingError(reportError(reason) ?? "");
+      });
   }
 
   const prevDraftRef = useRef<{
@@ -112,8 +123,14 @@ export function HumanDimensionView({
     answers: DimensionAnswers;
   } | null>(null);
 
-  // 任务切换：落库上一任务 → 带入新任务既有记录与 caption。
-  // biome-ignore lint/correctness/useExhaustiveDependencies: 触发源＝任务身份与题单进度；saveTask/wid 每渲染重建，入列会让本 effect 重跑、caption 重载吃掉当前草稿。
+  // 任务切换：落库上一任务 → 带入新任务既有记录与 caption。触发源＝「任务身份
+  // （素材×批次）＋基准位」组成的装载键——数据链刷新会重建题单数组但身份不变，
+  // 此时**不重放**（带入会冲掉当前草稿、caption 会闪「正在读取…」）；doneMap 经
+  // ref 读最新值。
+  const currentKey = task === null ? null : taskKey(task.item, task.batch);
+  const loadKey = currentKey === null ? null : `${currentKey}::${benchmarkSeq}`;
+  const currentKeyRef = useRef<string | null>(null);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: 手动管理触发源（装载键）；saveTask/wid/task 每渲染重建，入列反而重放带入。
   useEffect(() => {
     const previous = prevDraftRef.current;
     prevDraftRef.current = draftRef.current;
@@ -125,40 +142,41 @@ export function HumanDimensionView({
     ) {
       saveTask(previous.task, previous.answers);
     }
-    if (task !== null) {
-      const existing = doneMap.get(taskKey(task.item, task.batch));
+    if (task === null) return;
+    const switched = currentKeyRef.current !== currentKey;
+    currentKeyRef.current = currentKey;
+    if (switched) {
+      const existing = doneMapRef.current.get(currentKey ?? "");
       setAnswers(existing ?? { scores: {}, reason: "" });
+      if (existing !== undefined) {
+        // 服务端已有这份记录——登记为已落库，完成效应不重放 PUT。
+        savedPayloadsRef.current.set(currentKey ?? "", JSON.stringify(existing));
+      }
       setSavingError("");
     }
     // 带入该任务的 caption（参照＋当前候选；盲化——只以「参照／候选 N」呈现）。
+    // 闭包里用的收窄副本（异步回调不保留外层收窄）。
+    const activeTask = task;
     let cancelled = false;
-    if (task !== null) {
-      // 闭包里用的收窄副本（异步回调不保留外层 if 的 null 收窄）。
-      const activeTask = task;
-      setReference(null);
-      setCandidateText(null);
-      async function load(): Promise<void> {
-        const [ref, cand] = await Promise.all([
-          benchmarkSeq === null
-            ? Promise.resolve(null)
-            : api
-                .readCaption(wid, `s${benchmarkSeq}`, activeTask.item)
-                .catch(() => null),
-          api
-            .readCaption(wid, `s${activeTask.batch}`, activeTask.item)
-            .catch(() => null),
-        ]);
-        if (!cancelled) {
-          setReference(ref);
-          setCandidateText(cand);
-        }
+    setReference(null);
+    setCandidateText(null);
+    async function load(): Promise<void> {
+      const [ref, cand] = await Promise.all([
+        benchmarkSeq === null
+          ? Promise.resolve(null)
+          : api.readCaption(wid, `s${benchmarkSeq}`, activeTask.item).catch(() => null),
+        api.readCaption(wid, `s${activeTask.batch}`, activeTask.item).catch(() => null),
+      ]);
+      if (!cancelled) {
+        setReference(ref);
+        setCandidateText(cand);
       }
-      void load();
     }
+    void load();
     return () => {
       cancelled = true;
     };
-  }, [task, benchmarkSeq, doneMap]);
+  }, [loadKey]);
 
   // 完成瞬间即落库（不等切走）：完成判定翻转时立即保存当前草稿。
   // biome-ignore lint/correctness/useExhaustiveDependencies: 触发源＝草稿与维度清单；saveTask/onManualChanged 每渲染重建，入列会让落库重放。

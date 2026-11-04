@@ -8,6 +8,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { api } from "../../../../api";
 import type { EvalBatchView, ManualScoreView } from "../../../../api/eval";
 import type { components } from "../../../../api-types.gen";
+import { blindOrder } from "./annotator";
 import { HumanDimensionView } from "./HumanDimensionView";
 import { HumanRangeDialog } from "./HumanRangeDialog";
 
@@ -196,5 +197,96 @@ describe("HumanDimensionView", () => {
     });
     expect(payload?.scores).toMatchObject({ 场景描述: 2, 无幻觉: "有" });
     expect(typeof payload?.batch).toBe("number");
+  });
+
+  it("查看/切换已完成任务不重放落库（服务端已有记录不触发 PUT）", async () => {
+    const user = userEvent.setup();
+    const done: ManualScoreView[] = (
+      [
+        [2, "候选内容甲"],
+        [3, "候选内容乙"],
+      ] as const
+    ).map(([seq]) => ({
+      annotator: "annotator-hzqx",
+      batch: seq,
+      item: "img_0017",
+      kind: "dimension",
+      reason: null,
+      recorded_at: "",
+      scores: { 场景描述: 4, 无幻觉: "无" },
+    }));
+    render(
+      <HumanDimensionView
+        wid="wd-1"
+        batch={batch}
+        sampleQueue={[{ item: "img_0017", candidates: [2, 3] }]}
+        manual={done}
+        onManualChanged={vi.fn()}
+      />,
+    );
+    // 打开首任务（已完成的既有记录）——完成态带入但不重放落库。
+    await screen.findByText("已完成 · 已自动保存");
+    expect(api.putManualScore).not.toHaveBeenCalled();
+
+    // 切到另一条已完成任务、再切回——都不重放。
+    await user.click(
+      screen.getByRole("button", { name: /维度打分_img_0017 · 候选 2/ }),
+    );
+    await user.click(
+      screen.getByRole("button", { name: /维度打分_img_0017 · 候选 1/ }),
+    );
+    expect(api.putManualScore).not.toHaveBeenCalled();
+  });
+
+  it("数据链刷新（manual 换新数组）不冲掉当前草稿、不重载 caption", async () => {
+    const user = userEvent.setup();
+    const view = render(
+      <HumanDimensionView
+        wid="wd-1"
+        batch={batch}
+        sampleQueue={[{ item: "img_0017", candidates: [2, 3] }]}
+        manual={[]}
+        onManualChanged={vi.fn()}
+      />,
+    );
+    await screen.findByText(/维度打分_img_0017 · 候选 1/);
+    // 打一半的分（未完成草稿）。
+    await user.click(screen.getByRole("button", { name: "3" }));
+    expect(screen.getByRole("button", { name: "3" })).toHaveAttribute(
+      "aria-pressed",
+      "true",
+    );
+    const captionCalls = vi.mocked(api.readCaption).mock.calls.length;
+
+    // 落库回调刷新数据链：manual 换了新数组（另一任务的记录入账）。
+    view.rerender(
+      <HumanDimensionView
+        wid="wd-1"
+        batch={batch}
+        sampleQueue={[{ item: "img_0017", candidates: [2, 3] }]}
+        manual={[
+          {
+            annotator: "annotator-hzqx",
+            batch: 3,
+            item: "img_0017",
+            kind: "dimension",
+            reason: null,
+            recorded_at: "",
+            scores: { 场景描述: 5, 无幻觉: "无" },
+          },
+        ]}
+        onManualChanged={vi.fn()}
+      />,
+    );
+    // 草稿保留（选中的 3 档不被既有记录重置）、caption 不重载。
+    expect(screen.getByRole("button", { name: "3" })).toHaveAttribute(
+      "aria-pressed",
+      "true",
+    );
+    const firstBatch = blindOrder("img_0017", [2, 3])[0];
+    expect(
+      screen.getByText(firstBatch === 2 ? "候选内容甲" : "候选内容乙"),
+    ).toBeInTheDocument();
+    expect(vi.mocked(api.readCaption).mock.calls.length).toBe(captionCalls);
   });
 });
