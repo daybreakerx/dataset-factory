@@ -170,6 +170,7 @@ export function JudgeItemsView({ wid, batch, batches, samples, items }: Props) {
               </span>
               {samples !== null && progress[row.item] !== undefined && (
                 <span
+                  role="img"
                   className={cn(
                     "size-1.5 shrink-0 rounded-full",
                     humanDone(row.item) ? "bg-ok-ink" : "bg-n-400",

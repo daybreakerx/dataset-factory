@@ -22,6 +22,8 @@ import {
 import { EvalBatchSelector } from "./overview/EvalBatchSelector";
 import { EvalOverviewPanel } from "./overview/EvalOverviewPanel";
 import { EvalTopbar } from "./overview/EvalTopbar";
+import { HumanDimensionView } from "./overview/human/HumanDimensionView";
+import { HumanRangeDialog } from "./overview/human/HumanRangeDialog";
 import { JudgeItemsView } from "./overview/judge/JudgeItemsView";
 import { useEvalOverviewData } from "./overview/use-eval-overview";
 import { useEvalRunWatch } from "./overview/use-eval-run";
@@ -44,6 +46,7 @@ export function EvaluationPage(): ReactElement {
   const [actionError, setActionError] = useState("");
   const [reportCount, setReportCount] = useState(0);
   const [reportsCheckedFor, setReportsCheckedFor] = useState<string | null>(null);
+  const [humanDialogOpen, setHumanDialogOpen] = useState(false);
   // judge 两路的 SSE 逐事件计数（活动滑块分子；重订阅会清零、终态刷新兜底）。
   const [judgeDone, setJudgeDone] = useState({ dim: 0, pair: 0 });
   const [dataRevision, setDataRevision] = useState(0);
@@ -218,7 +221,7 @@ export function EvaluationPage(): ReactElement {
         activeView={view === "overview" || view === "settings" ? null : view}
         onTabSelect={(key) => setView(key ?? "overview")}
         pageState={pageState}
-        onOpenHuman={() => setActionError("人工范围设置随人工视图阶段落成")}
+        onOpenHuman={() => setHumanDialogOpen(true)}
         onStart={() => void startRun()}
         onStop={() => void stopRun()}
         onOpenReport={() => setActionError("评测报告视图随报告页阶段落成")}
@@ -232,7 +235,7 @@ export function EvaluationPage(): ReactElement {
       <div
         className={cn(
           "min-h-0 flex-1 px-6 pb-6",
-          view === "judge-dim" || view === "judge-pair"
+          view === "judge-dim" || view === "judge-pair" || view === "human-dim"
             ? "overflow-hidden pb-4"
             : "overflow-y-auto",
         )}
@@ -279,16 +282,39 @@ export function EvaluationPage(): ReactElement {
               items={data.items}
             />
           )
+        ) : view === "human-dim" ? (
+          selection !== null && (
+            <div className="h-full">
+              <HumanDimensionView
+                wid={selection.workdirId}
+                batch={selectedBatch}
+                sampleItems={data.samples?.random ?? null}
+                manual={data.manual}
+                onManualChanged={() => setDataRevision((value) => value + 1)}
+              />
+            </div>
+          )
         ) : (
-          // 四个活动视图（judge 条目／judge 对比／人工维度／人工对比）随后续阶段落成。
+          // 人工对比：页面状态稿未画（任务线待裁项），随走查落成。
           <section className="mt-10 flex flex-col items-center gap-3 rounded-xl border border-border bg-card p-10 text-center shadow-(--sh-1)">
-            <h2 className="text-t-xl font-medium text-text-1">
-              {view === "human-dim" ? "人工维度" : "人工对比"}
-            </h2>
-            <p className="text-t-sm text-n-500">该视图随主页面后续阶段落成。</p>
+            <h2 className="text-t-xl font-medium text-text-1">人工对比</h2>
+            <p className="text-t-sm text-n-500">页面状态稿未画，随设计走查落成。</p>
           </section>
         )}
       </div>
+      {humanDialogOpen && wid !== null && selectedBatch !== null && (
+        <HumanRangeDialog
+          wid={wid}
+          batch={selectedBatch}
+          itemCount={data.itemCount}
+          onClose={() => setHumanDialogOpen(false)}
+          onSaved={() => {
+            // 弹窗保存后数据链刷新（题单在下次运行按新配置生成）。
+            setHumanDialogOpen(false);
+            setDataRevision((value) => value + 1);
+          }}
+        />
+      )}
     </div>
   );
 }

@@ -70,6 +70,7 @@ export function useEvalRunWatch({ wid, batch, onFinish, onItem }: Options) {
   const itemRef = useRef(onItem);
   itemRef.current = onItem;
 
+  // biome-ignore lint/correctness/useExhaustiveDependencies: acceptedRunId resubscribes the stream after a run is accepted.
   useEffect(() => {
     let source: EventSource | null = null;
     let timer: ReturnType<typeof setTimeout> | undefined;

@@ -45,6 +45,7 @@ export function useEvalOverviewData(
   const [loadError, setLoadError] = useState<string | null>(null);
   const [inner, setInner] = useState(0);
 
+  // biome-ignore lint/correctness/useExhaustiveDependencies: revision/inner are reload triggers after run completion or in-page refresh.
   useEffect(() => {
     if (wid === null || batch === null) {
       setData(EMPTY);
