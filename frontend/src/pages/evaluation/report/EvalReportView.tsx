@@ -217,12 +217,20 @@ function RankingLayer({
 }) {
   if (!enabled) {
     return (
-      <LayerShell title="批次排名" subtitle="Bradley-Terry 强度 · 名次区间" note="未运行对比模式。" />
+      <LayerShell
+        title="批次排名"
+        subtitle="Bradley-Terry 强度 · 名次区间"
+        note="未运行对比模式。"
+      />
     );
   }
   if (layer === null) {
     return (
-      <LayerShell title="批次排名" subtitle="Bradley-Terry 强度 · 名次区间" note="本次没有对局数据。" />
+      <LayerShell
+        title="批次排名"
+        subtitle="Bradley-Terry 强度 · 名次区间"
+        note="本次没有对局数据。"
+      />
     );
   }
   const sorted = [...layer.ranking].sort((a, b) => a.rank - b.rank);
@@ -293,10 +301,22 @@ function DimensionsLayer({
   batchNames: (id: string) => string;
 }) {
   if (!enabled) {
-    return <LayerShell title="维度得分" subtitle="各批次均分与置信区间" note="未运行维度模式。" />;
+    return (
+      <LayerShell
+        title="维度得分"
+        subtitle="各批次均分与置信区间"
+        note="未运行维度模式。"
+      />
+    );
   }
   if (layer === null) {
-    return <LayerShell title="维度得分" subtitle="各批次均分与置信区间" note="本次没有维度评分数据。" />;
+    return (
+      <LayerShell
+        title="维度得分"
+        subtitle="各批次均分与置信区间"
+        note="本次没有维度评分数据。"
+      />
+    );
   }
   return (
     <LayerShell title="维度得分" subtitle="各批次均分与置信区间">
@@ -492,7 +512,11 @@ function ReproLayer({
 }) {
   if (layer === null) {
     return (
-      <LayerShell title="可复现信息" subtitle="来源与许可 · 调用与判定计数" note="本次没有可复现数据。" />
+      <LayerShell
+        title="可复现信息"
+        subtitle="来源与许可 · 调用与判定计数"
+        note="本次没有可复现数据。"
+      />
     );
   }
   const pills: string[] = [];
