@@ -26,6 +26,21 @@ export const SHELL_SIDEBAR_COLLAPSED_KEY = "dsf-shell-sidebar-collapsed";
 export const SHELL_SETTINGS_SECTION_KEY = "dsf-settings-section";
 export type SettingsSection = "endpoints" | "skills" | "service";
 
+/** 评测页：上次选中的打分批次（工作目录 × 打分批次成对身份，脏 JSON 回退无选中）。 */
+export const EVAL_SELECTION_KEY = "dsf-eval-selection";
+export interface EvalSelection {
+  workdirId: string;
+  batchId: string;
+}
+export function isEvalSelection(value: unknown): value is EvalSelection {
+  return (
+    typeof value === "object" &&
+    value !== null &&
+    typeof (value as EvalSelection).workdirId === "string" &&
+    typeof (value as EvalSelection).batchId === "string"
+  );
+}
+
 /**
  * 策略页：编辑器状态镜像——选中提示词 + 名称 / 描述 / 正文草稿 + 干净基线 +
  * 是否新建草稿。恢复即视为「最近一次用户意图」，优先级高于后端会话快照
