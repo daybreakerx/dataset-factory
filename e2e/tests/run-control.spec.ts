@@ -192,15 +192,18 @@ test("停止保留产物，选择重试可覆盖旧产物，运行中隐藏需�
     }).toBe(true);
     expect(await readFile(path.join(destination, "s1__sample.txt"), "utf8")).toBe("E2E 假模型的打标结果");
     // 启用（空闲态直接生效）不弹确认——丙·条件式只拦「停用且正在运行」这一真后果。
-    await settings.getByRole("switch", { name: /^启用 / }).click();
-    await expect.poll(async () => (await (await request.get(batchesUrl)).json())[0].active).toBe(true);
+    const activeSwitch = settings.getByRole("switch", { name: /^启用 / });
+    await activeSwitch.click();
+    await expect(activeSwitch).toBeChecked({ timeout: 15_000 });
     await settings.getByRole("button", { name: "返回主页面", exact: true }).click();
-    await expect(retry.getByText("sample.png", { exact: true })).toHaveCount(0);
+    await expect(retry.getByText("sample.png", { exact: true })).toHaveCount(0, {
+      timeout: 15_000,
+    });
     await expect(
       materials
         .getByRole("region", { name: "已完成", exact: true })
         .getByText("sample.png", { exact: true }),
-    ).toBeVisible();
+    ).toBeVisible({ timeout: 15_000 });
   } finally {
     await request.post("/fake-llm/__test__/gated-release");
   }

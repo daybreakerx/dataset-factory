@@ -79,6 +79,7 @@ test.describe("页面状态保持", () => {
     await page.getByLabel("策略名称", { exact: true }).fill("E2E 状态策略");
     // 实时保存改版（2026-10-04 裁）：新建走「创建」钮，撤了「保存策略」。
     await page.getByRole("button", { name: "创建", exact: true }).click();
+    await expect(page.getByRole("button", { name: "创建", exact: true })).toHaveCount(0);
     await page.getByRole("button", { name: "切换策略" }).click();
     await page.getByRole("menuitem", { name: /^E2E 状态策略/ }).click();
     await page.getByLabel("打标指令").fill("策略会话第一句");
@@ -125,6 +126,7 @@ test.describe("页面状态保持", () => {
     await page.getByRole("button", { name: "新建策略" }).click();
     await page.getByLabel("策略名称", { exact: true }).fill("桶隔离A");
     await page.getByRole("button", { name: "创建", exact: true }).click();
+    await expect(page.getByRole("button", { name: "创建", exact: true })).toHaveCount(0);
     await page.getByRole("button", { name: "切换策略" }).click();
     await page.getByRole("menuitem", { name: /^桶隔离A/ }).click();
     await page.getByLabel("打标指令").fill("A 的第一句");
@@ -138,6 +140,7 @@ test.describe("页面状态保持", () => {
     await page.getByRole("button", { name: "新建策略" }).click();
     await page.getByLabel("策略名称", { exact: true }).fill("桶隔离B");
     await page.getByRole("button", { name: "创建", exact: true }).click();
+    await expect(page.getByRole("button", { name: "创建", exact: true })).toHaveCount(0);
     await page.getByRole("button", { name: "切换策略" }).click();
     await page.getByRole("menuitem", { name: /^桶隔离B/ }).click();
     await page.getByLabel("打标指令").fill("B 的第一句");

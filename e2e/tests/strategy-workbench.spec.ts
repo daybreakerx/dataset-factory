@@ -45,7 +45,9 @@ test("策略保存、切换和对话使用同一组合，工作台匹配两栏�
   await expect(page.getByLabel("策略名称", { exact: true })).toHaveValue("E2E 详细策略");
   await page.getByLabel("打标指令").fill("生成描述");
   await page.getByRole("button", { name: "发送", exact: true }).click();
-  await expect(page.getByText("E2E 假模型的打标结果", { exact: true }).last()).toBeVisible();
+  await expect(page.getByText("E2E 假模型的打标结果", { exact: true }).last()).toBeVisible({
+    timeout: 15_000,
+  });
 
   const editor = page.getByRole("region", { name: "提示词编辑列" });
   const chat = page.getByRole("region", { name: "调试对话列" });

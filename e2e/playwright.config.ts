@@ -28,6 +28,10 @@ const serve = (port: number) =>
 export default defineConfig({
   testDir: "./tests",
   timeout: 30_000,
+  expect: {
+    // 共享 2-vCPU CI runner 高负载下默认 5s 易擦边，放宽到 10s 不拖慢正常通过（通过即刻返回）。
+    timeout: 10_000,
+  },
   // 失败即停：冒烟套件不需要全量重跑浪费时间；traces 留给失败时诊断。
   fullyParallel: false,
   workers: 1,

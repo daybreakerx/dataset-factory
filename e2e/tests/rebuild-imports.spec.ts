@@ -59,9 +59,11 @@ test("首次复制导入的跳过项不再弹导入结果窗，来源与同名�
   expect(starts).toHaveLength(0);
   expect(page.getByRole("dialog", { name: "导入素材", exact: true })).toHaveCount(0);
   await page.getByRole("button", { name: "开始打标", exact: true }).click();
-  await expect(
-    page.getByRole("region", { name: "本次运行" }).getByText("成功", { exact: true }),
-  ).toBeVisible();
+  // 等「本次运行」真正收尾（出现「耗时」且成功计数到位），不能只等「成功」表头字样——
+  // 运行刚起步时 record 已非空、succeeded 仍为 0，表头「成功」就会先于落盘出现（竞态 ENOENT）。
+  const overview = page.getByRole("region", { name: "本次运行" });
+  await expect(overview).toContainText("耗时", { timeout: 20_000 });
+  await expect(overview.getByText("成功", { exact: true }).locator("..")).toContainText("2");
   expect(starts).toHaveLength(1);
   expect(await readFile(path.join(destination, "changed.png"))).toEqual(original);
   expect(await readFile(path.join(destination, "s1__same.txt"), "utf8")).toBe("E2E 假模型的打标结果");
@@ -130,6 +132,7 @@ test("新建批次在启动前列出来源中未复制的文件", async ({ page 
 
   await page.getByRole("button", { name: "开始打标", exact: true }).click();
   await expect(page.getByRole("region", { name: "已完成", exact: true }).getByText("sample.png", { exact: true })).toBeVisible();
+  await expect(page.getByRole("region", { name: "本次运行" })).toContainText("耗时", { timeout: 20_000 });
   expect(starts).toHaveLength(1);
   expect(await readFile(path.join(destination, "sample.png"))).toEqual(image);
   expect(await readFile(path.join(destination, "s1__sample.txt"), "utf8")).toBe("E2E 假模型的打标结果");
@@ -177,7 +180,8 @@ test("重建导入记录经真实任务恢复登记并自动刷新概览", async
   expect(rebuildRequests).toHaveLength(1);
   await page.getByRole("button", { name: "开始打标", exact: true }).click();
   const overview = page.getByRole("region", { name: "本次运行" });
-  await expect(overview.getByText("成功", { exact: true })).toBeVisible();
+  await expect(overview).toContainText("耗时", { timeout: 20_000 });
+  await expect(overview.getByText("成功", { exact: true }).locator("..")).toContainText("1");
   const historyResponse = await request.get(`/api/workdirs/${accepted.workdir.id}/batches/s1/runs/latest`);
   expect(historyResponse.ok()).toBeTruthy();
   const history = await historyResponse.json();
@@ -257,10 +261,19 @@ test("重建导入记录经真实任务恢复登记并自动刷新概览", async
   // 本件只写名单、不起跑批（独立「重打」与确认弹窗已撤）；发车出口在左列组头。
   expect(redoRequests).toEqual([]);
   await retryList.getByRole("button", { name: /开始重试/ }).click();
-  await expect.poll(async () => {
-    const latest = await (await request.get(`/api/workdirs/${accepted.workdir.id}/batches/s1/runs/latest`)).json();
-    return latest.record.run_id !== history.record.run_id && latest.record.counters.succeeded === 1;
-  }).toBe(true);
+  await expect
+    .poll(
+      async () => {
+        const latest = await (await request.get(`/api/workdirs/${accepted.workdir.id}/batches/s1/runs/latest`)).json();
+        return (
+          latest.record.run_id !== history.record.run_id &&
+          latest.record.status === "completed" &&
+          latest.record.counters.succeeded === 1
+        );
+      },
+      { timeout: 20_000 },
+    )
+    .toBe(true);
   expect(redoRequests).toEqual([{ mode: "retry" }]);
   await expect(changed).toHaveCount(0);
   expect(await readFile(path.join(directory, "s1__sample.txt"), "utf8")).toBe("E2E 假模型的打标结果");

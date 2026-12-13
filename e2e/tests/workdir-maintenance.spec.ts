@@ -157,7 +157,7 @@ test("工作目录迁移经界面确认后保留素材与快照并更新登记",
   expect(await readFile(path.join(target, "s1__lost.txt"), "utf8")).toBe("orphan caption");
   await cleanup.getByRole("button", { name: "全部清理", exact: true }).click();
   // 清理是带进度的长任务：进度到 100% 即自动关窗（十改），数量去向由宿主「清理」行承接。
-  await expect(cleanup).toHaveCount(0);
+  await expect(cleanup).toHaveCount(0, { timeout: 20_000 });
   await expect(page.getByRole("region", { name: "基本信息" })).toContainText("无效文件：0 个");
   await expect(stat(path.join(target, "s1__lost.txt"))).rejects.toThrow();
   await expect(stat(path.join(target, "s1__other.txt"))).rejects.toThrow();

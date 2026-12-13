@@ -334,3 +334,47 @@ it("区块只剩基本信息与目录策略两卡，删除钮落在头行题字�
   expect(screen.getByRole("button", { name: "删除工作目录" })).toBeEnabled();
   expect(screen.getByRole("button", { name: "返回主页面" })).toBeEnabled();
 });
+
+it("开关请求在页面卸载后返回时仍通知宿主刷新目录与选中态", async () => {
+  const user = userEvent.setup();
+  const changed = vi.fn();
+  const batch = {
+    id: "s1",
+    seq: 1,
+    name: "详细描述",
+    description: "",
+    active: false,
+    benchmark: false,
+    created_at: "2026-09-17T00:00:00Z",
+    product_count: 0,
+    run_status: "interrupted",
+  };
+  let resolveToggle!: (value: typeof batch) => void;
+  vi.mocked(api.getWorkdir).mockResolvedValue({
+    id: "w1",
+    path: "/srv/dataset",
+    title: "素材",
+    last_used_at: 0,
+  });
+  vi.mocked(api.listBatches).mockResolvedValue([batch]);
+  vi.mocked(api.setBatchActive).mockImplementation(
+    () =>
+      new Promise((resolve) => {
+        resolveToggle = resolve;
+      }),
+  );
+
+  const { unmount } = render(
+    <WorkdirSettings wid="w1" onBack={vi.fn()} onChanged={changed} />,
+  );
+
+  await user.click(await screen.findByRole("switch", { name: "启用 详细描述" }));
+  unmount();
+
+  await act(async () => {
+    resolveToggle({ ...batch, active: true });
+    await Promise.resolve();
+  });
+
+  expect(changed).toHaveBeenCalledOnce();
+});

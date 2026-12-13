@@ -117,10 +117,12 @@ export function WorkdirBatches({
       if (kind === "delete") await api.deleteBatch(wid, batch.id);
       else if (kind === "hide") await api.setBatchActive(wid, batch.id, !batch.active);
       else await api.updateBatch(wid, batch.id, { name: name.trim() });
+      // 即使设置页在请求飞行期被切回主页面而卸载，也要通知宿主重拉目录与选中态；
+      // 否则唯一活跃策略被停用又立即启用时，主页面会停留在 selection = null。
+      onRefresh();
       if (!mounted.current) return;
       if (kind === "rename") setRenaming(null);
       else setAction(null);
-      onRefresh();
     } catch (reason) {
       if (!mounted.current) return;
       const text = errorMessage(reason);
