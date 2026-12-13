@@ -1,0 +1,17 @@
+#!/usr/bin/env sh
+# 兼容仓库 .pre-commit-config.yaml：启用 core.hooksPath .githooks 后继续执行提交前卫生检查。
+
+REPO_ROOT="$(git rev-parse --show-toplevel 2>/dev/null)" || exit 0
+WIN_PY="$REPO_ROOT/backend/.venv/Scripts/python.exe"
+NIX_PY="$REPO_ROOT/backend/.venv/bin/python"
+
+if [ -x "$WIN_PY" ]; then
+  exec "$WIN_PY" -m pre_commit hook-impl --config=.pre-commit-config.yaml --hook-type=pre-commit --hook-dir "$REPO_ROOT/.githooks" -- "$@"
+elif [ -x "$NIX_PY" ]; then
+  exec "$NIX_PY" -m pre_commit hook-impl --config=.pre-commit-config.yaml --hook-type=pre-commit --hook-dir "$REPO_ROOT/.githooks" -- "$@"
+elif command -v pre-commit >/dev/null 2>&1; then
+  exec pre-commit hook-impl --config=.pre-commit-config.yaml --hook-type=pre-commit --hook-dir "$REPO_ROOT/.githooks" -- "$@"
+else
+  echo "未找到 pre-commit（请在 backend/ 下运行 uv sync）" >&2
+  exit 1
+fi

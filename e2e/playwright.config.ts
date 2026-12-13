@@ -19,6 +19,7 @@ import { ISOLATED_SPEC_FILES, isolatedPort } from "./tests/fixtures/isolated-ser
 // 每条服务都已设 `name`，官方文档写明它会作为日志前缀（"This name will be prefixed to
 // log messages"），所以七条服务的输出混在同一条流里也能逐条归因。
 const PORT = 8765;
+const executablePath = process.env.PLAYWRIGHT_EXECUTABLE_PATH?.trim();
 
 /** 起一份被测服务。端口不同，serving.py 就会自己建一份不同的临时数据根。 */
 const serve = (port: number) =>
@@ -37,6 +38,14 @@ export default defineConfig({
     baseURL: `http://127.0.0.1:${PORT}`,
     trace: "retain-on-failure",
     locale: "zh-CN",
+    ...(executablePath
+      ? {
+          launchOptions: {
+            executablePath,
+            args: ["--no-sandbox", "--disable-dev-shm-usage"],
+          },
+        }
+      : {}),
   },
   webServer: [
     {

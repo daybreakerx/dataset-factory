@@ -45,9 +45,98 @@
 - **前端校验**：`cd frontend; npm run gen:api; npm run tokens:validate; npm run tokens:check; npm run lint; npm run typecheck; npm run depcruise; npm run test; npm run build`
 - **一键本地门禁**：`.\scripts\verify.ps1`（Windows）或 `./scripts/verify.sh`（Linux / Git Bash）；全量含 E2E 加 `-All` / `--all`
 - **契约与令牌更新**：`cd backend && uv run python scripts/export_openapi.py`；`cd frontend && npm run gen:api` / `npm run tokens:build`
+- **本地 Hook 启用**：新克隆仓库执行一次 `git config --local core.hooksPath .githooks`（已兼容 `pre-commit`、本机 `.git/hooks/pre-push` 与提交后自动打包同步）
 
 ## 协作流程
 
 - 开始工作前先读 `task.md` 并核对 `git status`；优先简单、清晰、聚焦范围的实现，避免堆叠过度设计。
 - 涉及架构大改、删除现有机制、未确认的新方向或推送远端 `main` 前，先与用户确认；发现需求不清或有更优方案时直接与用户讨论清楚再动手。
 - 本地验证通过后及时按 Conventional Commits 格式提交，不用 `--no-verify` 跳过检查。
+
+## 云端（Gemini 沙盒）协作与同步规范
+
+本项目通过 Google Drive 中的 `dataset-factory-sync-bridge/` 文件夹与本地 Windows 主仓库互传 Git bundle。
+
+### 沙盒环境初始化（无跨对话缓存，新会话首次运行）
+
+云端沙盒为 Debian 12 (x64)，无 `/etc` 常驻写权限且默认非交互式非登录 shell。首次进入先装好 Node 22 + `uv` + Python 3.12（幂等，耗时约 7 秒）：
+
+```bash
+set -euo pipefail
+mkdir -p "$HOME/.local/bin"
+
+if [ ! -x "$HOME/.local/node-v22/bin/node" ]; then
+  NODE_TAR=$(curl -fsSL https://nodejs.org/dist/latest-v22.x/SHASUMS256.txt | awk '/linux-x64\.tar\.xz$/ {print $2}')
+  curl -fsSL "https://nodejs.org/dist/latest-v22.x/$NODE_TAR" -o "/tmp/$NODE_TAR"
+  mkdir -p "$HOME/.local/node-v22"
+  tar -xJf "/tmp/$NODE_TAR" -C "$HOME/.local/node-v22" --strip-components=1
+  rm -f "/tmp/$NODE_TAR"
+fi
+
+if [ ! -x "$HOME/.local/bin/uv" ]; then
+  curl -fsSL https://github.com/astral-sh/uv/releases/latest/download/uv-x86_64-unknown-linux-gnu.tar.gz -o /tmp/uv.tar.gz
+  tar -xzf /tmp/uv.tar.gz -C /tmp
+  mv /tmp/uv-x86_64-unknown-linux-gnu/uv /tmp/uv-x86_64-unknown-linux-gnu/uvx "$HOME/.local/bin/"
+  rm -rf /tmp/uv.tar.gz /tmp/uv-x86_64-unknown-linux-gnu
+fi
+
+export PATH="$HOME/.local/node-v22/bin:$HOME/.local/bin:$PATH"
+PATH_LINE='export PATH="$HOME/.local/node-v22/bin:$HOME/.local/bin:$PATH"'
+for rc in "$HOME/.bashrc" "$HOME/.profile"; do
+  grep -qxF "$PATH_LINE" "$rc" 2>/dev/null || echo "$PATH_LINE" >> "$rc"
+done
+
+uv python install 3.12
+node -v && npm -v && uv --version && uv python find 3.12
+```
+
+> **防坑提示**：云端 Agent 每次执行命令通常是非交互式非登录 shell，不一定自动加载 `~/.bashrc`。后续每条用到 `node` / `npm` / `uv` 的命令前，务必显式加上：
+> `export PATH="$HOME/.local/node-v22/bin:$HOME/.local/bin:$PATH"`
+
+### 开工步骤
+
+1. **先按目录名定位**：在 Google Drive 搜索文件夹 `dataset-factory-sync-bridge` 拿到父文件夹 ID，列出目录内文件；检查是否已有未消费的 `dataset-factory-to-local.bundle`——若有，说明上一轮本地尚未合并，先提醒用户运行 `sync.cmd`。下载 `dataset-factory-to-cloud.bundle` 到沙盒。
+2. **校验并完整克隆**（**严禁 `--depth` 浅克隆**；推荐克隆到当前工作目录下的 `work/`，避免 `/tmp` 被回收）：
+
+```bash
+git bundle list-heads dataset-factory-to-cloud.bundle
+git clone -b main dataset-factory-to-cloud.bundle work
+cd work
+git config user.name "Gemini Cloud"
+git config user.email "cloud-agent@local"
+git log --oneline -n 5
+```
+
+3. **安装依赖与验证边界**：
+   - **安装依赖**：
+     - 后端：`cd backend && uv sync --frozen`
+     - 前端：`cd frontend && npm ci`
+     - E2E（如需跑浏览器测试）：`cd e2e && npm ci`
+   - **云端可跑检查**（云端为 Linux 且无 `pwsh`，统一使用 `bash scripts/verify.sh` 而非 `verify.ps1`）：
+     - **常规门禁（fast 档）**：`bash scripts/verify.sh`（覆盖后端 `ruff` / `pyright` / `import-linter` / `pytest` + 覆盖率门槛 / `OpenAPI` 漂移 / `pre-commit`，以及前端 `gen:api` / `tokens` / `Biome` / `tsc` / `depcruise` / `Vitest` / `Vite build`；若 `pre-commit` 因网络无法拉取 hook 仓库，可逐项跑其余步骤）。
+     - **全量 E2E（slow 档）**：沙盒已预装 `/usr/bin/chromium`（及共享库），无需下载 Playwright 浏览器，可直接运行：
+       `PLAYWRIGHT_EXECUTABLE_PATH=/usr/bin/chromium bash scripts/verify.sh --all`
+   - **留待本地验证**：
+     - L3 真端点测试（`pytest -m live`，依赖真实模型端点与密钥）。
+     - Windows 启动脚本（`start.bat` / `stop.bat` / `verify.ps1`）、全局 `dsf` 工具安装、本机 `~/.dataset_factory/` 与 `asset/` 大素材实测。
+   - **大素材 / 截图通道**：如需传递脱敏测试素材或问题截图，统一放 `dataset-factory-sync-bridge/media/`，禁止提交进 Git。
+
+### 收工回传（必做）
+
+1. 上传前再次确认 Drive 的 `dataset-factory-sync-bridge/` 目录内**没有**未消费的同名 `dataset-factory-to-local.bundle`（避免 Drive 同名重复导致本地合并旧包）。
+2. 默认使用**增量打包**（注意单次 Drive 上传建议 ≤ 5 MB，实测 13 MB 会触发 HTTP 413；严禁将大体积二进制、`node_modules/`、`.venv/`、构建产物或 `asset/` 提交进 Git）：
+
+```bash
+git status
+git add -A
+git commit -m "feat: 用中文简述本轮改动"
+git bundle create ../dataset-factory-to-local.bundle HEAD main ^origin/main
+git bundle verify ../dataset-factory-to-local.bundle
+```
+
+3. 校验通过且确认包含 `refs/heads/main` 后，上传至 Drive 的 `dataset-factory-sync-bridge` 文件夹（固定文件名 `dataset-factory-to-local.bundle`），并提醒用户在本地双击 `sync.cmd` 合并。
+
+### Git 与同步红线
+
+1. 严禁浅克隆（`--depth`）或改写已回传的提交历史（`reset --hard` / `rebase` / `--amend`）。
+2. 严禁把 `dataset-factory-sync-bridge/`、`node_modules/`、`.venv/`、`dist/`、`asset/`、密钥或测试临时产物强行提交入库。
