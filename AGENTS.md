@@ -95,7 +95,7 @@ node -v && npm -v && uv --version && uv python find 3.12
 
 ### 开工步骤
 
-1. **先按目录名定位**：在 Google Drive 搜索文件夹 `dataset-factory-sync-bridge` 拿到父文件夹 ID，列出目录内文件；检查是否已有未消费的 `dataset-factory-to-local.bundle`——若有，说明上一轮本地尚未合并，先提醒用户运行 `sync.cmd`。下载 `dataset-factory-to-cloud.bundle` 到沙盒。
+1. **先按目录名定位**：在 Google Drive 搜索文件夹 `dataset-factory-sync-bridge` 拿到父文件夹 ID，列出目录内文件；检查是否已有未消费的 `dataset-factory-to-local.bundle`（或分卷 `dataset-factory-to-local.bundle.part*`）——若有，说明上一轮本地尚未合并，先提醒用户运行 `sync.cmd`。下载 `dataset-factory-to-cloud.bundle` 到沙盒；若出站包已超 9 MiB 自动分卷为 `.part000`、`part001`…，下载全部分卷后先执行 `cat dataset-factory-to-cloud.bundle.part* > dataset-factory-to-cloud.bundle` 合并。
 2. **校验并完整克隆**（**严禁 `--depth` 浅克隆**；推荐克隆到当前工作目录下的 `work/`，避免 `/tmp` 被回收）：
 
 ```bash
@@ -123,7 +123,7 @@ git log --oneline -n 5
 
 ### 收工回传（必做）
 
-1. 上传前再次确认 Drive 的 `dataset-factory-sync-bridge/` 目录内**没有**未消费的同名 `dataset-factory-to-local.bundle`（避免 Drive 同名重复导致本地合并旧包）。
+1. 上传前再次确认 Drive 的 `dataset-factory-sync-bridge/` 目录内**既没有**未消费的 `dataset-factory-to-local.bundle`，**也没有**残留的 `dataset-factory-to-local.bundle.part*`（避免 Drive 同名重复导致本地合并旧包）。
 2. 默认使用**增量打包**（注意单次 Drive 上传建议 ≤ 5 MB，实测 13 MB 会触发 HTTP 413；严禁将大体积二进制、`node_modules/`、`.venv/`、构建产物或 `asset/` 提交进 Git）：
 
 ```bash
@@ -134,7 +134,9 @@ git bundle create ../dataset-factory-to-local.bundle HEAD main ^origin/main
 git bundle verify ../dataset-factory-to-local.bundle
 ```
 
-3. 校验通过且确认包含 `refs/heads/main` 后，上传至 Drive 的 `dataset-factory-sync-bridge` 文件夹（固定文件名 `dataset-factory-to-local.bundle`），并提醒用户在本地双击 `sync.cmd` 合并。
+3. 校验通过且确认包含 `refs/heads/main` 后：
+   - 若 `≤ 5 MB`：直接上传为 `dataset-factory-to-local.bundle`。
+   - 若需全量回传（`git bundle create ../dataset-factory-to-local.bundle HEAD --branches --tags`）或单包超过 `5 MB`：先执行 `split -b 4M -d -a 3 ../dataset-factory-to-local.bundle ../dataset-factory-to-local.bundle.part` 切片并上传全部 `.part*`，然后提醒用户在本地双击 `sync.cmd` 自动合并。
 
 ### Git 与同步红线
 
