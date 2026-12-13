@@ -360,10 +360,7 @@ describe("HumanPairView", () => {
     await screen.findByText("已完成 · 已自动保存");
     expect(api.putManualScore).not.toHaveBeenCalled();
     // 判定回显（记录 A 侧与任务同批→原样）。
-    expect(screen.getByRole("radio", { name: "候选 A 更好" })).toHaveAttribute(
-      "aria-checked",
-      "true",
-    );
+    expect(screen.getByRole("radio", { name: "候选 A 更好" })).toBeChecked();
     // 切走再切回——不重放。
     await user.click(screen.getByRole("button", { name: "对比打分_2" }));
     await user.click(screen.getByRole("button", { name: "对比打分_1" }));

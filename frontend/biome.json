@@ -1,14 +1,6 @@
 {
   "files": {
-    "includes": [
-      "src/**",
-      ".storybook/**",
-      "*.ts",
-      "*.json",
-      "index.html",
-      "!src/api-types.gen.ts",
-      "!tokens.figma.json"
-    ]
+    "includes": ["src/**", "*.ts", "*.json", "index.html", "!src/api-types.gen.ts"]
   },
   "css": {
     "parser": {

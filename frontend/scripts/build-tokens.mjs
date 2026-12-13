@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * 设计令牌构建：tokens.json → tokens.css + tokens.figma.json
+ * 设计令牌构建：tokens.json → tokens.css
  *
  * tokens.json 是唯一源；tokens.css 是生成物，禁止手改。
  * 用法：node scripts/build-tokens.mjs [--check]
@@ -12,7 +12,6 @@ import path from 'node:path';
 const ROOT = path.resolve(import.meta.dirname, '..');
 const SRC = path.join(ROOT, 'tokens.json');
 const CSS_OUT = path.join(ROOT, 'tokens.css');
-const FIGMA_OUT = path.join(ROOT, 'tokens.figma.json');
 const CHECK = process.argv.includes('--check');
 
 const raw = JSON.parse(fs.readFileSync(SRC, 'utf8'));
@@ -65,12 +64,6 @@ function fontFamilyValue(token) {
     return token.$value.map((f) => (/\s/.test(f) ? `"${f}"` : f)).join(', ');
   }
   return String(token.$value);
-}
-
-function primitiveValue(token) {
-  const v = token.$value;
-  if (Array.isArray(v)) return v;
-  return v;
 }
 
 function formatDimension(v) {
@@ -158,191 +151,6 @@ ${darkLines.join('\n')}
 }
 `;
 
-function variableName(item) {
-  const v = item.token.$extensions?.cssVar?.replace(/^--/, '');
-  if (!v) return null;
-  if (item.token.$type === 'color') return `color/${v}`;
-  if (v === 'radius') return 'radius/default';
-  if (v.startsWith('r-')) return `radius/${v.slice(2)}`;
-  if (v.startsWith('space-')) return `space/${v.slice(6)}`;
-  if (v.startsWith('h-')) return `height/${v.slice(2)}`;
-  if (v.startsWith('icon-')) return `icon/${v.slice(5)}`;
-  if (v.startsWith('w-col-')) return `width/col-${v.slice(6)}`;
-  if (v.startsWith('w-modal-')) return `width/modal-${v.slice(8)}`;
-  if (v.startsWith('t-')) return `font/size/${v.slice(2)}`;
-  // 行高在 CSS 里是无单位倍数，Figma 变量只能存像素，映射会失真；行高由文字样式承载。
-  if (v.startsWith('lh-')) return null;
-  if (v.startsWith('fw-')) return `font/weight/${v.slice(3)}`;
-  if (v.startsWith('font-')) return `font/family/${v.slice(5)}`;
-  // z-index 是代码层概念，Figma 没有对应属性。
-  if (v.startsWith('z-')) return null;
-  if (v.startsWith('dur-')) return `motion/duration/${v.slice(4)}`;
-  if (v === 'ease') return 'motion/easing/default';
-  return null;
-}
-
-function hexToRgba(hex) {
-  const h = String(hex).replace('#', '');
-  const r = parseInt(h.slice(0, 2), 16) / 255;
-  const g = parseInt(h.slice(2, 4), 16) / 255;
-  const b = parseInt(h.slice(4, 6), 16) / 255;
-  const a = h.length === 8 ? parseInt(h.slice(6, 8), 16) / 255 : 1;
-  return { r, g, b, a };
-}
-
-function parseNumber(value) {
-  if (typeof value === 'number') return value;
-  if (value && typeof value === 'object' && 'value' in value) return value.value;
-  const m = String(value).match(/^(-?\d+(?:\.\d+)?)/);
-  return m ? Number(m[1]) : null;
-}
-
-function variableValue(token, mode) {
-  const modeValue = mode === 'dark' ? token.$extensions?.modes?.dark?.value : token.$value;
-  if (modeValue == null) return null;
-  if (token.$type === 'color') {
-    const alias = resolveAlias(modeValue);
-    if (alias) {
-      const figmaOverride = token.$extensions?.figma;
-      if (figmaOverride?.alias) return { alias: figmaOverride.alias, opacity: figmaOverride.opacity };
-      return { alias: alias.replace(/^color\./, 'color/') };
-    }
-    if (modeValue && typeof modeValue === 'object' && modeValue.colorSpace) {
-      const [r, g, b] = modeValue.components;
-      return { color: { r, g, b, a: modeValue.alpha ?? 1 } };
-    }
-    if (typeof modeValue === 'string' && /^#[0-9A-Fa-f]{6,8}$/.test(modeValue)) {
-      return { color: hexToRgba(modeValue) };
-    }
-    return null;
-  }
-  if (token.$type === 'dimension') {
-    const alias = resolveAlias(modeValue);
-    if (alias) return { alias: alias.replace(/^radius\./, 'radius/') };
-    if (modeValue && typeof modeValue === 'object' && 'value' in modeValue) return modeValue.value;
-    return parseNumber(modeValue);
-  }
-  if (token.$type === 'number') return parseNumber(modeValue);
-  if (token.$type === 'fontFamily') {
-    return Array.isArray(modeValue) ? modeValue[0] : String(modeValue);
-  }
-  if (token.$type === 'duration') {
-    if (modeValue && typeof modeValue === 'object' && 'value' in modeValue) {
-      return modeValue.unit === 's' ? modeValue.value * 1000 : modeValue.value;
-    }
-    return parseNumber(modeValue);
-  }
-  if (token.$type === 'cubicBezier') return modeValue;
-  return null;
-}
-
-const variables = [];
-for (const item of tokens) {
-  const name = variableName(item);
-  if (!name) continue;
-  const type = item.token.$type;
-  if (type !== 'color' && type !== 'dimension' && type !== 'number' && type !== 'fontFamily' && type !== 'duration' && type !== 'cubicBezier') continue;
-  const light = variableValue(item.token, 'light');
-  if (light == null) continue;
-  let dark = variableValue(item.token, 'dark');
-  // 无显式暗色的令牌在暗色集合里的取值回退：纯别名令牌（text-1、border 等）沿用别名形式，
-  // 落进暗色集合后按暗色阶解析、「随刻度翻转」即由此而来；accent 这类「别名+透明度」在
-  // 构建时被展开成字面值，按 $extensions.figma.alias 指回别名、同样随暗色阶翻亮；
-  // 纯字面值令牌（状态点等）亮暗本就同值，留给同步脚本按亮色镜像。
-  if (dark == null) {
-    if (light.alias) dark = light;
-    else if (item.token.$type === 'color' && item.token.$extensions?.figma?.alias) {
-      dark = { alias: item.token.$extensions.figma.alias, opacity: item.token.$extensions.figma.opacity ?? 1 };
-    }
-  }
-  variables.push({
-    name,
-    type,
-    description: item.token.$description || '',
-    cssVar: item.token.$extensions?.cssVar || null,
-    light,
-    dark: dark ?? null
-  });
-}
-
-const textStyles = [];
-for (const item of tokens) {
-  if (item.token.$type !== 'typography') continue;
-  const v = item.token.$value;
-  const styleName = item.token.$extensions?.figmaStyle;
-  if (!styleName) continue;
-  const fontFamilyAlias = resolveAlias(v.fontFamily);
-  const fontSizeAlias = resolveAlias(v.fontSize);
-  const fontWeightAlias = resolveAlias(v.fontWeight);
-  const familyToken = tokens.find((t) => t.path === fontFamilyAlias);
-  const sizeToken = tokens.find((t) => t.path === fontSizeAlias);
-  const weightToken = tokens.find((t) => t.path === fontWeightAlias);
-  const family = familyToken?.token.$extensions?.figmaFamily || 'HarmonyOS Sans SC';
-  const size = sizeToken ? parseNumber(sizeToken.token.$value) : null;
-  const weight = weightToken ? Number(weightToken.token.$value) : 400;
-  const lineHeightExt = item.token.$extensions?.figmaLineHeight;
-  const lineHeight = lineHeightExt
-    ? `${lineHeightExt.value}${lineHeightExt.unit === 'PERCENT' ? '%' : 'px'}`
-    : typeof v.lineHeight === 'number'
-      ? `${Math.round(v.lineHeight * 1000) / 10}%`
-      : String(v.lineHeight);
-  textStyles.push({
-    name: styleName,
-    fontFamily: family,
-    fontStyle: weight >= 600 ? 'Bold' : weight >= 500 ? 'Medium' : 'Regular',
-    fontSize: size,
-    lineHeight
-  });
-}
-
-function shadowColorToHex(color) {
-  if (typeof color === 'string') return color;
-  if (color && typeof color === 'object' && color.colorSpace) {
-    const h = (x) => Math.round(x * 255).toString(16).padStart(2, '0').toUpperCase();
-    const base = color.hex
-      ? color.hex.replace('#', '').toUpperCase()
-      : `${h(color.components[0])}${h(color.components[1])}${h(color.components[2])}`;
-    const alpha = color.alpha ?? 1;
-    return `#${base}${alpha < 1 ? h(alpha) : ''}`;
-  }
-  return String(color);
-}
-
-function shadowLength(value) {
-  if (typeof value === 'number') return value;
-  if (value && typeof value === 'object' && 'value' in value) return value.value;
-  return value;
-}
-
-function shadowToEffect(shadow) {
-  return {
-    color: shadowColorToHex(shadow.color),
-    offsetX: shadowLength(shadow.offsetX),
-    offsetY: shadowLength(shadow.offsetY),
-    blur: shadowLength(shadow.blur),
-    spread: shadowLength(shadow.spread)
-  };
-}
-
-const effectStyles = [];
-for (const item of tokens) {
-  if (item.token.$type !== 'shadow') continue;
-  const nameMap = { '1': '阴影/1 卡片', '2': '阴影/2 悬浮', '3': '阴影/3 浮层' };
-  const key = item.path.split('.')[1];
-  if (!nameMap[key]) continue;
-  const effects = Array.isArray(item.token.$value)
-    ? item.token.$value.map(shadowToEffect)
-    : item.token.$value;
-  effectStyles.push({ name: nameMap[key], effects });
-}
-
-const figma = {
-  generatedFrom: 'frontend/tokens.json',
-  variables,
-  textStyles,
-  effectStyles
-};
-
 if (CHECK) {
   const existing = fs.existsSync(CSS_OUT) ? fs.readFileSync(CSS_OUT, 'utf8') : '';
   if (existing !== css) {
@@ -352,6 +160,5 @@ if (CHECK) {
   console.log('tokens.css 已是最新');
 } else {
   fs.writeFileSync(CSS_OUT, css, 'utf8');
-  fs.writeFileSync(FIGMA_OUT, JSON.stringify(figma, null, 2) + '\n', 'utf8');
-  console.log(`wrote ${path.relative(ROOT, CSS_OUT)} and ${path.relative(ROOT, FIGMA_OUT)}`);
+  console.log(`wrote ${path.relative(ROOT, CSS_OUT)}`);
 }

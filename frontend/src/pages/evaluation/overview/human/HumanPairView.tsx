@@ -433,23 +433,27 @@ export function HumanPairView({
                         ["B", "候选 B 更好"],
                       ] as const
                     ).map(([value, label]) => (
-                      <button
+                      <label
                         key={value}
-                        type="button"
-                        role="radio"
-                        aria-checked={answers.winner === value}
                         className={cn(
-                          "h-full rounded-md px-3 text-t-sm",
+                          "inline-flex h-full cursor-pointer items-center rounded-md px-3 text-t-sm has-focus-visible:outline-2 has-focus-visible:outline-ring",
                           answers.winner === value
                             ? "bg-card font-medium text-text-1 shadow-(--sh-1)"
                             : "text-text-3 hover:text-text-1",
                         )}
-                        onClick={() =>
-                          applyAnswers((prev) => ({ ...prev, winner: value }))
-                        }
                       >
+                        <input
+                          type="radio"
+                          name={`pair-winner-${task?.item ?? ""}-${task?.aBatch ?? ""}-${task?.bBatch ?? ""}`}
+                          value={value}
+                          checked={answers.winner === value}
+                          className="sr-only"
+                          onChange={() =>
+                            applyAnswers((prev) => ({ ...prev, winner: value }))
+                          }
+                        />
                         {label}
-                      </button>
+                      </label>
                     ))}
                   </div>
                   <Input

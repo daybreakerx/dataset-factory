@@ -54,7 +54,7 @@ src/
         └── service/              ServicePanel（85 行自洽，无需再拆）
 ```
 
-配套：`*.test.*` 与组件同目录（colocated）；Storybook stories 同目录（`.storybook/` 配置在 frontend 根）；`tokens.css` 与 `src/` 并列（令牌唯一源，见下文「令牌接线」）。
+配套：`*.test.*` 与组件同目录（colocated）；`tokens.css` 与 `src/` 并列（令牌生成物，由 `tokens.json` 生成，见下文「令牌接线」）。
 
 ### 三条共识规则
 
@@ -75,17 +75,11 @@ src/
 
 - `components/dialog-shell.tsx` 是 `DialogContent` 的**纯 props 预设层**：标准头行（title/description）＋页脚三态（cancel/confirm 动作对、note 备注槽＋footerExtra、自由 footer）＋className 透传。**零新增 DOM**——族件不引入包装元素，这是渲染等价可验证的前提。
 - **表单/确认语义的弹窗走族件**（判据＝成立「取消/确认」动作对；飞行守卫是 props 选项不是分类依据）；非表单形态（工具钮型）不硬套，现役豁免＝App 窄屏导航抽屉、RunOverview 运行日志、SnapshotDialog 快照查看器。
-- 视觉档位（宽度、页脚分隔线条件等）以设计规范为准；改族件一处、全部实例生效。
-
-### Storybook 约定
-
-- stories 与组件**同目录**（`*.stories.tsx`），页面 stories 对应定稿页面稿。
-- 数据面＝`.storybook/preview.tsx` 的 **fetch stub 装饰器**：桩表键＝方法＋pathname（剥 query），未登记的 `/api/*` 一律 404（缺桩看得见）；页面挂载即取数，story 必须配桩表，否则全落错误态。
-- 异步取数页面的 play function 先等数据落成（`findBy*`）再交互。
+- 视觉档位（宽度、页脚分隔线条件等）以 `tokens.css` 与组件实现为准；改族件一处、全部实例生效。
 
 ### 依赖契约（机器强制）
 
-`workspace/frontend/.dependency-cruiser.cjs` 五条规则（verify 的 `depcruise` 步与 CI frontend job 强制）：
+`frontend/.dependency-cruiser.cjs` 五条规则（verify 的 `depcruise` 步与 CI frontend job 强制）：
 
 | 规则 | 内容 |
 | --- | --- |
@@ -99,9 +93,9 @@ src/
 
 ## 令牌接线
 
-`tokens.css`（与 `src/` 并列、不进 `src`）是**唯一取值源**；`src/globals.css` 以 `@import "../tokens.css"` 接回，Tailwind 侧经 `@theme` / `@theme inline` 映射成工具类。
+`tokens.json`（与 `src/` 并列）是**唯一取值源**，经 `npm run tokens:build` 生成 `tokens.css`；`src/globals.css` 以 `@import "../tokens.css"` 接回，Tailwind 侧经 `@theme` / `@theme inline` 映射成工具类。
 
-**改令牌只改 `tokens.css` 一处**，引用它的原型稿与实现两侧视觉同时变；不要再在 `src/` 里写第二份令牌。
+**改令牌只改 `tokens.json` 后运行 `npm run tokens:build`**，不要手改 `tokens.css` 或在 `src/` 里写第二份令牌。
 
 ## Tailwind 映射表
 

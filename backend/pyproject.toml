@@ -7,6 +7,7 @@ license = "MIT"
 dependencies = [
     "fastapi>=0.141.1",
     "filelock>=3.32.6",
+    "httpx>=0.28",
     "openai>=3.13.0",
     "python-multipart>=0.0.32",
     "pyyaml>=6.0.3",
@@ -27,13 +28,8 @@ build-backend = "uv_build"
 
 [dependency-groups]
 dev = [
-    "deptry>=0.23",
     "detect-secrets>=1.5.0",
-    "httpx>=0.28",
     "import-linter>=2.15",
-    "mkdocs-material>=9.7.7",
-    "mkdocstrings[python]>=1.0.6",
-    "mutmut>=3.4",
     "pre-commit>=4.6.2",
     "pyright>=1.1.413",
     "pytest>=9.1.1",
@@ -41,7 +37,6 @@ dev = [
     "pytest-xdist>=3.8",
     "ruff>=0.16.6",
     "types-pyyaml>=6.0.12.20260906",
-    "vulture>=2.14",
 ]
 
 [tool.pytest.ini_options]
@@ -144,60 +139,3 @@ include = ["src", "tests"]
 pythonVersion = "3.12"
 venvPath = "."
 venv = ".venv"
-
-# --- mutmut：L5 定向变异度量的目标范围（非门禁，只在 .github/workflows/mutation-metrics.yml
-#     手工触发时用到；mutmut 不在项目依赖里，工作流用 uv --with 临时装）---
-# 两份清单分工不同，缺一个就跑不起来（mutmut 3.8 的 copy_src_dir 只按 source_paths 往
-# mutants/ 沙箱拷文件）：
-#   source_paths —— 沙箱里要**能 import 整个包**，测试收集阶段才不报 ModuleNotFoundError，
-#                   所以给整包 src/；
-#   only_mutate  —— 真正的变异范围＝本轮重构改动过的模块（口径「只对改动模块跑」，
-#                   全仓跑的成本不可控）。后续批次改到别的模块时往这里补。
-[tool.mutmut]
-source_paths = ["src/"]
-only_mutate = [
-    "src/dataset_factory/_clock.py",
-    "src/dataset_factory/_fs.py",
-    "src/dataset_factory/api/app.py",
-    "src/dataset_factory/api/deps.py",
-    "src/dataset_factory/api/problems.py",
-    "src/dataset_factory/api/routes_export.py",
-    "src/dataset_factory/api/routes_filesystem.py",
-    "src/dataset_factory/api/routes_items.py",
-    "src/dataset_factory/api/routes_runs.py",
-    "src/dataset_factory/api/routes_strategies.py",
-    "src/dataset_factory/api/routes_workdir.py",
-    "src/dataset_factory/cli/batch.py",
-    "src/dataset_factory/cli/main.py",
-    "src/dataset_factory/cli/operations.py",
-    "src/dataset_factory/cli/workdir.py",
-    "src/dataset_factory/export/packing.py",
-    "src/dataset_factory/api/routes_eval.py",
-    "src/dataset_factory/cli/eval.py",
-    "src/dataset_factory/eval/batches.py",
-    "src/dataset_factory/eval/config.py",
-    "src/dataset_factory/eval/judge.py",
-    "src/dataset_factory/eval/manual.py",
-    "src/dataset_factory/eval/report.py",
-    "src/dataset_factory/eval/runner.py",
-    "src/dataset_factory/eval/store.py",
-    "src/dataset_factory/llm/client.py",
-    "src/dataset_factory/workdir/locks.py",
-    "src/dataset_factory/runs/runner.py",
-    "src/dataset_factory/sessions/store.py",
-    "src/dataset_factory/strategies/batches.py",
-    "src/dataset_factory/strategies/snapshot.py",
-    "src/dataset_factory/strategies/store.py",
-    "src/dataset_factory/tasks/__init__.py",
-    "src/dataset_factory/workdir/deletion.py",
-    "src/dataset_factory/workdir/importer.py",
-    "src/dataset_factory/workdir/integrity.py",
-    "src/dataset_factory/workdir/relocation.py",
-]
-pytest_add_cli_args_test_selection = ["tests/"]
-# 沙箱里还要有契约快照：tests/test_openapi_contract.py 按仓库根读 openapi.json 比对，
-# 不拷进来，mutmut 的基线采集就会整体红并放弃（「failed to collect stats」→ 击杀率取不到数）。
-also_copy = ["openapi.json"]
-# debug=true 会把每个变异体的 pytest 正文（含超长命令行）打进取数日志，日志大到无法读回；
-# 排障阶段已结束，保持关闭。需要复现 harness 问题时再临时打开。
-debug = false

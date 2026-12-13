@@ -112,8 +112,7 @@ cd ../backend && uv run dsf serve
 .
 ├── backend/                 # FastAPI 后端 + dsf 命令行（Python 3.12，uv 管理）
 │   ├── src/dataset_factory/  # 分层：cli > api > runs > labeling > 策略 > 工作目录 > 能力 > 数据域
-│   ├── tests/               # pytest 单元/集成测试
-│   └── docs/                # MkDocs 工程文档（API 说明等）
+│   └── tests/               # pytest 单元/集成测试
 ├── frontend/                # React 19 + Vite + TypeScript + Tailwind + shadcn/ui
 ├── e2e/                     # Playwright 端到端测试（真实浏览器 + 真实后端 + 假模型端点）
 ├── scripts/                 # 验收与质量门禁脚本

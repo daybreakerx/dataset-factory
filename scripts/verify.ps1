@@ -1,8 +1,8 @@
-# 本地全门禁一条命令（Windows PowerShell 版）：与 verify.sh 读同一份 verify-steps.txt。
+﻿# 本地全门禁一条命令（Windows PowerShell 版）：与 verify.sh 读同一份 verify-steps.txt。
 #
 # 用法：
 #   .\scripts\verify.ps1              # 只跑 fast 档
-#   .\scripts\verify.ps1 -All         # 连 slow 档（E2E + 视觉基线）一起跑
+#   .\scripts\verify.ps1 -All         # 连 slow 档（E2E）一起跑
 #   .\scripts\verify.ps1 -Group backend
 #
 # 退出码：0 = 全绿；1 = 有步骤失败。成败一律看 $LASTEXITCODE（uv/git 往 stderr 写进度会染红，
@@ -21,7 +21,7 @@ if (-not (Test-Path $Manifest)) { Write-Error "缺少步骤清单 $Manifest"; ex
 
 $env:PYTHONUTF8 = '1'
 $env:NO_PROXY = '*'
-$Tier = if ($All) { 'all' } else { 'fast' }
+$TargetTier = if ($All) { 'all' } else { 'fast' }
 New-Item -ItemType Directory -Force -Path (Join-Path $Repo '.verify') | Out-Null
 
 $summary = @()
@@ -34,7 +34,7 @@ foreach ($raw in Get-Content $Manifest -Encoding UTF8) {
     $parts = $line.Split('|') | ForEach-Object { $_.Trim() }
     if ($parts.Count -lt 4) { continue }
     $group, $label, $tier, $cmd = $parts
-    if ($tier -eq 'slow' -and $Tier -eq 'fast') { continue }
+    if ($tier -eq 'slow' -and $TargetTier -eq 'fast') { continue }
     if ($Group -ne '' -and $group -ne $Group) { continue }
 
     $dir = if ($group -eq 'repo') { $Repo } else { Join-Path $Repo $group }

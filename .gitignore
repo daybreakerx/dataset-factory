@@ -10,8 +10,7 @@ __pycache__/
 # pytest 临时目录（tmp_path basetemp；测试运行产物，绝不进仓）
 .pytest-tmp/
 
-# CI / 本地契约检查的临时基线文件（api-contract job 运行时产物）
-.base-spec.json
+# CI / 本地生成的临时契约文件
 backend/openapi.generated.json
 
 # npm 依赖与缓存（可再生：npm ci 重建）；前端构建产物由下方 dist/ 覆盖
@@ -21,14 +20,13 @@ frontend/tsconfig.tsbuildinfo
 
 # 测试 / 覆盖率缓存与报告
 .pytest_cache/
+.ruff_cache/
 .coverage
 .coverage.*
 htmlcov/
 
-# 本地全门禁与视觉基线的本机产物（verify 输出、截图对照，不入仓）
+# 本地校验与 E2E 运行产物
 .verify/
-
-# Playwright（E2E）运行产物
 test-results/
 playwright-report/
 blob-report/
@@ -36,11 +34,18 @@ blob-report/
 # 打包 / 构建产物
 dist/
 build/
-storybook-static/
 *.egg-info/
 
-# 设计令牌的 Figma 同步载荷（由 tokens:build 生成、供本地同步）
-frontend/tokens.figma.json
+# 本地测试素材语料与跑批现场（不入库）
+asset/
+
+# 本机工具与编辑器目录（不入库）
+.apifox/
+.mcp.json
+.obsidian/
+.trae/
+.vscode/
+.zcode/
 
 # 注意：uv.lock 要入库（锁定确切版本、保证可复现安装），不要忽略它
 
@@ -57,5 +62,4 @@ secrets/
 id_rsa
 id_ed25519
 
-# 文档构建产物（MkDocs）
-site/
+# 本地运行数据说明：~/.dataset_factory/ 在仓外，asset/ 已忽略

@@ -9,7 +9,7 @@
  * 端口 = 基准端口 + 在名单里的序号，所以结构上不会撞号；名单里每加一个文件，
  * playwright.config.ts 会自动为它多起一份服务，这里不用再改别处。
  *
- * 打桩的 spec（visual-baseline / perf-probe / labeling-layout）不发真后端请求，
+ * 打桩的 spec（perf-probe / labeling-layout）不发真后端请求，
  * 不进这份名单：它们共用 8765 那个只托管前端静态文件的服务。
  */
 

@@ -174,8 +174,7 @@ export async function gatedRelease(request: APIRequestContext): Promise<void> {
 }
 
 /**
- * 起一屏（流式中版）：boot 同款流程，但路由桩带放行谓词。
- * 独立于 fixtures/baseline-probe.ts 的 boot——避免给所有屏强加 passthrough 参数。
+ * 起一屏（流式中版）：boot 流程，路由桩带放行谓词。
  */
 export async function bootGated(
   page: Page,

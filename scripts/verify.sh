@@ -4,7 +4,7 @@
 #
 # 用法：
 #   scripts/verify.sh            # 只跑 fast 档（提交前必过的那批）
-#   scripts/verify.sh --all      # 连 slow 档（起浏览器的 E2E 与视觉基线）一起跑
+#   scripts/verify.sh --all      # 连 slow 档（起浏览器的 E2E 测试）一起跑
 #   scripts/verify.sh --group backend   # 只跑某一组（按清单里的组名）
 #
 # 退出码：0 = 全绿；1 = 有步骤失败（失败步骤与耗时都在汇总表里标出）。

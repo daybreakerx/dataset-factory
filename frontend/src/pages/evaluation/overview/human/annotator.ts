@@ -130,7 +130,7 @@ export function pairTasks(
   const tasks: PairTask[] = [];
   for (const entry of queue) {
     const pool = [...entry.candidates];
-    if (benchmark !== null && benchmark.done.has(entry.item)) pool.push(benchmark.seq);
+    if (benchmark?.done.has(entry.item)) pool.push(benchmark.seq);
     const ordered = blindOrder(entry.item, pool);
     for (let i = 0; i < ordered.length; i += 1) {
       for (let j = i + 1; j < ordered.length; j += 1) {

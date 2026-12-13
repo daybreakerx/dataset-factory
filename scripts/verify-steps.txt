@@ -1,13 +1,9 @@
 # verify 步骤清单 —— 本地全门禁的唯一事实源
 #
-# 为什么要这份清单：memory 50⑧ 与 61③ 记过两次同一事故——「本地只跑了 pytest 就以为绿了，
-# 推到 CI 才被 pyright / 格式 / 文档构建红灯」。这份清单把 CI 的步骤原样搬到本地一条命令里，
-# Windows（verify.ps1）与 *nix / Git Bash（verify.sh）读同一份，步骤不会两边漂移。
+# Windows（verify.ps1）与 *nix / Git Bash（verify.sh）读同一份，与 CI 步骤保持一致。
 #
 # 格式：组 | 步骤名 | 档位 | 命令（组名即工作目录，命令在该目录下用系统 shell 执行）
-#   档位 fast = 每次提交前都该跑（含 L4 视觉与请求基线——「页面没变」这条红线不能只靠记得跑
-#              --all 才保得住）；slow = 更耗时的全量功能 E2E 与只报不卡的度量，收口时跑。
-# 顺序即执行顺序；任一步非 0 退出即整体失败（快速失败，不吞红灯）。
+#   档位 fast = 提交前常规检查；slow = 起浏览器的 E2E 全量测试。
 
 backend | ruff check | fast | uv run ruff check .
 backend | ruff format | fast | uv run ruff format --check .
@@ -20,24 +16,16 @@ backend | 入口层覆盖率闸门 api ≥70% | fast | uv run coverage report --
 backend | OpenAPI 快照漂移 | fast | uv run python scripts/export_openapi.py --output openapi.generated.json
 backend | OpenAPI 快照比对 | fast | git diff --exit-code --no-index -- openapi.json openapi.generated.json
 backend | OpenAPI 临时件清理 | fast | uv run python -c "import pathlib; pathlib.Path('openapi.generated.json').unlink(missing_ok=True)"
-backend | mkdocs --strict | fast | uv run mkdocs build --strict
 backend | pre-commit 全仓卫生 | fast | uv run pre-commit run --all-files
 
 frontend | 生成类型漂移检查 | fast | npm run gen:api
 frontend | 生成类型比对 | fast | git diff --exit-code -- src/api-types.gen.ts
+frontend | Design token 校验 | fast | npm run tokens:validate
+frontend | Design token 漂移检查 | fast | npm run tokens:check
 frontend | Biome | fast | npm run lint
 frontend | tsc | fast | npm run typecheck
 frontend | 依赖契约 dependency-cruiser | fast | npm run depcruise
 frontend | Vitest | fast | npm run test
 frontend | Vite build | fast | npm run build
 
-repo | 度量：重复实现与规模 | fast | python scripts/measure_metrics.py --json .verify/metrics.json
-repo | 度量：棘轮比对（biome-ignore/依赖豁免不得上升） | fast | python scripts/metrics_ratchet.py .verify/metrics.json scripts/metrics-baseline.json
-repo | 度量：入站引用死代码报告 | fast | python scripts/deadcode_report.py
-frontend | 度量：knip + depcheck（只报不卡） | slow | npx knip --no-progress || true
-backend | 度量：vulture + deptry（只报不卡） | slow | uv run vulture src --min-confidence 80 || true
-
-# 基线探针采「全档」（默认档，类名＋结构路径全开；缺省即 full，无档位变量）。
-# 档位史：拆解期曾采渲染等价档（该步带 BASELINE_TIER=render 前缀），收口已恢复全档并撤掉该前缀。
-e2e | 视觉与请求基线（L4 门） | fast | npx playwright test tests/visual-baseline.spec.ts
-e2e | Playwright 功能全量 | slow | npx playwright test --grep-invert "视觉与请求基线"
+e2e | Playwright E2E 全量 | slow | npx playwright test
