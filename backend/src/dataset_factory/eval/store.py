@@ -1,259 +1,610 @@
-"""``.dsf/eval/`` 门面与状态条目：eval 域数据的唯一写者。
-
-布局（tdd 暂存件「三、数据与存储」）::
-
-    .dsf/eval/
-    ├── state.json           # 打分批次清单（eN→名称/描述/创建时刻）＋下一个序号
-    ├── e<N>/config.json     # 可变配置（EvalBatchConfig 往返）
-    ├── runs/                # 每次打分运行一个子目录
-    ├── reports/             # 报告快照
-    └── manual-scores.jsonl  # 人工打分追加流
-
-锁与打标域同构但独立（用户裁乙：评测与打标并行）——eval 自己的 run.lock /
-state.lock 落 ``.dsf/eval/`` 下，与 ``.dsf/run.lock`` 互不阻塞；两域从不交叉
-持锁，不成环。状态写入口与 ``WorkdirStore.mutate_state`` 同一形态：读—改—写
-全在状态锁内、调用方只交 mutator——结构性杜绝漏包。
-"""
+"""工作目录直挂的评测存储（.dsf/eval/）：config.json、scores.jsonl、run.json。"""
 
 from __future__ import annotations
 
 import json
-from collections.abc import Callable
+import os
+import platform
 from dataclasses import dataclass
 from pathlib import Path
-from typing import cast
+from typing import Literal, cast
 
+from .._clock import now_iso
 from .._fs import atomic_write_text
-from ..workdir import WorkdirMetadataCorruptedError
-from ..workdir.locks import StateLock, maintenance_guard, require_workdir_writable
-from .config import EvalBatchConfig
-from .errors import EvalConfigCorruptedError
+from ..workdir.locks import (
+    RunLock,
+    RunOccupiedError,
+    StateLock,
+    maintenance_guard,
+    require_workdir_writable,
+)
+from .config import (
+    KIND_BINARY,
+    KIND_SCORE5,
+    EvalConfig,
+    default_eval_config,
+    validate_config,
+)
+from .errors import (
+    EvalConfigCorruptedError,
+    EvalConfigError,
+    EvalDataCorruptedError,
+    EvalRunOccupiedError,
+)
 
-__all__ = ["EvalBatchEntry", "EvalStore", "entries_from_state", "entries_into_state"]
+__all__ = [
+    "RUN_STATUS_COMPLETED",
+    "RUN_STATUS_FAILED",
+    "RUN_STATUS_IDLE",
+    "RUN_STATUS_INTERRUPTED",
+    "RUN_STATUS_RUNNING",
+    "DimensionScoreRecord",
+    "EvalRunStatus",
+    "EvalStore",
+    "PairwiseScoreRecord",
+    "ScoreRecord",
+    "ScoreSource",
+    "ScoreValue",
+    "WinnerChoice",
+    "clear_eval_results",
+    "read_eval_config",
+    "read_eval_run_status",
+    "record_manual_score",
+    "save_eval_config",
+]
 
-_DSF_DIR_NAME = ".dsf"
-_EVAL_DIR_NAME = "eval"
-_STATE_FILE_NAME = "state.json"
-_MANUAL_SCORES_FILE_NAME = "manual-scores.jsonl"
+ScoreSource = Literal["ai", "human"]
+WinnerChoice = Literal["a", "b", "tie"]
+RunStatusKind = Literal["idle", "running", "completed", "interrupted", "failed"]
+ScoreValue = int | bool
 
+RUN_STATUS_IDLE: RunStatusKind = "idle"
+RUN_STATUS_RUNNING: RunStatusKind = "running"
+RUN_STATUS_COMPLETED: RunStatusKind = "completed"
+RUN_STATUS_INTERRUPTED: RunStatusKind = "interrupted"
+RUN_STATUS_FAILED: RunStatusKind = "failed"
 
-@dataclass
-class EvalBatchEntry:
-    """eval state.json 里的一条打分批次记录（显示元数据；评测配置在 config.json）。"""
-
-    seq: int
-    name: str
-    description: str
-    created_at: str
-
-
-def entries_from_state(state: dict[str, object]) -> list[EvalBatchEntry]:
-    """从 state 字典取打分批次列表（缺键视为空；形状不对 fail loud）。
-
-    Raises:
-        WorkdirMetadataCorruptedError: state.json 的批次列表形状不对。
-    """
-    value = state.get("batches")
-    if value is None:
-        return []
-    if not isinstance(value, list):
-        raise WorkdirMetadataCorruptedError(
-            "评测状态文件的批次列表损坏——请检查 .dsf/eval/state.json。"
-        )
-    entries: list[EvalBatchEntry] = []
-    for item in cast("list[object]", value):
-        if not isinstance(item, dict):
-            raise WorkdirMetadataCorruptedError(
-                "评测状态文件的批次记录形状不对——请检查 .dsf/eval/state.json。"
-            )
-        record = cast("dict[str, object]", item)
-        seq = record.get("seq")
-        name = record.get("name")
-        description = record.get("description")
-        created_at = record.get("created_at")
-        if (
-            not isinstance(seq, int)
-            or isinstance(seq, bool)
-            or seq < 1
-            or not isinstance(name, str)
-            or not isinstance(description, str)
-            or not isinstance(created_at, str)
-        ):
-            raise WorkdirMetadataCorruptedError(
-                "评测状态文件的批次记录缺字段或类型不对——请检查 .dsf/eval/state.json。"
-            )
-        entries.append(
-            EvalBatchEntry(
-                seq=seq,
-                name=name,
-                description=description,
-                created_at=created_at,
-            )
-        )
-    return entries
+_VALID_SOURCES: frozenset[str] = frozenset({"ai", "human"})
+_VALID_WINNERS: frozenset[str] = frozenset({"a", "b", "tie"})
+_VALID_RUN_STATUSES: frozenset[str] = frozenset(
+    {
+        RUN_STATUS_IDLE,
+        RUN_STATUS_RUNNING,
+        RUN_STATUS_COMPLETED,
+        RUN_STATUS_INTERRUPTED,
+        RUN_STATUS_FAILED,
+    }
+)
+_EVAL_OCCUPIED_DETAIL = "该工作目录正有评测运行在进行中（评测与打标可并行、评测之间互斥），请等待结束或先停止后再试。"
 
 
-def entries_into_state(
-    state: dict[str, object],
-    entries: list[EvalBatchEntry],
-    *,
-    seq_floor: int = 0,
-) -> None:
-    """把批次列表写回 state 字典；序号计数只增不减（与打标批次同一纪律）。
+@dataclass(frozen=True)
+class DimensionScoreRecord:
+    """一条维度打分记录（键：(source, item, batch_seq)）。"""
 
-    ``next_seq`` 落盘值不低于「现有批次最大序号 + 1」与 ``seq_floor`` 的较大者，
-    防止删除路径把计数写回去导致序号复用。
-    """
-    state["batches"] = [
-        {
-            "seq": entry.seq,
-            "name": entry.name,
-            "description": entry.description,
-            "created_at": entry.created_at,
+    source: ScoreSource
+    item: str
+    batch_seq: int
+    scores: dict[str, ScoreValue]
+    reason: str
+    updated_at: str
+    kind: Literal["dimension"] = "dimension"
+
+    def key(self) -> tuple[ScoreSource, str, int]:
+        """去重覆盖键。"""
+        return (self.source, self.item, self.batch_seq)
+
+    def to_json(self) -> dict[str, object]:
+        """序列化为 JSON 字典。"""
+        return {
+            "kind": self.kind,
+            "source": self.source,
+            "item": self.item,
+            "batch_seq": self.batch_seq,
+            "scores": dict(self.scores),
+            "reason": self.reason,
+            "updated_at": self.updated_at,
         }
-        for entry in entries
-    ]
-    current = state.get("next_seq")
-    current_floor = (
-        current if isinstance(current, int) and not isinstance(current, bool) else 0
-    )
-    state["next_seq"] = max(
-        current_floor,
-        max((entry.seq for entry in entries), default=0) + 1,
-        seq_floor,
-    )
+
+
+@dataclass(frozen=True)
+class PairwiseScoreRecord:
+    """一条两两对比记录（规范序 pair_a < pair_b，键：(source, item, pair_a, pair_b)）。"""
+
+    source: ScoreSource
+    item: str
+    pair_a: int
+    pair_b: int
+    winner: WinnerChoice
+    reason: str
+    updated_at: str
+    kind: Literal["pairwise"] = "pairwise"
+
+    def key(self) -> tuple[ScoreSource, str, int, int]:
+        """去重覆盖键。"""
+        return (self.source, self.item, self.pair_a, self.pair_b)
+
+    def to_json(self) -> dict[str, object]:
+        """序列化为 JSON 字典。"""
+        return {
+            "kind": self.kind,
+            "source": self.source,
+            "item": self.item,
+            "pair_a": self.pair_a,
+            "pair_b": self.pair_b,
+            "winner": self.winner,
+            "reason": self.reason,
+            "updated_at": self.updated_at,
+        }
+
+
+ScoreRecord = DimensionScoreRecord | PairwiseScoreRecord
+
+
+@dataclass(frozen=True)
+class EvalRunStatus:
+    """最近一次 AI 自动评测的运行状态（.dsf/eval/run.json）。"""
+
+    status: RunStatusKind = RUN_STATUS_IDLE
+    total: int = 0
+    done: int = 0
+    failed: int = 0
+    started_at: str | None = None
+    finished_at: str | None = None
+    error: str | None = None
+
+    def to_json(self) -> dict[str, object]:
+        """序列化为 JSON 字典。"""
+        return {
+            "status": self.status,
+            "total": self.total,
+            "done": self.done,
+            "failed": self.failed,
+            "started_at": self.started_at,
+            "finished_at": self.finished_at,
+            "error": self.error,
+        }
+
+    @classmethod
+    def from_json(cls, data: object) -> EvalRunStatus:
+        """从 JSON 对象反序列化；结构不对抛 EvalDataCorruptedError。"""
+        if not isinstance(data, dict):
+            raise EvalDataCorruptedError("评测运行状态文件（run.json）格式损坏。")
+        raw = cast("dict[str, object]", data)
+        status = raw.get("status")
+        total, done, failed = (
+            raw.get("total", 0),
+            raw.get("done", 0),
+            raw.get("failed", 0),
+        )
+        started_at, finished_at, error = (
+            raw.get("started_at"),
+            raw.get("finished_at"),
+            raw.get("error"),
+        )
+        if (
+            not isinstance(status, str)
+            or status not in _VALID_RUN_STATUSES
+            or any(
+                isinstance(v, bool) or not isinstance(v, int)
+                for v in (total, done, failed)
+            )
+            or any(
+                v is not None and not isinstance(v, str)
+                for v in (started_at, finished_at, error)
+            )
+        ):
+            raise EvalDataCorruptedError("评测运行状态文件（run.json）字段损坏。")
+        return cls(
+            status=cast("RunStatusKind", status),
+            total=cast("int", total),
+            done=cast("int", done),
+            failed=cast("int", failed),
+            started_at=cast("str | None", started_at),
+            finished_at=cast("str | None", finished_at),
+            error=cast("str | None", error),
+        )
+
+
+def _parse_score_line(line: str, lineno: int) -> ScoreRecord:
+    """解析 scores.jsonl 单行，非法行抛 EvalDataCorruptedError。"""
+    try:
+        data: object = json.loads(line)
+    except json.JSONDecodeError as exc:
+        raise EvalDataCorruptedError(
+            f"评测打分记录第 {lineno} 行不是合法 JSON——请检查或清空 .dsf/eval/scores.jsonl。"
+        ) from exc
+    if not isinstance(data, dict):
+        raise EvalDataCorruptedError(f"评测打分记录第 {lineno} 行不是 JSON 对象。")
+    raw = cast("dict[str, object]", data)
+    kind, source, item = raw.get("kind"), raw.get("source"), raw.get("item")
+    reason, updated_at = raw.get("reason", ""), raw.get("updated_at", "")
+    if (
+        not isinstance(source, str)
+        or source not in _VALID_SOURCES
+        or not isinstance(item, str)
+        or not item.strip()
+        or not isinstance(reason, str)
+        or not isinstance(updated_at, str)
+    ):
+        raise EvalDataCorruptedError(f"评测打分记录第 {lineno} 行公共字段损坏。")
+    typed_source = cast("ScoreSource", source)
+
+    if kind == "dimension":
+        batch_seq, raw_scores = raw.get("batch_seq"), raw.get("scores")
+        if (
+            isinstance(batch_seq, bool)
+            or not isinstance(batch_seq, int)
+            or batch_seq < 1
+            or not isinstance(raw_scores, dict)
+        ):
+            raise EvalDataCorruptedError(f"评测维度打分记录第 {lineno} 行字段损坏。")
+        scores: dict[str, ScoreValue] = {}
+        for dim_name, val in cast("dict[object, object]", raw_scores).items():
+            if not isinstance(dim_name, str):
+                raise EvalDataCorruptedError(f"评测维度打分记录第 {lineno} 行键非法。")
+            if isinstance(val, bool) or (isinstance(val, int) and 1 <= val <= 5):
+                scores[dim_name] = val
+            else:
+                raise EvalDataCorruptedError(
+                    f"评测维度打分记录第 {lineno} 行维度「{dim_name}」的值非法。"
+                )
+        return DimensionScoreRecord(
+            source=typed_source,
+            item=item,
+            batch_seq=batch_seq,
+            scores=scores,
+            reason=reason,
+            updated_at=updated_at,
+        )
+
+    if kind == "pairwise":
+        pair_a, pair_b, winner = raw.get("pair_a"), raw.get("pair_b"), raw.get("winner")
+        if (
+            isinstance(pair_a, bool)
+            or not isinstance(pair_a, int)
+            or pair_a < 1
+            or isinstance(pair_b, bool)
+            or not isinstance(pair_b, int)
+            or pair_b <= pair_a
+            or not isinstance(winner, str)
+            or winner not in _VALID_WINNERS
+        ):
+            raise EvalDataCorruptedError(f"评测两两对比记录第 {lineno} 行字段损坏。")
+        return PairwiseScoreRecord(
+            source=typed_source,
+            item=item,
+            pair_a=pair_a,
+            pair_b=pair_b,
+            winner=cast("WinnerChoice", winner),
+            reason=reason,
+            updated_at=updated_at,
+        )
+
+    raise EvalDataCorruptedError(f"评测打分记录第 {lineno} 行 kind 未知：{kind!r}。")
+
+
+def _current_occupier(operation: str) -> dict[str, object]:
+    """构造锁占用者元信息。"""
+    return {
+        "pid": os.getpid(),
+        "host": platform.node(),
+        "operation": operation,
+        "started_at": now_iso(),
+    }
 
 
 class EvalStore:
-    """单个工作目录 ``.dsf/eval/`` 的门面——eval 域文件的唯一写者。"""
+    """单个工作目录 ``.dsf/eval/`` 的扁平三文件存储门面。"""
 
-    def __init__(self, workdir_path: Path) -> None:
-        """构造并确保 eval 目录结构就位（幂等；首个 eval 操作顺带创建 ``.dsf``）。
-
-        目录身份锚 = ``.dsf`` 的 (st_dev, st_ino)：StateLock 按「锁目录的父级」
-        核身份，eval 锁住 ``.dsf/eval/``、对应锚即 ``.dsf``——工作目录被搬迁
-        替换后，旧 store 对象的写入会被拒（防写错目录）。
-        """
-        dsf = workdir_path / _DSF_DIR_NAME
-        with maintenance_guard(workdir_path, timeout=10):
-            require_workdir_writable(dsf)
-            eval_dir = dsf / _EVAL_DIR_NAME
-            eval_dir.mkdir(parents=True, exist_ok=True)
-            for name in ("runs", "reports"):
-                (eval_dir / name).mkdir(exist_ok=True)
-            info = dsf.stat()
-            self._directory_identity = (info.st_dev, info.st_ino)
+    def __init__(self, workdir_path: Path, *, ensure_dir: bool = True) -> None:
+        """定位 `.dsf/eval/`；仅在需要写入时创建目录与锚定目录身份。"""
         self._workdir = workdir_path
-        self._eval_dir = eval_dir
+        self._dsf_dir = workdir_path / ".dsf"
+        self._eval_dir = self._dsf_dir / "eval"
+        self._directory_identity: tuple[int, int] | None = None
+        if ensure_dir:
+            self._ensure_ready()
+
+    def _ensure_ready(self) -> tuple[int, int]:
+        if self._directory_identity is not None:
+            return self._directory_identity
+        with maintenance_guard(self._workdir, timeout=10):
+            require_workdir_writable(self._dsf_dir)
+            self._eval_dir.mkdir(parents=True, exist_ok=True)
+            info = self._dsf_dir.stat()
+            self._directory_identity = (info.st_dev, info.st_ino)
+        return self._directory_identity
 
     @property
-    def workdir(self) -> Path:
-        """工作目录路径。"""
-        return self._workdir
+    def config_file(self) -> Path:
+        """`.dsf/eval/config.json` 路径。"""
+        return self._eval_dir / "config.json"
 
     @property
-    def eval_dir(self) -> Path:
-        """``.dsf/eval/`` 绝对路径。"""
-        return self._eval_dir
+    def scores_file(self) -> Path:
+        """`.dsf/eval/scores.jsonl` 路径。"""
+        return self._eval_dir / "scores.jsonl"
 
     @property
-    def state_file(self) -> Path:
-        """``.dsf/eval/state.json`` 路径（打分批次清单的唯一可变状态）。"""
-        return self._eval_dir / _STATE_FILE_NAME
+    def run_file(self) -> Path:
+        """`.dsf/eval/run.json` 路径。"""
+        return self._eval_dir / "run.json"
 
-    @property
-    def runs_dir(self) -> Path:
-        """``.dsf/eval/runs/`` 路径（每次打分运行一个子目录）。"""
-        return self._eval_dir / "runs"
-
-    @property
-    def reports_dir(self) -> Path:
-        """``.dsf/eval/reports/`` 路径（报告快照）。"""
-        return self._eval_dir / "reports"
-
-    @property
-    def manual_scores_file(self) -> Path:
-        """``.dsf/eval/manual-scores.jsonl`` 路径（人工打分追加流）。"""
-        return self._eval_dir / _MANUAL_SCORES_FILE_NAME
-
-    def batch_dir(self, seq: int) -> Path:
-        """某打分批次的配置目录（``.dsf/eval/e<N>/``）。"""
-        return self._eval_dir / f"e{seq}"
-
-    def config_file(self, seq: int) -> Path:
-        """某打分批次的配置文件路径。"""
-        return self.batch_dir(seq) / "config.json"
-
-    def read_state(self) -> dict[str, object]:
-        """读 eval state.json；不存在或空 → 空字典。
-
-        读不需要状态锁：写入侧只有 ``mutate_state`` 一个入口 + 原子写，读到的
-        要么是完整旧版、要么是完整新版。文件损坏抛 WorkdirMetadataCorruptedError
-        （fail loud——坏文件不静默兜底）。根必须是 JSON 对象：数组 / 标量当作
-        损坏报，而不是让它流进下游换成 ``AttributeError``（那会变成 500 的裸栈）。
-        """
-        if not self.state_file.exists():
-            return {}
+    def acquire_run_lock(self, *, operation: str = "eval-run") -> RunLock:
+        """非阻塞获取 `.dsf/eval/run.lock`；被占用时抛 EvalRunOccupiedError。"""
+        self._ensure_ready()
+        lock = RunLock(
+            self._eval_dir,
+            occupied_detail=_EVAL_OCCUPIED_DETAIL,
+            occupier_role="评测运行",
+        )
         try:
-            raw = self.state_file.read_text(encoding="utf-8")
-            data: object = json.loads(raw) if raw.strip() else {}
-        except (UnicodeDecodeError, json.JSONDecodeError, OSError) as exc:
-            raise WorkdirMetadataCorruptedError(
-                f"评测状态文件损坏（{self.state_file}），请重建或删除该文件后重试。",
+            lock.acquire(_current_occupier(operation))
+        except RunOccupiedError as exc:
+            raise EvalRunOccupiedError(str(exc), occupier=exc.occupier) from exc
+        return lock
+
+    def is_run_locked(self) -> tuple[bool, dict[str, object] | None]:
+        """非阻塞探测 `.dsf/eval/run.lock` 是否正被持有。"""
+        if not self._eval_dir.is_dir():
+            return False, None
+        lock = RunLock(
+            self._eval_dir,
+            occupied_detail=_EVAL_OCCUPIED_DETAIL,
+            occupier_role="评测运行",
+        )
+        try:
+            lock.acquire(_current_occupier("eval-probe"))
+        except RunOccupiedError as exc:
+            return True, exc.occupier
+        else:
+            lock.release()
+            return False, None
+
+    def read_config(self) -> EvalConfig:
+        """读取配置；文件不存在返回空默认配置，损坏抛 EvalConfigCorruptedError。"""
+        if not self.config_file.exists():
+            return default_eval_config()
+        try:
+            data: object = json.loads(self.config_file.read_text(encoding="utf-8"))
+        except (UnicodeDecodeError, OSError, json.JSONDecodeError) as exc:
+            raise EvalConfigCorruptedError(
+                f"评测配置文件损坏或无法读取（{self.config_file}）。"
             ) from exc
-        if not isinstance(data, dict):
-            raise WorkdirMetadataCorruptedError(
-                f"评测状态文件的根不是对象（{self.state_file}），"
-                "请重建或删除该文件后重试。"
-            )
-        return cast("dict[str, object]", data)
+        return EvalConfig.from_json(data)
 
-    def mutate_state[T](self, mutator: Callable[[dict[str, object]], T]) -> T:
-        """eval state.json 的唯一写入口：读—改—写三步全在状态锁内完成。
-
-        形态与 ``WorkdirStore.mutate_state`` 一致——调用方只交一个 mutator
-        （原地修改、返回值透传），非状态资源的 IO 留在锁外由调用方安排。
-
-        Args:
-            mutator: 拿到旧 state、原地修改、返回透传值的函数。
-
-        Returns:
-            mutator 的返回值。
-        """
-        lock = StateLock(self._eval_dir, directory_identity=self._directory_identity)
+    def write_config(self, config: EvalConfig) -> None:
+        """原子写入配置（持状态锁）。"""
+        lock = StateLock(self._eval_dir, directory_identity=self._ensure_ready())
         lock.acquire()
         try:
-            state = self.read_state()
-            result = mutator(state)
             atomic_write_text(
-                self.state_file,
-                json.dumps(state, ensure_ascii=False, indent=2),
+                self.config_file,
+                json.dumps(config.to_json(), ensure_ascii=False, indent=2),
             )
-            return result
         finally:
             lock.release()
 
-    def read_config(self, seq: int) -> EvalBatchConfig:
-        """读某打分批次的配置；文件缺失或无法解析按损坏处理（fail loud）。
-
-        Raises:
-            EvalConfigCorruptedError: 配置文件读不了、不是合法 UTF-8 或 JSON 不合法；
-                形状问题由 ``EvalBatchConfig.from_json`` 继续判。
-        """
-        path = self.config_file(seq)
+    def read_run_status(self) -> EvalRunStatus:
+        """读取运行状态；若 running 但无进程持锁则自愈为 interrupted。"""
+        if not self.run_file.exists():
+            return EvalRunStatus()
         try:
-            data: object = json.loads(path.read_text(encoding="utf-8"))
+            data: object = json.loads(self.run_file.read_text(encoding="utf-8"))
         except (UnicodeDecodeError, OSError, json.JSONDecodeError) as exc:
-            raise EvalConfigCorruptedError(
-                f"打分批次 e{seq} 的配置文件缺失或无法读取（{path}）——"
-                "请检查后重试，或删除该打分批次重建。",
+            raise EvalDataCorruptedError(
+                f"评测运行状态文件损坏或无法读取（{self.run_file}）。"
             ) from exc
-        return EvalBatchConfig.from_json(data)
+        status = EvalRunStatus.from_json(data)
+        if status.status == RUN_STATUS_RUNNING and not self.is_run_locked()[0]:
+            healed = EvalRunStatus(
+                status=RUN_STATUS_INTERRUPTED,
+                total=status.total,
+                done=status.done,
+                failed=status.failed,
+                started_at=status.started_at,
+                finished_at=status.finished_at or now_iso(),
+                error=status.error or "上次评测进程异常中断",
+            )
+            self.write_run_status(healed)
+            return healed
+        return status
 
-    def write_config(self, seq: int, config: EvalBatchConfig) -> None:
-        """原子写某打分批次的配置（先确保批次目录在）。"""
-        self.batch_dir(seq).mkdir(parents=True, exist_ok=True)
-        atomic_write_text(
-            self.config_file(seq),
-            json.dumps(config.to_json(), ensure_ascii=False, indent=2),
+    def write_run_status(self, status: EvalRunStatus) -> None:
+        """原子写入运行状态（持状态锁）。"""
+        lock = StateLock(self._eval_dir, directory_identity=self._ensure_ready())
+        lock.acquire()
+        try:
+            atomic_write_text(
+                self.run_file,
+                json.dumps(status.to_json(), ensure_ascii=False, indent=2),
+            )
+        finally:
+            lock.release()
+
+    def append_score(self, record: ScoreRecord) -> None:
+        """在短时状态锁内向 scores.jsonl 追加一条打分记录。"""
+        lock = StateLock(self._eval_dir, directory_identity=self._ensure_ready())
+        lock.acquire()
+        try:
+            with self.scores_file.open("a", encoding="utf-8", newline="\n") as fh:
+                fh.write(json.dumps(record.to_json(), ensure_ascii=False) + "\n")
+        finally:
+            lock.release()
+
+    def read_scores(
+        self,
+    ) -> tuple[
+        dict[tuple[ScoreSource, str, int], DimensionScoreRecord],
+        dict[tuple[ScoreSource, str, int, int], PairwiseScoreRecord],
+    ]:
+        """读取 scores.jsonl，按同键后写覆盖返回最新维度打分与两两对比字典。"""
+        dim_map: dict[tuple[ScoreSource, str, int], DimensionScoreRecord] = {}
+        pair_map: dict[tuple[ScoreSource, str, int, int], PairwiseScoreRecord] = {}
+        if not self.scores_file.exists():
+            return dim_map, pair_map
+        try:
+            content = self.scores_file.read_text(encoding="utf-8")
+        except (UnicodeDecodeError, OSError) as exc:
+            raise EvalDataCorruptedError(
+                f"评测打分记录文件无法读取（{self.scores_file}）。"
+            ) from exc
+        for lineno, raw_line in enumerate(content.splitlines(), start=1):
+            stripped = raw_line.strip()
+            if not stripped:
+                continue
+            record = _parse_score_line(stripped, lineno)
+            if isinstance(record, DimensionScoreRecord):
+                dim_map[record.key()] = record
+            else:
+                pair_map[record.key()] = record
+        return dim_map, pair_map
+
+    def clear_scores(self, source: Literal["ai", "human", "all"] = "all") -> int:
+        """清空指定来源的评测记录；运行中禁止清空（抛 EvalRunOccupiedError）。"""
+        run_lock = self.acquire_run_lock(operation="eval-clear")
+        try:
+            lock = StateLock(self._eval_dir, directory_identity=self._ensure_ready())
+            lock.acquire()
+            try:
+                dim_map, pair_map = self.read_scores()
+                all_records: list[ScoreRecord] = [*dim_map.values(), *pair_map.values()]
+                kept = (
+                    []
+                    if source == "all"
+                    else [r for r in all_records if r.source != source]
+                )
+                removed = len(all_records) - len(kept)
+                if kept:
+                    atomic_write_text(
+                        self.scores_file,
+                        "".join(
+                            json.dumps(r.to_json(), ensure_ascii=False) + "\n"
+                            for r in kept
+                        ),
+                    )
+                elif self.scores_file.exists():
+                    self.scores_file.unlink()
+                if source in ("ai", "all") and self.run_file.exists():
+                    self.run_file.unlink()
+                return removed
+            finally:
+                lock.release()
+        finally:
+            run_lock.release()
+
+
+def read_eval_config(workdir: Path) -> EvalConfig:
+    """读取工作目录评测配置（未配置返回空默认配置）。"""
+    return EvalStore(workdir, ensure_dir=False).read_config()
+
+
+def save_eval_config(workdir: Path, config: EvalConfig) -> EvalConfig:
+    """校验并保存工作目录评测配置；运行中禁止修改（抛 EvalRunOccupiedError）。"""
+    validate_config(config, workdir, require_judge=False)
+    store = EvalStore(workdir, ensure_dir=True)
+    run_lock = store.acquire_run_lock(operation="eval-config")
+    try:
+        store.write_config(config)
+    finally:
+        run_lock.release()
+    return config
+
+
+def read_eval_run_status(workdir: Path) -> EvalRunStatus:
+    """读取工作目录最近一次 AI 评测运行状态。"""
+    return EvalStore(workdir, ensure_dir=False).read_run_status()
+
+
+def clear_eval_results(
+    workdir: Path, source: Literal["ai", "human", "all"] = "all"
+) -> int:
+    """清空工作目录评测结果，返回清理的记录条数。"""
+    if source not in ("ai", "human", "all"):
+        raise EvalConfigError("source 参数须为 ai、human 或 all。")
+    return EvalStore(workdir, ensure_dir=True).clear_scores(source)
+
+
+def record_manual_score(
+    workdir: Path,
+    *,
+    kind: Literal["dimension", "pairwise"],
+    item: str,
+    batch_seq: int | None = None,
+    scores: dict[str, ScoreValue] | None = None,
+    pair_a: int | None = None,
+    pair_b: int | None = None,
+    winner: WinnerChoice | None = None,
+    reason: str = "",
+) -> ScoreRecord:
+    """校验并写入一条人工打分记录（维度打分或两两对比），支持 AI 运行期间并发安全写入。"""
+    clean_item = item.strip()
+    if not clean_item:
+        raise EvalConfigError("素材条目名（item）不能为空。")
+    store = EvalStore(workdir, ensure_dir=True)
+    config = store.read_config()
+    now = now_iso()
+
+    if kind == "dimension":
+        if batch_seq is None or batch_seq not in config.candidates:
+            raise EvalConfigError(
+                f"批次 s{batch_seq} 不在当前评测配置的候选批次中——请先配置候选批次。"
+            )
+        if not scores:
+            raise EvalConfigError("维度打分必须提供至少一个维度的分值。")
+        dim_by_name = {dim.name: dim for dim in config.dimensions}
+        validated: dict[str, ScoreValue] = {}
+        problems: list[str] = []
+        for dim_name, val in scores.items():
+            spec = dim_by_name.get(dim_name)
+            if spec is None:
+                problems.append(f"维度「{dim_name}」不在当前评测配置中")
+            elif spec.kind == KIND_BINARY:
+                if isinstance(val, bool):
+                    validated[dim_name] = val
+                else:
+                    problems.append(f"是非维度「{dim_name}」的值须为布尔值")
+            elif spec.kind == KIND_SCORE5:
+                if isinstance(val, bool) or not (1 <= val <= 5):
+                    problems.append(f"评分维度「{dim_name}」的值须为 1–5 的整数")
+                else:
+                    validated[dim_name] = val
+        if problems:
+            raise EvalConfigError("；".join(problems))
+        record: ScoreRecord = DimensionScoreRecord(
+            source="human",
+            item=clean_item,
+            batch_seq=batch_seq,
+            scores=validated,
+            reason=reason.strip(),
+            updated_at=now,
         )
+        store.append_score(record)
+        return record
+
+    if pair_a is None or pair_b is None or pair_a == pair_b:
+        raise EvalConfigError(
+            "两两对比必须指定两个不同的候选批次（pair_a 与 pair_b）。"
+        )
+    if pair_a not in config.candidates or pair_b not in config.candidates:
+        raise EvalConfigError("两两对比的批次均须在当前评测配置的候选批次中。")
+    if winner not in _VALID_WINNERS:
+        raise EvalConfigError("胜方（winner）须为 a、b 或 tie。")
+    norm_a, norm_b, norm_winner = pair_a, pair_b, winner
+    if norm_a > norm_b:
+        norm_a, norm_b = norm_b, norm_a
+        norm_winner = (
+            "b" if norm_winner == "a" else ("a" if norm_winner == "b" else "tie")
+        )
+    pair_record = PairwiseScoreRecord(
+        source="human",
+        item=clean_item,
+        pair_a=norm_a,
+        pair_b=norm_b,
+        winner=norm_winner,
+        reason=reason.strip(),
+        updated_at=now,
+    )
+    store.append_score(pair_record)
+    return pair_record
