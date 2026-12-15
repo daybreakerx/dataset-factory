@@ -152,5 +152,6 @@ test("评测工作台主流程：配置方案、汇总概览、逐条质检与�
   await confirmDialog.getByRole("button", { name: "确认清空人工" }).click();
   await expect(confirmDialog).not.toBeVisible();
 
-  await expect(evalPage.getByText("0/2").first()).toBeVisible();
+  await expect(evalPage.getByText("0/2")).toHaveCount(2);
+  await expect(evalPage.getByText("2/2")).toHaveCount(0);
 });

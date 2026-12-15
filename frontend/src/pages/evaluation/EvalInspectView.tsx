@@ -519,6 +519,7 @@ export function EvalInspectView({
                   className="group relative flex size-full cursor-zoom-in items-center justify-center border-0 bg-transparent p-2"
                 >
                   <img
+                    key={mediaUrl}
                     src={mediaUrl}
                     alt={currentItem.name}
                     className="max-h-full max-w-full rounded object-contain"

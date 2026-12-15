@@ -192,6 +192,10 @@ export function EvaluationPage({
   // 切换工作目录时重置弹层与上下文状态，并取消过期请求
   useEffect(() => {
     if (!selectedWid) return;
+    setBatches([]);
+    setConfig(EMPTY_CONFIG);
+    setRun(IDLE_RUN);
+    prevStatusRef.current = "idle";
     setSummary(null);
     setSelectedItemKey(null);
     setConfigOpen(false);
@@ -517,6 +521,7 @@ export function EvaluationPage({
       >
         {view === "overview" ? (
           <EvalOverviewView
+            key={selectedWorkdir.id}
             wid={selectedWorkdir.id}
             config={config}
             run={run}
@@ -529,6 +534,7 @@ export function EvaluationPage({
           />
         ) : (
           <EvalInspectView
+            key={selectedWorkdir.id}
             wid={selectedWorkdir.id}
             config={config}
             batches={batches}
