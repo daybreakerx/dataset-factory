@@ -73,6 +73,7 @@ export function EvaluationPage({
   const [busy, setBusy] = useState(false);
 
   const prevStatusRef = useRef<EvalRunStatusView["status"]>("idle");
+  const loadSeqRef = useRef(0);
 
   const loadWorkdirs = useCallback(async () => {
     setLoadingWorkdirs(true);
@@ -121,6 +122,7 @@ export function EvaluationPage({
   }, [onSidebarSublist, workdirs, selectedWid]);
 
   const loadEvalData = useCallback(async (wid: string) => {
+    const seq = ++loadSeqRef.current;
     try {
       const [batchList, cfg, runStatus, sum] = await Promise.all([
         api.listBatches(wid),
@@ -128,12 +130,14 @@ export function EvaluationPage({
         api.getEvalRun(wid),
         api.getEvalSummary(wid),
       ]);
+      if (seq !== loadSeqRef.current) return;
       setBatches(batchList);
       setConfig(cfg);
       setRun(runStatus);
       setSummary(sum);
       prevStatusRef.current = runStatus.status;
     } catch (err) {
+      if (seq !== loadSeqRef.current) return;
       reportError(err);
     }
   }, []);
@@ -147,20 +151,26 @@ export function EvaluationPage({
   useEffect(() => {
     if (!selectedWid || run.status !== "running") return;
     const wid = selectedWid;
+    let cancelled = false;
     const timer = window.setInterval(async () => {
       try {
         const next = await api.getEvalRun(wid);
+        if (cancelled) return;
         setRun(next);
         if (prevStatusRef.current === "running" && next.status !== "running") {
           prevStatusRef.current = next.status;
           const nextSummary = await api.getEvalSummary(wid);
+          if (cancelled) return;
           setSummary(nextSummary);
         }
       } catch {
         // 轮询瞬态失败静默跳过，下个周期继续
       }
     }, POLL_INTERVAL_MS);
-    return () => window.clearInterval(timer);
+    return () => {
+      cancelled = true;
+      window.clearInterval(timer);
+    };
   }, [selectedWid, run.status]);
 
   const handleSaveConfig = async (next: EvalConfigPayload) => {
@@ -219,6 +229,8 @@ export function EvaluationPage({
       const res = await api.clearEvalResults(selectedWid, source);
       const nextSummary = await api.getEvalSummary(selectedWid);
       setSummary(nextSummary);
+      setRun(nextSummary.run);
+      prevStatusRef.current = nextSummary.run.status;
       toast(`已清空 ${res.removed} 条评测记录`);
     } catch (err) {
       reportError(err);

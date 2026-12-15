@@ -386,8 +386,7 @@ class EvalStore:
         finally:
             lock.release()
 
-    def read_run_status(self) -> EvalRunStatus:
-        """读取运行状态；若 running 但无进程持锁则自愈为 interrupted。"""
+    def _read_run_status_raw(self) -> EvalRunStatus:
         if not self.run_file.exists():
             return EvalRunStatus()
         try:
@@ -396,20 +395,39 @@ class EvalStore:
             raise EvalDataCorruptedError(
                 f"评测运行状态文件损坏或无法读取（{self.run_file}）。"
             ) from exc
-        status = EvalRunStatus.from_json(data)
-        if status.status == RUN_STATUS_RUNNING and not self.is_run_locked()[0]:
+        return EvalRunStatus.from_json(data)
+
+    def read_run_status(self) -> EvalRunStatus:
+        """读取运行状态；若 running 但无进程持锁则在持锁二次确认后自愈为 interrupted。"""
+        status = self._read_run_status_raw()
+        if status.status != RUN_STATUS_RUNNING or not self._eval_dir.is_dir():
+            return status
+        lock = RunLock(
+            self._eval_dir,
+            occupier_role="评测运行",
+        )
+        try:
+            lock.acquire(_current_occupier("eval-heal"))
+        except RunOccupiedError:
+            return status
+        try:
+            # 拿到运行锁后重读 run.json，防止在首次读取与探测锁之间进程刚正常结束
+            latest = self._read_run_status_raw()
+            if latest.status != RUN_STATUS_RUNNING:
+                return latest
             healed = EvalRunStatus(
                 status=RUN_STATUS_INTERRUPTED,
-                total=status.total,
-                done=status.done,
-                failed=status.failed,
-                started_at=status.started_at,
-                finished_at=status.finished_at or now_iso(),
-                error=status.error or "上次评测进程异常中断",
+                total=latest.total,
+                done=latest.done,
+                failed=latest.failed,
+                started_at=latest.started_at,
+                finished_at=latest.finished_at or now_iso(),
+                error=latest.error or "上次评测进程异常中断",
             )
             self.write_run_status(healed)
             return healed
-        return status
+        finally:
+            lock.release()
 
     def write_run_status(self, status: EvalRunStatus) -> None:
         """原子写入运行状态（持状态锁）。"""
@@ -468,14 +486,33 @@ class EvalStore:
             lock = StateLock(self._eval_dir, directory_identity=self._ensure_ready())
             lock.acquire()
             try:
-                dim_map, pair_map = self.read_scores()
-                all_records: list[ScoreRecord] = [*dim_map.values(), *pair_map.values()]
-                kept = (
-                    []
-                    if source == "all"
-                    else [r for r in all_records if r.source != source]
-                )
-                removed = len(all_records) - len(kept)
+                try:
+                    dim_map, pair_map = self.read_scores()
+                    all_records: list[ScoreRecord] = [
+                        *dim_map.values(),
+                        *pair_map.values(),
+                    ]
+                    kept = (
+                        []
+                        if source == "all"
+                        else [r for r in all_records if r.source != source]
+                    )
+                    removed = len(all_records) - len(kept)
+                except EvalDataCorruptedError:
+                    if source != "all":
+                        raise
+                    kept = []
+                    removed = (
+                        sum(
+                            1
+                            for line in self.scores_file.read_text(
+                                encoding="utf-8", errors="replace"
+                            ).splitlines()
+                            if line.strip()
+                        )
+                        if self.scores_file.exists()
+                        else 0
+                    )
                 if kept:
                     atomic_write_text(
                         self.scores_file,

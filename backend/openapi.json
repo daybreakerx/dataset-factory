@@ -375,7 +375,7 @@
                 "type": "null"
               }
             ],
-            "description": "AI 胜率（(胜 + 0.5×平) / 总场次）",
+            "description": "AI 胜率（胜 / 总场次）",
             "title": "Ai Win Rate"
           },
           "ai_wins": {
@@ -437,7 +437,7 @@
                 "type": "null"
               }
             ],
-            "description": "人工胜率（(胜 + 0.5×平) / 总场次）",
+            "description": "人工胜率（胜 / 总场次）",
             "title": "Human Win Rate"
           },
           "human_wins": {

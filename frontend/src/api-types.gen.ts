@@ -2136,7 +2136,7 @@ export interface components {
             ai_ties: number;
             /**
              * Ai Win Rate
-             * @description AI 胜率（(胜 + 0.5×平) / 总场次）
+             * @description AI 胜率（胜 / 总场次）
              */
             ai_win_rate?: number | null;
             /**
@@ -2183,7 +2183,7 @@ export interface components {
             human_ties: number;
             /**
              * Human Win Rate
-             * @description 人工胜率（(胜 + 0.5×平) / 总场次）
+             * @description 人工胜率（胜 / 总场次）
              */
             human_win_rate?: number | null;
             /**

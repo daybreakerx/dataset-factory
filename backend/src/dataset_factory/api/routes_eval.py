@@ -308,7 +308,7 @@ def stop_eval_run(wid: str, request: Request) -> EvalRunStatusView:
         stop_event.set()
         return _run_status_to_view(read_eval_run_status(workdir))
 
-    locked, occupier = EvalStore(workdir).is_run_locked()
+    locked, occupier = EvalStore(workdir, ensure_dir=False).is_run_locked()
     if locked:
         raise EvalRunOccupiedError(
             "该评测运行由其他进程（如 CLI）启动，当前 HTTP 服务无法直接停止，请在启动端按 Ctrl-C 中止。",

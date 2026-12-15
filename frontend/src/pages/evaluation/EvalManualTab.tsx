@@ -48,9 +48,11 @@ export function EvalManualTab({
       setDimBatchSeq(candidates[0] ?? 1);
     }
     if (candidates.length >= 2) {
-      if (!candidates.includes(pairA)) setPairA(candidates[0] ?? 1);
-      if (!candidates.includes(pairB) || pairB === pairA) {
-        setPairB(candidates[1] ?? candidates[0] ?? 1);
+      const nextA = candidates.includes(pairA) ? pairA : (candidates[0] ?? 1);
+      if (nextA !== pairA) setPairA(nextA);
+      if (!candidates.includes(pairB) || pairB === nextA) {
+        const nextB = candidates.find((c) => c !== nextA) ?? candidates[0] ?? 1;
+        setPairB(nextB);
       }
     }
   }, [candidates, dimBatchSeq, pairA, pairB]);
@@ -70,6 +72,31 @@ export function EvalManualTab({
     setDimScores(initial);
     setDimReason(existing?.reason ?? "");
   }, [currentItem, dimBatchSeq, dimensions]);
+
+  useEffect(() => {
+    if (!currentItem || pairA === pairB) return;
+    const lo = Math.min(pairA, pairB);
+    const hi = Math.max(pairA, pairB);
+    const existing = currentItem.human_pairwise.find(
+      (r) => r.pair_a === lo && r.pair_b === hi,
+    );
+    if (!existing) {
+      setPairWinner("tie");
+      setPairReason("");
+      return;
+    }
+    const flipped = pairA > pairB;
+    const mappedWinner: "a" | "b" | "tie" =
+      existing.winner === "tie"
+        ? "tie"
+        : flipped
+          ? existing.winner === "a"
+            ? "b"
+            : "a"
+          : existing.winner;
+    setPairWinner(mappedWinner);
+    setPairReason(existing.reason);
+  }, [currentItem, pairA, pairB]);
 
   if (items.length === 0) {
     return (

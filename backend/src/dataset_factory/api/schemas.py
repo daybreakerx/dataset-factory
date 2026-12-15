@@ -1254,13 +1254,13 @@ class CandidateSummaryView(BaseModel):
     ai_losses: int = Field(description="AI 两两对比负场")
     ai_ties: int = Field(description="AI 两两对比平局")
     ai_win_rate: float | None = Field(
-        default=None, description="AI 胜率（(胜 + 0.5×平) / 总场次）"
+        default=None, description="AI 胜率（胜 / 总场次）"
     )
     human_wins: int = Field(description="人工两两对比胜场")
     human_losses: int = Field(description="人工两两对比负场")
     human_ties: int = Field(description="人工两两对比平局")
     human_win_rate: float | None = Field(
-        default=None, description="人工胜率（(胜 + 0.5×平) / 总场次）"
+        default=None, description="人工胜率（胜 / 总场次）"
     )
     ai_scored_items: int = Field(description="AI 已评素材数")
     human_scored_items: int = Field(description="人工已评素材数")
