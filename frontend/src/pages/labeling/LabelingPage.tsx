@@ -130,6 +130,10 @@ export function LabelingPage({
   // T14：这一场在飞的条目名单（发车时按清单快照冻结）＋ items 的 ref 镜像
   // （发车上报与 setState 在同一事件循环里先后到达，读 ref 取最新清单）。
   const [inflight, setInflight] = useState<ReadonlySet<string>>(new Set());
+  const inflightRef = useRef<ReadonlySet<string>>(new Set());
+  inflightRef.current = inflight;
+  const currentItemRef = useRef<string | null>(null);
+  const [followResetToken, setFollowResetToken] = useState(0);
   const itemsRef = useRef(items);
   itemsRef.current = items;
   useEffect(() => {
@@ -547,7 +551,7 @@ export function LabelingPage({
           <header className="grid shrink-0 grid-cols-[var(--w-col-left)_minmax(0,1fr)] items-center gap-x-4 gap-y-3 px-4 pt-4 pb-3 @max-[874px]/lbctx:grid-cols-[minmax(240px,320px)_minmax(auto,1fr)] @max-[512px]/lbctx:grid-cols-[240px_minmax(0,1fr)] lg:px-6">
             {/* 顶栏左段＝批次选择器＋新建批次入口。creating 态整块顶栏不渲染（新建批次＝全宽表单
             替换两栏，见本页 creating 分支），故此处无条件渲染、不再留「左段让位」的空格子。 */}
-            <div className="flex min-w-0 items-center gap-3 pr-3">
+            <div className="flex min-w-0 items-center gap-2">
               <div className="min-w-0 flex-1">
                 <BatchSelector
                   workdirs={workdirs}
@@ -609,6 +613,7 @@ export function LabelingPage({
                         frozen.add(key);
                       }
                     }
+                    inflightRef.current = frozen;
                     setInflight(frozen);
                   }}
                   onRunStatus={(status) => {
@@ -633,7 +638,9 @@ export function LabelingPage({
                         applyLiveOutput(null);
                       }
                       // T14：run 收场（含 idle 哨兵）＝视图层覆盖失效。
+                      inflightRef.current = new Set();
                       setInflight(new Set());
+                      currentItemRef.current = null;
                       // ⑬ 跑批终态＝完整性报告已过时（失败同样）：递一次全量同步号触发自动重扫。
                       // 「idle」是空闲哨兵、不算终态，不在此列（否则每次空闲都会重扫）。
                       if (status !== "idle") setExportRevision((value) => value + 1);
@@ -641,6 +648,7 @@ export function LabelingPage({
                   }}
                   onFinish={() => refreshItems(true)}
                   onCurrentItem={(item) => {
+                    currentItemRef.current = item;
                     // ⑫ 跑批跟随＝从别处跳转，落原分组那行；读数还没到位时按「排队中」占位。
                     if (!followRun.current) return;
                     if (item === null) {
@@ -650,9 +658,17 @@ export function LabelingPage({
                       setSelectedItem(null);
                       return;
                     }
-                    const row = items.get(item);
+                    const row = itemsRef.current.get(item);
+                    const displayStatus =
+                      row === undefined
+                        ? "queued"
+                        : inflightRef.current.has(item) &&
+                            row.status !== "done" &&
+                            row.status !== "unimported"
+                          ? "queued"
+                          : row.status;
                     setSelectedItem(
-                      row ? selectionKey(row.status, row) : `queued:${item}`,
+                      row ? selectionKey(displayStatus, row) : `queued:${item}`,
                     );
                   }}
                   onItemUpdate={(event) => {
@@ -725,6 +741,8 @@ export function LabelingPage({
               recover={recover}
               repoint={(name) => setRepoint(name)}
               requestRemoval={requestRemoval}
+              onRefresh={() => void refreshItems()}
+              followResetToken={followResetToken}
             />
             <div className="flex min-w-0 flex-1 flex-col overflow-auto">
               {followPaused && batchRunState === "running" && (
@@ -737,7 +755,24 @@ export function LabelingPage({
                     onClick={() => {
                       followRun.current = true;
                       setFollowPaused(false);
-                      setSelectedItem(null);
+                      setFollowResetToken((value) => value + 1);
+                      const active = currentItemRef.current;
+                      if (active === null) {
+                        setSelectedItem(null);
+                        return;
+                      }
+                      const row = itemsRef.current.get(active);
+                      const displayStatus =
+                        row === undefined
+                          ? "queued"
+                          : inflightRef.current.has(active) &&
+                              row.status !== "done" &&
+                              row.status !== "unimported"
+                            ? "queued"
+                            : row.status;
+                      setSelectedItem(
+                        row ? selectionKey(displayStatus, row) : `queued:${active}`,
+                      );
                     }}
                   >
                     继续跟随

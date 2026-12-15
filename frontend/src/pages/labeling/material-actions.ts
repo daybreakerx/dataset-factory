@@ -8,12 +8,13 @@
  */
 
 import { api } from "../../api";
+import { parseImportReport } from "./runs/import-report";
 
-/** 轮询到任务终态：成功即返回，失败与取消都抛后端真话。 */
-async function waitTask(taskId: string): Promise<void> {
+/** 轮询到任务终态：成功返回任务结果，失败与取消都抛后端真话。 */
+async function waitTask(taskId: string): Promise<unknown> {
   for (;;) {
     const view = await api.getTask(taskId);
-    if (view.status === "succeeded") return;
+    if (view.status === "succeeded") return view.result;
     if (view.status === "failed") throw new Error(view.error ?? "任务失败，请重试。");
     if (view.status === "cancelled") throw new Error("任务已取消。");
     await new Promise((resolve) => setTimeout(resolve, 500));
@@ -23,7 +24,24 @@ async function waitTask(taskId: string): Promise<void> {
 /** 未导入行「导入」：就地补登记这一份文件（工作目录里已有，只是没进登记册）。 */
 export async function registerInPlace(wid: string, name: string): Promise<void> {
   const accepted = await api.importMaterials(wid, { names: [name] });
-  await waitTask(accepted.task_id);
+  const result = await waitTask(accepted.task_id);
+  const report = parseImportReport(result);
+  if (report === null) return;
+  if (report.imported.includes(name) || report.skipped_identical.includes(name)) return;
+  const rejected = report.rejected.find((entry) => entry.name === name);
+  if (rejected !== undefined) {
+    throw new Error(`无法导入「${name}」：${rejected.reason}`);
+  }
+  const duplicate = report.skipped_duplicate.find((entry) => entry.name === name);
+  if (duplicate !== undefined) {
+    throw new Error(
+      `无法导入「${name}」：内容与已登记素材「${duplicate.duplicate_of}」重复`,
+    );
+  }
+  const conflict = report.skipped_conflict.find((entry) => entry.name === name);
+  if (conflict !== undefined) {
+    throw new Error(`无法导入「${name}」：与已有同名文件内容冲突`);
+  }
 }
 
 /** 缺失行「重新导入」：从登记在册的来源目录取回这一份（来源还在才可点）。 */

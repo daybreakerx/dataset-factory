@@ -58,19 +58,6 @@ function view(name: string): components["schemas"]["ItemListView"] {
   };
 }
 
-/** ⑫ 同一条目在两组各占一行：原分组那行带「重打」章、可及名不止文件名，故按分组区取行。 */
-function retriedRowPair() {
-  const original = within(screen.getByRole("region", { name: "已完成" })).getByRole(
-    "button",
-    { name: /first\.jpg/ },
-  );
-  const retry = within(screen.getByRole("region", { name: "重试列表" })).getByRole(
-    "button",
-    { name: "first.jpg" },
-  );
-  return { original, retry };
-}
-
 /** 「已完成」组里的一条素材，同时已排进重试名单（两组各占一行）。 */
 function retryView(): components["schemas"]["ItemListView"] {
   const initial = view("first");
@@ -382,22 +369,22 @@ describe("打标页读取流程", () => {
     vi.mocked(api.listItems).mockResolvedValue(failed);
     render(<LabelingPage />);
 
-    // 初始：失败行在「未完成」组、原因行在场（行同时在重试清单里，按组取）。
-    await screen.findByRole("region", { name: "未完成" });
+    // 初始：失败行在「失败」胶囊中、原因行在场。
+    await user.click(await screen.findByRole("tab", { name: /^失败/ }));
     expect(
-      within(screen.getByRole("region", { name: "未完成" })).getByText("端点超时"),
+      within(screen.getByRole("tabpanel", { name: "失败" })).getByText("端点超时"),
     ).toBeInTheDocument();
+    await user.click(screen.getByRole("tab", { name: /^重试/ }));
     await user.click(await screen.findByRole("button", { name: /开始重试/ }));
 
-    // 发车受理后（run 在飞）：视图层转「排队中」——原分组撤出、失败原因不带。
+    // 发车受理后（run 在飞）：视图层转「待打标」——失败胶囊撤出、失败原因不带。
+    await user.click(screen.getByRole("tab", { name: /^待打标/ }));
     await waitFor(() =>
       expect(
-        within(screen.getByRole("region", { name: "排队中" })).getByText("first.jpg"),
+        within(screen.getByRole("tabpanel", { name: "待打标" })).getByText("first.jpg"),
       ).toBeInTheDocument(),
     );
-    expect(
-      within(screen.getByRole("region", { name: "未完成" })).queryByText("first.jpg"),
-    ).not.toBeInTheDocument();
+    expect(screen.getByRole("tab", { name: /^失败/ })).toHaveTextContent("失败0");
     expect(screen.queryByText("端点超时")).not.toBeInTheDocument();
   });
 
@@ -496,7 +483,8 @@ describe("打标页读取流程", () => {
     expect(screen.getByRole("region", { name: "批次概览" })).toBeInTheDocument();
     // 组头「一键导入」两枚已撤（2026-10-10 用户裁）；行内「导入」点击直接补登记、不经弹窗。
     // 「导入」＝纯图标钮（条目行②），文件名进 aria-label、不合资格的仍不亮。
-    const unimported = within(screen.getByRole("region", { name: "未导入" }));
+    await user.click(screen.getByRole("tab", { name: /^未导入/ }));
+    const unimported = within(screen.getByRole("tabpanel", { name: "未导入" }));
     expect(screen.queryByRole("button", { name: "一键导入" })).not.toBeInTheDocument();
     const blocked = unimported.getByRole("button", { name: "导入 first.psd" });
     const eligible = unimported.getByRole("button", { name: "导入 new.jpg" });
@@ -585,7 +573,8 @@ describe("打标页读取流程", () => {
     render(<LabelingPage />);
     await screen.findByRole("button", { name: "first.jpg" });
 
-    const missing = within(screen.getByRole("region", { name: "缺失" }));
+    await user.click(screen.getByRole("tab", { name: /^缺失/ }));
+    const missing = within(screen.getByRole("tabpanel", { name: "缺失" }));
     await user.click(missing.getByRole("button", { name: "重新指定" }));
 
     const picker = within(screen.getByRole("dialog"));
@@ -603,7 +592,7 @@ describe("打标页读取流程", () => {
     expect(vi.mocked(api.listItems).mock.calls.length).toBeGreaterThan(reads);
   });
 
-  it("分组全选后批量加入重试，成功后清空选择并同步重试组", async () => {
+  it("全选后批量加入重试，成功后清空选择并同步重试胶囊", async () => {
     const user = userEvent.setup();
     vi.mocked(api.addRetryItems).mockResolvedValue({
       id: "s1",
@@ -613,40 +602,31 @@ describe("打标页读取流程", () => {
     render(<LabelingPage />);
     await screen.findByRole("button", { name: "first.jpg" });
 
-    await user.click(
-      within(screen.getByRole("complementary", { name: "素材条目" })).getByRole(
-        "button",
-        { name: "选择" },
-      ),
-    );
-    await user.click(
-      within(screen.getByRole("region", { name: "已完成" })).getByRole("button", {
-        name: "全选本组",
-      }),
-    );
+    const aside = within(screen.getByRole("complementary", { name: "素材条目" }));
+    await user.click(aside.getByRole("button", { name: "选择" }));
+    await user.click(aside.getByRole("button", { name: "全选" }));
     expect(screen.getByRole("checkbox", { name: "选择 first.jpg" })).toBeChecked();
     await user.click(screen.getByRole("button", { name: "加入重试(1)" }));
 
     expect(api.addRetryItems).toHaveBeenCalledWith("one", "s1", ["first"]);
-    // 「已选 N」文字随多选条撤除；加入重试成功＝退出多选态（头行回到「选择」钮、勾选整排撤下），
-    // 同一条素材在「已完成」与「重试列表」两组各留一份（不是搬走，只是勾不掉了）。
-    expect(
-      within(screen.getByRole("complementary", { name: "素材条目" })).getByRole(
-        "button",
-        { name: "选择" },
-      ),
-    ).toBeInTheDocument();
+    expect(aside.getByRole("button", { name: "选择" })).toBeInTheDocument();
     expect(screen.queryAllByRole("checkbox", { name: "选择 first.jpg" })).toHaveLength(
       0,
     );
+    expect(screen.getByRole("tab", { name: /^重试/ })).toHaveAttribute(
+      "aria-selected",
+      "true",
+    );
     expect(
-      screen.getAllByRole("button", { name: /first.jpg/, pressed: false }),
-    ).toHaveLength(2);
+      screen.getByRole("button", { name: "移出重试 first.jpg" }),
+    ).toBeInTheDocument();
+    await user.click(screen.getByRole("tab", { name: /^已完成/ }));
+    expect(screen.getByRole("button", { name: /first\.jpg/ })).toBeInTheDocument();
   });
 
-  it("retry_list 新增时自动展开折叠的「重试列表」组", async () => {
+  it("retry_list 新增时自动切到「重试」胶囊", async () => {
     const user = userEvent.setup();
-    localStorage.setItem("dsf-labeling-collapsed", JSON.stringify(["retry"]));
+    localStorage.setItem("dsf-labeling-tab", JSON.stringify("done"));
     vi.mocked(api.addRetryItems).mockResolvedValue({
       id: "s1",
       seq: 1,
@@ -655,33 +635,26 @@ describe("打标页读取流程", () => {
     render(<LabelingPage />);
     await screen.findByRole("button", { name: "first.jpg" });
 
-    // 准备：预置折叠态——「重试列表」组头收起、组体不渲染。
-    const retryGroup = () => screen.getByRole("region", { name: "重试列表" });
-    expect(
-      within(retryGroup()).getByRole("button", { name: /重试列表/ }),
-    ).toHaveAttribute("aria-expanded", "false");
+    expect(screen.getByRole("tab", { name: /^已完成/ })).toHaveAttribute(
+      "aria-selected",
+      "true",
+    );
 
-    // 执行：把「已完成」组唯一一条加入重试名单。
-    await user.click(
-      within(screen.getByRole("complementary", { name: "素材条目" })).getByRole(
-        "button",
-        { name: "选择" },
-      ),
-    );
-    await user.click(
-      within(screen.getByRole("region", { name: "已完成" })).getByRole("button", {
-        name: "全选本组",
-      }),
-    );
+    const aside = within(screen.getByRole("complementary", { name: "素材条目" }));
+    await user.click(aside.getByRole("button", { name: "选择" }));
+    await user.click(aside.getByRole("button", { name: "全选" }));
     await user.click(screen.getByRole("button", { name: "加入重试(1)" }));
 
-    // 断言：名单一新增组即自动展开，用户不必手动点开。
+    expect(screen.getByRole("tab", { name: /^重试/ })).toHaveAttribute(
+      "aria-selected",
+      "true",
+    );
     expect(
-      await within(retryGroup()).findByRole("button", { name: "first.jpg" }),
+      await within(screen.getByRole("tabpanel", { name: "重试" })).findByRole(
+        "button",
+        { name: "first.jpg" },
+      ),
     ).toBeInTheDocument();
-    expect(
-      within(retryGroup()).getByRole("button", { name: /重试列表/ }),
-    ).toHaveAttribute("aria-expanded", "true");
   });
 
   it("重试行逐条移出后原分组素材保留，重试组随服务端回传消失", async () => {
@@ -725,7 +698,7 @@ describe("打标页读取流程", () => {
     expect(screen.getByRole("button", { name: "first.jpg" })).toBeInTheDocument();
   });
 
-  it("同一条目在两组各占一行：点哪行只亮哪行，不再两行同时亮", async () => {
+  it("同一条目在重试与原胶囊独立选中：点哪边只亮哪边", async () => {
     const user = userEvent.setup();
     const initial = view("first");
     const row = initial.groups.done?.[0];
@@ -736,14 +709,25 @@ describe("打标页读取流程", () => {
     render(<LabelingPage />);
 
     await screen.findByRole("button", { name: "移出重试 first.jpg" });
-    const { original, retry } = retriedRowPair();
-    await user.click(retry);
+    const retryBtn = screen.getByRole("button", { name: "first.jpg" });
+    await user.click(retryBtn);
+    expect(retryBtn).toHaveAttribute("aria-pressed", "true");
 
-    expect(retry).toHaveAttribute("aria-pressed", "true");
-    expect(original).toHaveAttribute("aria-pressed", "false");
-    await user.click(original);
-    expect(original).toHaveAttribute("aria-pressed", "true");
-    expect(retry).toHaveAttribute("aria-pressed", "false");
+    await user.click(screen.getByRole("tab", { name: /^已完成/ }));
+    const doneBtn = within(screen.getByRole("tabpanel", { name: "已完成" })).getByRole(
+      "button",
+      { name: /first\.jpg/ },
+    );
+    expect(doneBtn).toHaveAttribute("aria-pressed", "false");
+
+    await user.click(doneBtn);
+    expect(doneBtn).toHaveAttribute("aria-pressed", "true");
+
+    await user.click(screen.getByRole("tab", { name: /^重试/ }));
+    expect(screen.getByRole("button", { name: "first.jpg" })).toHaveAttribute(
+      "aria-pressed",
+      "false",
+    );
   });
 
   it("清空请求失败时保留重试名单并呈现原因", async () => {
@@ -955,23 +939,27 @@ describe("切页记忆与状态章", () => {
     );
   });
 
-  it("左列分组折叠状态重挂载后保留", async () => {
+  it("左列胶囊筛选状态重挂载后保留", async () => {
     const user = userEvent.setup();
     const first = render(<LabelingPage />);
     await first.findByRole("button", { name: "first.jpg" });
-    const header = screen.getByRole("button", { name: /已完成/ });
-    expect(header).toHaveAttribute("aria-expanded", "true");
-    await user.click(header);
-    expect(header).toHaveAttribute("aria-expanded", "false");
+    const queuedTab = screen.getByRole("tab", { name: /^待打标/ });
+    expect(screen.getByRole("tab", { name: /^全部/ })).toHaveAttribute(
+      "aria-selected",
+      "true",
+    );
+    await user.click(queuedTab);
+    expect(queuedTab).toHaveAttribute("aria-selected", "true");
+    expect(screen.queryByRole("button", { name: "first.jpg" })).not.toBeInTheDocument();
     first.unmount();
 
     render(<LabelingPage />);
-    const restored = await screen.findByRole("button", { name: /已完成/ });
-    expect(restored).toHaveAttribute("aria-expanded", "false");
+    const restored = await screen.findByRole("tab", { name: /^待打标/ });
+    expect(restored).toHaveAttribute("aria-selected", "true");
     expect(screen.queryByRole("button", { name: "first.jpg" })).not.toBeInTheDocument();
   });
 
-  it("组内展开状态重挂载后保留", async () => {
+  it("胶囊平铺列表直接展示全部条目，不再按 4 条截断", async () => {
     const initial = view("first");
     initial.groups.done = Array.from({ length: 5 }, (_, index) => ({
       item: `n${index}`,
@@ -982,16 +970,147 @@ describe("切页记忆与状态章", () => {
       can_retry: true,
     }));
     vi.mocked(api.listItems).mockResolvedValue(initial);
-    const user = userEvent.setup();
-    const first = render(<LabelingPage />);
-    await first.findByRole("button", { name: "n0.jpg" });
-
-    await user.click(screen.getByRole("button", { name: /其余 1 条/ }));
-    expect(screen.getByRole("button", { name: "n4.jpg" })).toBeInTheDocument();
-    first.unmount();
-
     render(<LabelingPage />);
-    expect(await screen.findByRole("button", { name: "n4.jpg" })).toBeInTheDocument();
+    expect(await screen.findByRole("button", { name: "n0.jpg" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "n4.jpg" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /其余/ })).not.toBeInTheDocument();
+  });
+
+  it("未导入行点击导入遇到拒绝结果时暴露真实原因而非静默成功", async () => {
+    const initial = view("first");
+    initial.groups.unimported = [
+      {
+        item: "bad",
+        name: "bad.jpg",
+        status: "unimported",
+        media: "image",
+        can_retry: false,
+        in_retry: false,
+        reason: "未登记",
+      },
+    ];
+    vi.mocked(api.listItems).mockResolvedValue(initial);
+    vi.mocked(api.importMaterials).mockResolvedValue({ task_id: "reject-task" });
+    vi.mocked(api.getTask).mockResolvedValue({
+      id: "reject-task",
+      status: "succeeded",
+      progress: 1,
+      error: null,
+      result: {
+        source: "/one",
+        imported: [],
+        imported_images: 0,
+        imported_videos: 0,
+        skipped_identical: [],
+        skipped_conflict: [],
+        skipped_duplicate: [],
+        rejected: [{ name: "bad.jpg", reason: "文件头已损坏" }],
+      },
+    });
+    const user = userEvent.setup();
+    render(<LabelingPage />);
+    await user.click(await screen.findByRole("button", { name: "导入 bad.jpg" }));
+
+    expect(await screen.findByRole("alert")).toHaveTextContent("文件头已损坏");
+  });
+
+  it("跑批中自动跟随新条目，手动切走后点击「继续跟随」立即跳回当前条目", async () => {
+    let source: (EventTarget & { fireOpen: () => void }) | undefined;
+    vi.stubGlobal(
+      "EventSource",
+      class extends EventTarget {
+        onopen: ((event: Event) => void | Promise<void>) | null = null;
+        constructor() {
+          super();
+          source = this;
+        }
+        close(): void {}
+        fireOpen(): void {
+          void this.onopen?.(new Event("open"));
+        }
+      },
+    );
+    vi.mocked(api.currentRun).mockResolvedValue({
+      run_id: "run-follow",
+      status: "running",
+      batch: 1,
+      mode: "full",
+      counters: { planned: 2, attempted: 1 },
+      current_item: "a",
+      error: null,
+    });
+    const two: components["schemas"]["ItemListView"] = {
+      batch: 1,
+      query: "",
+      groups: {
+        queued: [
+          {
+            item: "a",
+            name: "a.jpg",
+            status: "queued",
+            media: "image",
+            in_retry: false,
+            can_retry: false,
+          },
+          {
+            item: "b",
+            name: "b.jpg",
+            status: "queued",
+            media: "image",
+            in_retry: false,
+            can_retry: false,
+          },
+        ],
+      },
+    };
+    vi.mocked(api.listItems).mockResolvedValue(two);
+    const user = userEvent.setup();
+    render(<LabelingPage />);
+
+    // 初始运行态自动跟随当前条目 a.jpg
+    const rowA = await screen.findByRole("button", { name: "a.jpg" });
+    await waitFor(() => expect(rowA).toHaveAttribute("aria-pressed", "true"));
+    await act(async () => {
+      source?.fireOpen();
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+
+    // 用户手动切到 b.jpg，暂停自动跟随
+    const rowB = screen.getByRole("button", { name: "b.jpg" });
+    await user.click(rowB);
+    expect(rowB).toHaveAttribute("aria-pressed", "true");
+
+    // 点击「继续跟随」应立即跳回当前正在打标的 a.jpg（无需等待下一条事件）
+    await user.click(await screen.findByRole("button", { name: "继续跟随" }));
+    await waitFor(() => expect(rowA).toHaveAttribute("aria-pressed", "true"));
+
+    // 后续 SSE 切到 b 时，继续自动跟随
+    vi.mocked(api.currentRun).mockResolvedValue({
+      run_id: "run-follow",
+      status: "running",
+      batch: 1,
+      mode: "full",
+      counters: { planned: 2, attempted: 2 },
+      current_item: "b",
+      error: null,
+    });
+    await act(async () => {
+      source?.dispatchEvent(
+        new MessageEvent("item-updated", {
+          data: JSON.stringify({
+            item: "b",
+            batch: 1,
+            status: "started",
+            attempt: 1,
+            can_retry: false,
+            reason_code: null,
+            message: null,
+          }),
+        }),
+      );
+    });
+    await waitFor(() => expect(rowB).toHaveAttribute("aria-pressed", "true"));
   });
 });
 
@@ -1009,6 +1128,7 @@ describe("跨重启恢复", () => {
   });
 
   it("存档带组前缀：恢复只亮存的那个组那行", async () => {
+    const user = userEvent.setup();
     const initial = view("first");
     const row = initial.groups.done?.[0];
     if (!row) throw new Error("缺少测试素材");
@@ -1023,12 +1143,22 @@ describe("跨重启恢复", () => {
     render(<LabelingPage />);
 
     await screen.findByRole("button", { name: "移出重试 first.jpg" });
-    const { original, retry } = retriedRowPair();
-    await waitFor(() => expect(retry).toHaveAttribute("aria-pressed", "true"));
-    expect(original).toHaveAttribute("aria-pressed", "false");
+    await waitFor(() =>
+      expect(screen.getByRole("button", { name: "first.jpg" })).toHaveAttribute(
+        "aria-pressed",
+        "true",
+      ),
+    );
+    await user.click(screen.getByRole("tab", { name: /^已完成/ }));
+    expect(
+      within(screen.getByRole("tabpanel", { name: "已完成" })).getByRole("button", {
+        name: /first\.jpg/,
+      }),
+    ).toHaveAttribute("aria-pressed", "false");
   });
 
   it("旧档存裸条目键（无组）：恢复退化落原分组那行", async () => {
+    const user = userEvent.setup();
     const initial = view("first");
     const row = initial.groups.done?.[0];
     if (!row) throw new Error("缺少测试素材");
@@ -1043,9 +1173,18 @@ describe("跨重启恢复", () => {
     render(<LabelingPage />);
 
     await screen.findByRole("button", { name: "移出重试 first.jpg" });
-    const { original, retry } = retriedRowPair();
-    await waitFor(() => expect(original).toHaveAttribute("aria-pressed", "true"));
-    expect(retry).toHaveAttribute("aria-pressed", "false");
+    expect(screen.getByRole("button", { name: "first.jpg" })).toHaveAttribute(
+      "aria-pressed",
+      "false",
+    );
+    await user.click(screen.getByRole("tab", { name: /^已完成/ }));
+    await waitFor(() =>
+      expect(
+        within(screen.getByRole("tabpanel", { name: "已完成" })).getByRole("button", {
+          name: /first\.jpg/,
+        }),
+      ).toHaveAttribute("aria-pressed", "true"),
+    );
   });
 
   it("恢复的素材 id 已不在装载结果里：静默放弃，不误选", async () => {

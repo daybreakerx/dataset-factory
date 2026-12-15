@@ -98,9 +98,12 @@ describe("批次选择器", () => {
     expect(screen.getByText("2 / 3")).toBeInTheDocument();
     const current = screen.getByRole("menuitem", { name: /详细描述/ });
     expect(current).toHaveAttribute("aria-current", "true");
-    // 未开始（run_status 为 null）仍出图标、不留空位；无运行记录的批次不带进度计数
+    expect(current.className).toContain("border-l-info-ink");
+    expect(current.className).toContain("bg-info-bg");
+    // 未开始（run_status 为 null）出图标与明确「待开始」文字；无运行记录的批次不带进度计数
     const other = screen.getByRole("menuitem", { name: /标签式短句/ });
     expect(within(other).getByRole("img", { name: "未开始" })).toBeInTheDocument();
+    expect(within(other).getByText("待开始")).toBeInTheDocument();
     expect(within(other).queryByText(/\/ 3/)).not.toBeInTheDocument();
   });
 

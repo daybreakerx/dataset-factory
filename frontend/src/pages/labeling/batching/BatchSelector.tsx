@@ -365,7 +365,7 @@ export function BatchSelector({
                           // 差异只在左线）；不用勾做标记（tint＋左线＋aria-current 三重信号），
                           // 悬停保持 tint 不换底。
                           isCurrent
-                            ? "border-l-primary bg-primary/8 dark:bg-primary/22 data-[highlighted]:bg-primary/8 dark:data-[highlighted]:bg-primary/22"
+                            ? "border-l-info-ink bg-info-bg data-[highlighted]:bg-info-bg"
                             : "border-l-border data-[highlighted]:bg-accent",
                         )}
                       >
@@ -373,7 +373,7 @@ export function BatchSelector({
                           <span
                             className={cn(
                               "min-w-0 truncate",
-                              isCurrent && "text-text-2",
+                              isCurrent && "font-medium text-info-ink",
                             )}
                           >
                             {candidate.name}
@@ -389,6 +389,11 @@ export function BatchSelector({
                               {candidate.run_done} / {candidate.run_total}
                             </span>
                           )}
+                        {(candidate.run_status ?? null) === null && (
+                          <span className="shrink-0 rounded-full border border-border bg-muted px-2 py-0.5 text-t-xs text-text-3">
+                            待开始
+                          </span>
+                        )}
                         <RunStateIcon
                           status={candidate.run_status ?? null}
                           done={candidate.run_done}

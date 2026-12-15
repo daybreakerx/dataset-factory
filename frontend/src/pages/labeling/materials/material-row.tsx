@@ -58,6 +58,7 @@ export const MaterialRow = memo(function MaterialRow({
 
   return (
     <div
+      data-selected={selected ? "true" : undefined}
       className={`group flex items-center gap-2 rounded-md border border-transparent px-2 py-[7px] ${shell}`}
     >
       {selectionMode &&
@@ -149,6 +150,7 @@ export const MaterialRow = memo(function MaterialRow({
             variant="ghost"
             size="sm"
             className={reveal}
+            disabled={saving}
             onClick={() => (row.recoverable ? onRecover(row) : onRepoint(row.name))}
           >
             {row.recoverable ? "重新导入" : "重新指定"}
@@ -161,7 +163,7 @@ export const MaterialRow = memo(function MaterialRow({
           variant="ghost"
           size="icon-sm"
           className={reveal}
-          disabled={row.reason !== "未登记"}
+          disabled={saving || row.reason !== "未登记"}
           aria-label={`导入 ${row.name}`}
           onClick={() => onRecover(row)}
         >
@@ -187,6 +189,7 @@ export const MaterialRow = memo(function MaterialRow({
           variant="ghost"
           size="icon-sm"
           className={`${reveal} hover:bg-bad-ink/12 hover:text-bad-ink`}
+          disabled={saving}
           aria-label={`删除未导入 ${row.name}`}
           onClick={() => onRemoveUnimported(row)}
         >
