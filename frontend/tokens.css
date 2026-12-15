@@ -25,8 +25,8 @@
   --foreground: var(--n-900); /* 主文字 */
   --info-bd: 221 83% 87%; /* 信息边 */
   --info-bg: 221 83% 97%; /* 信息浅底 */
-  --info-dot: var(--primary); /* 信息状态点 */
-  --info-ink: var(--primary); /* 信息字 */
+  --info-dot: 221 83% 53%; /* 信息状态点 */
+  --info-ink: 221 83% 53%; /* 信息字 */
   --input: var(--n-200); /* 控件轮廓（亮色与分隔线同源；暗色对深色卡 3.29:1） */
   --muted: var(--n-100); /* 凹槽 */
   --muted-foreground: var(--n-700); /* 凹槽文字 */
@@ -54,10 +54,10 @@
   --on-ink: var(--n-0); /* 语义实底上的文字与图形 */
   --popover: var(--n-0); /* 浮层面 */
   --popover-foreground: var(--n-900); /* 浮层文字 */
-  --primary: 221 83% 53%; /* 主色 */
+  --primary: 240 6% 10%; /* 主色 */
   --primary-foreground: var(--n-0); /* 主色上的文字 */
-  --primary-hover: 221 83% 45%; /* 主色 hover */
-  --primary-press: 221 83% 38%; /* 主色按压 */
+  --primary-hover: 240 4% 16%; /* 主色 hover */
+  --primary-press: 240 10% 4%; /* 主色按压 */
   --secondary: var(--n-100); /* 次级面 */
   --secondary-foreground: var(--n-900); /* 次级面文字 */
   --text-1: var(--n-900); /* 标题级文字 */
@@ -151,7 +151,8 @@
   --card: var(--n-75);
   --info-bd: 221 40% 27%;
   --info-bg: 221 40% 15%;
-  --info-ink: var(--primary);
+  --info-dot: 213 94% 68%;
+  --info-ink: 213 94% 68%;
   --input: 214 11% 49%;
   --n-0: 0 0% 8.6%;
   --n-100: 0 0% 13.3%;
@@ -174,10 +175,10 @@
   --ok-bg: 152 30% 14%;
   --ok-ink: 152 55% 70%;
   --popover: var(--n-75);
-  --primary: 217 91% 60%;
-  --primary-foreground: 0 0% 100%;
-  --primary-hover: 213 94% 67%;
-  --primary-press: 210 98% 73%;
+  --primary: 240 5% 96%;
+  --primary-foreground: 240 6% 10%;
+  --primary-hover: 240 5% 90%;
+  --primary-press: 240 5% 84%;
   --warn-bd: 36 40% 26.0%;
   --warn-bg: 36 45% 15.0%;
   --warn-ink: 36 92% 66%;
