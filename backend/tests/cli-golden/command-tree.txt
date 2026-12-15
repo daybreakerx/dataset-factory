@@ -1,4 +1,4 @@
-共 75 条命令
+共 70 条命令
 batch add
 batch edit
 batch exclude
@@ -22,17 +22,12 @@ config remove
 config set
 config show
 config test
-eval add
-eval edit
-eval list
-eval report list
-eval report show
-eval rm
+eval config
+eval reset
 eval run
 eval score
-eval scores
-eval show
 eval status
+eval summary
 export plan
 export run
 label

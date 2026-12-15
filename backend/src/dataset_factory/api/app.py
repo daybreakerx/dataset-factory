@@ -20,11 +20,10 @@ from fastapi.responses import JSONResponse
 from fastapi.staticfiles import StaticFiles
 
 from ..eval import (
-    EvalBatchNotFoundError,
     EvalConfigCorruptedError,
     EvalConfigError,
+    EvalDataCorruptedError,
     EvalError,
-    EvalReportCorruptedError,
     EvalRunNotActiveError,
     EvalRunOccupiedError,
 )
@@ -299,24 +298,21 @@ _PROBLEM_RULES: tuple[_ProblemRule, ...] = (
     _ProblemRule(BatchNotFoundError, 404, "batch-not-found", "批次不存在"),
     # 基类兜底（库策略文件损坏等）：500 档，消息已可操作。
     _ProblemRule(StrategyError, 500, "strategy-error", "策略数据异常"),
-    # —— 评测（打分批次）域 ——
-    _ProblemRule(EvalBatchNotFoundError, 404, "eval-batch-not-found", "打分批次不存在"),
+    # —— 评测域 ——
     _ProblemRule(
-        EvalRunNotActiveError, 404, "eval-run-not-active", "没有进行中的打分运行"
+        EvalRunNotActiveError, 404, "eval-run-not-active", "没有进行中的评测运行"
     ),
-    _ProblemRule(EvalConfigError, 400, "eval-config-invalid", "打分批次配置不合法"),
+    _ProblemRule(EvalConfigError, 400, "eval-config-invalid", "评测配置不合法"),
     _ProblemRule(
-        EvalConfigCorruptedError, 409, "eval-config-corrupted", "打分批次配置损坏"
+        EvalConfigCorruptedError, 409, "eval-config-corrupted", "评测配置损坏"
     ),
-    _ProblemRule(
-        EvalReportCorruptedError, 409, "eval-report-corrupted", "报告数据损坏"
-    ),
+    _ProblemRule(EvalDataCorruptedError, 409, "eval-data-corrupted", "评测数据损坏"),
     # occupier 进扩展字段（谁在占用评测运行）；语义同 RunOccupiedError。
     _ProblemRule(
         EvalRunOccupiedError,
         409,
         "eval-run-occupied",
-        "工作目录已有打分（评测）运行",
+        "工作目录已有评测运行",
         extras_from="occupier",
     ),
     # eval 域基类兜底：500 档，消息已可操作。

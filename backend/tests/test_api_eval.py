@@ -1,642 +1,367 @@
-"""接口测试：eval 端点（打分批次 CRUD＋基准位端点）。
-
-全部同步端点，TestClient 直测；资产与被测批次用 fixture 经域接口预置。
-"""
+"""eval 域 HTTP 端点集成测试（8 个极简端点，工作目录直挂 .dsf/eval/）。"""
 
 from __future__ import annotations
 
-import json
 import threading
 import time
 from collections.abc import Iterator, Sequence
 from pathlib import Path
-from typing import Any, cast
 
 import pytest
 from fastapi.testclient import TestClient
 
 from dataset_factory.api import create_app
+from dataset_factory.eval import EvalStore
 from dataset_factory.llm import (
-    Completer,
     EndpointConfig,
     Message,
+    SecretValue,
     StreamDelta,
-    TextPart,
     create_config,
 )
 from dataset_factory.prompts import Prompt, save_prompt
 from dataset_factory.strategies import create_batch, create_strategy
-from dataset_factory.workdir import RunLock
+from dataset_factory.workdir import WorkdirRegistry, product_filename
+
+_ONE_PIXEL_PNG = (
+    b"\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR\x00\x00\x00\x01\x00\x00\x00\x01"
+    b"\x08\x02\x00\x00\x00\x90wS\xde\x00\x00\x00\x0cIDATx\x9cc\xf8\xcf\xc0"
+    b"\x00\x00\x03\x01\x01\x00\x18\xdd\x8d\xb0\x00\x00\x00\x00IEND\xaeB`\x82"
+)
 
 
-@pytest.fixture
-def client(tmp_path: Path, temp_data_root: Path) -> TestClient:
-    """挂临时空 frontend 目录的测试客户端（依赖 temp_data_root 隔离数据根）。"""
-    return TestClient(create_app(frontend_dir=tmp_path))
+class _FakeCompleter:
+    """可控响应队列，支持用 gate 阻塞以测试并发占锁与停止。"""
 
-
-@pytest.fixture
-def wid(client: TestClient, tmp_path: Path) -> str:
-    """一个已登记的工作目录（走真实登记端点）。"""
-    target = tmp_path / "photos"
-    target.mkdir()
-    response = client.post("/api/workdirs", json={"path": str(target)})
-    return str(response.json()["workdir"]["id"])
-
-
-@pytest.fixture
-def seeded(client: TestClient, wid: str) -> tuple[TestClient, str, str, Path]:
-    """预置资产（端点＋提示词）、两个打标批次（s1、s2）与一条裁判策略。"""
-    create_config("main", "https://api.example.com/v1", "test-model", api_key=None)
-    save_prompt(Prompt(name="详细描述", description="", body="你是打标器"))
-    workdir_path = Path(str(client.get(f"/api/workdirs/{wid}").json()["path"]))
-    create_batch(
-        workdir_path,
-        name="候选甲",
-        description="",
-        endpoint_id="main",
-        prompt_id="详细描述",
-        skill_ids=[],
-    )
-    create_batch(
-        workdir_path,
-        name="候选乙",
-        description="",
-        endpoint_id="main",
-        prompt_id="详细描述",
-        skill_ids=[],
-    )
-    judge = create_strategy(
-        name="裁判", endpoint_id="main", prompt_id="详细描述", skill_ids=[]
-    )
-    return client, wid, judge.id, workdir_path
-
-
-def _config_payload(judge_id: str, **overrides: Any) -> dict[str, Any]:
-    """合法的评测配置请求体；测试按需覆盖顶层字段。"""
-    payload: dict[str, Any] = {
-        "candidates": [1],
-        "benchmark": None,
-        "judges": [judge_id],
-        "dimensions": [
-            {"name": "场景描述", "kind": "score5"},
-            {"name": "无幻觉", "kind": "binary"},
-        ],
-        "dimension_scoring": True,
-        "pairwise": True,
-        "pairwise_settings": {
-            "dual_order": "full",
-            "dual_order_ratio": None,
-            "limit": None,
-        },
-        "human": {
-            "full": False,
-            "random_enabled": False,
-            "random_count": None,
-            "targeted_enabled": False,
-            "targeted_count": None,
-            "dimension_manual": False,
-            "pairwise_manual": False,
-        },
-        "dataset_source": None,
-        "dataset_license": None,
-    }
-    payload.update(overrides)
-    return payload
-
-
-def test_create_returns_201_and_location(
-    seeded: tuple[TestClient, str, str, Path],
-) -> None:
-    """新建打分批次：201 + Location 指向新资源，视图带配置全文。"""
-    client, wid, judge_id, _ = seeded
-    response = client.post(
-        f"/api/workdirs/{wid}/eval-batches",
-        json={
-            "name": "第一评",
-            "description": "选型",
-            "config": _config_payload(judge_id),
-        },
-    )
-    assert response.status_code == 201
-    assert response.headers["Location"] == f"/api/workdirs/{wid}/eval-batches/e1"
-    body = response.json()
-    assert body["id"] == "e1"
-    assert body["name"] == "第一评"
-    assert body["config"]["judges"] == [judge_id]
-    assert body["config"]["pairwise_settings"]["dual_order"] == "full"
-
-
-def test_list_and_detail_roundtrip(seeded: tuple[TestClient, str, str, Path]) -> None:
-    """列表与详情都带配置全文，详情可被 Location 解析。"""
-    client, wid, judge_id, _ = seeded
-    client.post(
-        f"/api/workdirs/{wid}/eval-batches",
-        json={"name": "第一评", "config": _config_payload(judge_id)},
-    )
-    listed = client.get(f"/api/workdirs/{wid}/eval-batches").json()
-    assert [item["id"] for item in listed] == ["e1"]
-    detail = client.get(f"/api/workdirs/{wid}/eval-batches/e1")
-    assert detail.status_code == 200
-    assert detail.json()["config"]["candidates"] == [1]
-
-
-def test_get_unknown_eval_returns_problem(
-    seeded: tuple[TestClient, str, str, Path],
-) -> None:
-    """查不存在的打分批次 → 404 problem+json（eval-batch-not-found）。"""
-    client, wid, _, _ = seeded
-    response = client.get(f"/api/workdirs/{wid}/eval-batches/e9")
-    assert response.status_code == 404
-    assert response.headers["content-type"].startswith("application/problem+json")
-    assert response.json()["type"] == "eval-batch-not-found"
-
-
-def test_patch_replaces_config_and_metadata(
-    seeded: tuple[TestClient, str, str, Path],
-) -> None:
-    """PATCH 全量替换配置、改名独立生效；配置未给时保持原样。"""
-    client, wid, judge_id, _ = seeded
-    client.post(
-        f"/api/workdirs/{wid}/eval-batches",
-        json={"name": "第一评", "config": _config_payload(judge_id)},
-    )
-    patched = client.patch(
-        f"/api/workdirs/{wid}/eval-batches/e1",
-        json={"config": _config_payload(judge_id, candidates=[1, 2])},
-    )
-    assert patched.status_code == 200
-    assert patched.json()["config"]["candidates"] == [1, 2]
-    renamed = client.patch(
-        f"/api/workdirs/{wid}/eval-batches/e1", json={"name": "改名"}
-    )
-    assert renamed.json()["name"] == "改名"
-    assert renamed.json()["config"]["candidates"] == [1, 2]
-
-
-def test_patch_rejects_invalid_config_without_side_effects(
-    seeded: tuple[TestClient, str, str, Path],
-) -> None:
-    """配置引用不合法 → 400 聚合消息；名称与旧配置都不被半改。"""
-    client, wid, judge_id, _ = seeded
-    client.post(
-        f"/api/workdirs/{wid}/eval-batches",
-        json={"name": "第一评", "config": _config_payload(judge_id)},
-    )
-    response = client.patch(
-        f"/api/workdirs/{wid}/eval-batches/e1",
-        json={
-            "name": "不该生效",
-            "config": _config_payload(judge_id, candidates=[99]),
-        },
-    )
-    assert response.status_code == 400
-    assert response.json()["type"] == "eval-config-invalid"
-    assert "不存在" in response.json()["detail"]
-    detail = client.get(f"/api/workdirs/{wid}/eval-batches/e1").json()
-    assert detail["name"] == "第一评"
-    assert detail["config"]["candidates"] == [1]
-
-
-def test_patch_rejects_empty_body(seeded: tuple[TestClient, str, str, Path]) -> None:
-    """三样都不给的空补丁 → 422。"""
-    client, wid, judge_id, _ = seeded
-    client.post(
-        f"/api/workdirs/{wid}/eval-batches",
-        json={"name": "第一评", "config": _config_payload(judge_id)},
-    )
-    response = client.patch(f"/api/workdirs/{wid}/eval-batches/e1", json={})
-    assert response.status_code == 422
-
-
-def test_corrupted_config_returns_409(
-    seeded: tuple[TestClient, str, str, Path],
-) -> None:
-    """配置文件被外部改坏 → 详情 409 problem+json（eval-config-corrupted）。"""
-    client, wid, judge_id, workdir = seeded
-    client.post(
-        f"/api/workdirs/{wid}/eval-batches",
-        json={"name": "第一评", "config": _config_payload(judge_id)},
-    )
-    config_file = workdir / ".dsf" / "eval" / "e1" / "config.json"
-    config_file.write_text('{"candidates": "坏了"}', encoding="utf-8")
-    response = client.get(f"/api/workdirs/{wid}/eval-batches/e1")
-    assert response.status_code == 409
-    assert response.json()["type"] == "eval-config-corrupted"
-
-
-def test_delete_returns_204_then_404(
-    seeded: tuple[TestClient, str, str, Path],
-) -> None:
-    """删除后详情与再删都 404。"""
-    client, wid, judge_id, _ = seeded
-    client.post(
-        f"/api/workdirs/{wid}/eval-batches",
-        json={"name": "第一评", "config": _config_payload(judge_id)},
-    )
-    assert client.delete(f"/api/workdirs/{wid}/eval-batches/e1").status_code == 204
-    assert client.get(f"/api/workdirs/{wid}/eval-batches/e1").status_code == 404
-    assert client.delete(f"/api/workdirs/{wid}/eval-batches/e1").status_code == 404
-
-
-def test_benchmark_endpoints_toggle_flag(
-    seeded: tuple[TestClient, str, str, Path],
-) -> None:
-    """基准位端点：置位后批次视图带 benchmark=true，复位还原。"""
-    client, wid, _, _ = seeded
-    set_response = client.post(f"/api/workdirs/{wid}/batches/s1/benchmark")
-    assert set_response.status_code == 200
-    assert set_response.json()["benchmark"] is True
-    detail = client.get(f"/api/workdirs/{wid}/batches/s1").json()
-    assert detail["benchmark"] is True
-    assert client.get(f"/api/workdirs/{wid}/batches/s2").json()["benchmark"] is False
-    cleared = client.post(f"/api/workdirs/{wid}/batches/s1/unbenchmark")
-    assert cleared.json()["benchmark"] is False
-
-
-# --------------------------------------------------------------------------
-# 打分运行端点（受理 / 轮询 / SSE）——completer 经 monkeypatch 注入假件
-# --------------------------------------------------------------------------
-
-_GOOD_DIMENSION = '{"场景描述": 4, "无幻觉": "无", "理由": "准确。"}'
-
-
-def _fast_factory(_config: EndpointConfig) -> Completer:
-    """快回假件工厂（不打盹）。"""
-    return _FakeJudgeCompleter()
-
-
-def _slow_factory(_config: EndpointConfig) -> Completer:
-    """每调用延时假件工厂（拉长运行供 SSE 测试接流）。"""
-    return _FakeJudgeCompleter(delay=0.12)
-
-
-_GOOD_PAIRWISE = '{"winner": "A", "理由": "A 更准确。"}'
-
-
-class _FakeJudgeCompleter:
-    """按消息路由的假裁判端点（可设每调用延时，供 SSE 测试拉长运行）。"""
-
-    def __init__(self, delay: float = 0.0) -> None:
-        """存每调用延时。"""
-        self._delay = delay
+    def __init__(
+        self,
+        responses: list[str],
+        *,
+        on_call: threading.Event | None = None,
+        gate: threading.Event | None = None,
+    ) -> None:
+        self._responses = list(responses)
+        self._on_call = on_call
+        self._gate = gate
+        self._idx = 0
 
     def complete(self, messages: Sequence[Message]) -> str:
-        """纯文本档。"""
-        return self._reply(messages)
+        if self._on_call is not None:
+            self._on_call.set()
+        if self._gate is not None:
+            self._gate.wait(timeout=5)
+        text = self._responses[min(self._idx, len(self._responses) - 1)]
+        self._idx += 1
+        return text
 
     def stream(self, messages: Sequence[Message]) -> Iterator[StreamDelta]:
-        """judge 协议不走流式——Protocol 齐备性桩。"""
-        raise NotImplementedError
-
-    def complete_structured(
-        self, messages: Sequence[Message], response_format: dict[str, object] | None
-    ) -> str:
-        """结构化档（同路由）。"""
-        return self._reply(messages)
-
-    def _reply(self, messages: Sequence[Message]) -> str:
-        if self._delay:
-            time.sleep(self._delay)
-        text = chr(10).join(
-            part.text
-            for message in messages
-            for part in message.parts
-            if isinstance(part, TextPart)
-        )
-        return _GOOD_PAIRWISE if "<caption-a>" in text else _GOOD_DIMENSION
+        yield StreamDelta(kind="content", text=self.complete(messages))
 
 
-class _GatedJudgeCompleter(_FakeJudgeCompleter):
-    """每次调用先等门——把运行钉在 running 状态，供并发请求断言。"""
-
-    def __init__(self, gate: threading.Event) -> None:
-        """记住门。"""
-        super().__init__(0.0)
-        self._gate = gate
-
-    def _reply(self, messages: Sequence[Message]) -> str:
-        self._gate.wait(10)
-        return super()._reply(messages)
-
-
-@pytest.fixture
-def seeded_for_runs(client: TestClient, wid: str) -> tuple[TestClient, str, str, Path]:
-    """预置可评对象：两素材登记在册、s1/s2 各有产物、裁判策略与打分批次就绪。"""
-    from dataset_factory.llm import SecretValue, create_config
-    from dataset_factory.strategies import create_batch, create_strategy
-    from dataset_factory.workdir import WorkdirStore
-
-    create_config(
-        "main",
-        "https://api.example.com/v1",
-        "test-model",
-        api_key=SecretValue("test-key"),
+def _setup_env(tmp_path: Path) -> tuple[TestClient, str, Path, str]:
+    """创建工作目录、2 个候选批次、1 个裁判策略与 TestClient。"""
+    ep_id = create_config(
+        "judge-ep", "https://api.example.com/v1", "judge-model", SecretValue("k")
     )
-    save_prompt(Prompt(name="详细描述", description="", body="你是裁判"))
-    workdir = Path(str(client.get(f"/api/workdirs/{wid}").json()["path"]))
-    for name in ("cat.jpg", "dog.jpg"):
-        (workdir / name).write_bytes(b"fake-image-bytes")
-    WorkdirStore(workdir).append_import_record(
-        {
-            "imported_at": "2026-01-01T00:00:00Z",
-            "source": "",
-            "files": [
-                {"name": "cat.jpg", "sha256": "0" * 64},
-                {"name": "dog.jpg", "sha256": "0" * 64},
-            ],
-        }
+    prompt_id = save_prompt(
+        Prompt(name="judge-prompt", description="", body="你是裁判。")
     )
-    for seq in (1, 2):
-        create_batch(
-            workdir,
-            name=f"批次{seq}",
-            description="",
-            endpoint_id="main",
-            prompt_id="详细描述",
-            skill_ids=[],
-        )
-        (workdir / f"s{seq}__cat.txt").write_text("一只猫", encoding="utf-8")
-        (workdir / f"s{seq}__dog.txt").write_text("一只狗", encoding="utf-8")
     judge = create_strategy(
-        name="裁判", endpoint_id="main", prompt_id="详细描述", skill_ids=[]
+        name="裁判策略",
+        endpoint_id=ep_id,
+        prompt_id=prompt_id,
+        skill_ids=[],
     )
-    response = client.post(
-        f"/api/workdirs/{wid}/eval-batches",
-        json={"name": "第一评", "config": _config_payload(judge.id)},
+
+    root = tmp_path / "wd"
+    root.mkdir()
+    (root / "img1.png").write_bytes(_ONE_PIXEL_PNG)
+    (root / "img2.png").write_bytes(_ONE_PIXEL_PNG)
+
+    entry = WorkdirRegistry().register(root, title="测试目录")
+    create_batch(
+        root,
+        name="批次A",
+        description="",
+        endpoint_id=ep_id,
+        prompt_id=prompt_id,
+        skill_ids=[],
     )
-    assert response.status_code == 201
-    return client, wid, judge.id, workdir
+    create_batch(
+        root,
+        name="批次B",
+        description="",
+        endpoint_id=ep_id,
+        prompt_id=prompt_id,
+        skill_ids=[],
+    )
+    (root / product_filename(1, "img1")).write_text("A对img1的描述", encoding="utf-8")
+    (root / product_filename(1, "img2")).write_text("A对img2的描述", encoding="utf-8")
+    (root / product_filename(2, "img1")).write_text("B对img1的描述", encoding="utf-8")
+
+    app = create_app(frontend_dir=tmp_path / "__no_frontend__")
+    return TestClient(app), entry.id, root, judge.id
 
 
-def test_start_run_completes_then_current_idle(
-    seeded_for_runs: tuple[TestClient, str, str, Path],
-    monkeypatch: pytest.MonkeyPatch,
+def _wait_terminal(
+    client: TestClient, wid: str, timeout: float = 5.0
+) -> dict[str, object]:
+    deadline = time.monotonic() + timeout
+    while time.monotonic() < deadline:
+        data = client.get(f"/api/workdirs/{wid}/eval/run").json()
+        if data["status"] != "running":
+            return data
+        time.sleep(0.02)
+    raise AssertionError("等待评测运行结束超时")
+
+
+def test_config_read_save_and_validation(tmp_path: Path, temp_data_root: Path) -> None:
+    """GET/PUT /config：默认返回空配置、合法配置落盘回读、非法配置 400。"""
+    client, wid, _, judge_id = _setup_env(tmp_path)
+
+    default_resp = client.get(f"/api/workdirs/{wid}/eval/config")
+    assert default_resp.status_code == 200
+    assert default_resp.json()["candidates"] == []
+
+    payload = {
+        "candidates": [1, 2],
+        "judge_strategy_id": judge_id,
+        "mode": "both",
+        "dimensions": [
+            {"name": "准确性", "kind": "score5"},
+            {"name": "无幻觉", "kind": "binary"},
+        ],
+    }
+    saved = client.put(f"/api/workdirs/{wid}/eval/config", json=payload)
+    assert saved.status_code == 200
+    assert saved.json() == payload
+    assert client.get(f"/api/workdirs/{wid}/eval/config").json() == payload
+
+    bad = client.put(
+        f"/api/workdirs/{wid}/eval/config",
+        json={
+            "candidates": [1],
+            "judge_strategy_id": judge_id,
+            "mode": "pairwise",
+            "dimensions": [],
+        },
+    )
+    assert bad.status_code == 400
+    assert bad.json()["type"] == "eval-config-invalid"
+
+
+def test_run_lifecycle_summary_manual_and_reset(
+    tmp_path: Path, temp_data_root: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """受理 202 → 后台跑完 → current 回 null（成功后出注册表）、run.json 落盘。"""
-    client, wid, _, workdir = seeded_for_runs
-    monkeypatch.setattr("dataset_factory.eval.runner.build_completer", _fast_factory)
-    started = client.post(f"/api/workdirs/{wid}/eval-batches/e1/runs")
+    """覆盖 POST/GET /run、GET /summary、PUT /manual-scores、DELETE /results。"""
+    client, wid, _, judge_id = _setup_env(tmp_path)
+    client.put(
+        f"/api/workdirs/{wid}/eval/config",
+        json={
+            "candidates": [1, 2],
+            "judge_strategy_id": judge_id,
+            "mode": "both",
+            "dimensions": [
+                {"name": "准确性", "kind": "score5"},
+                {"name": "无幻觉", "kind": "binary"},
+            ],
+        },
+    )
+
+    fake = _FakeCompleter(
+        [
+            '{"准确性": 4, "无幻觉": true, "理由": "img1-s1"}',
+            '{"准确性": 5, "无幻觉": true, "理由": "img1-s2"}',
+            '{"winner": "B", "理由": "B更准"}',
+            '{"准确性": 3, "无幻觉": false, "理由": "img2-s1"}',
+        ]
+    )
+
+    def _make_completer(_ep: EndpointConfig) -> _FakeCompleter:
+        return fake
+
+    monkeypatch.setattr(
+        "dataset_factory.eval.runner.build_completer",
+        _make_completer,
+    )
+
+    idle = client.get(f"/api/workdirs/{wid}/eval/run")
+    assert idle.status_code == 200
+    assert idle.json()["status"] == "idle"
+
+    started = client.post(f"/api/workdirs/{wid}/eval/run", json={"force": False})
     assert started.status_code == 202
-    run_id = str(started.json()["run_id"])
-    final: object = None
-    for _ in range(100):
-        current = client.get(f"/api/workdirs/{wid}/eval-batches/e1/runs/current")
-        body = current.json()
-        if body is None:
-            final = "idle"
-            break
-        final = body
-        if body["status"] in ("completed", "interrupted", "failed"):
-            break
-        time.sleep(0.05)
-    assert final == "idle"
-    # 完成的运行已退出注册表：stream / stop 按 404（只有 failed 的残留可订阅回放）。
-    gone = client.get(f"/api/workdirs/{wid}/eval-batches/e1/runs/stream")
-    assert gone.status_code == 404
-    assert gone.json()["type"] == "eval-run-not-active"
-    record = json.loads(
-        (workdir / ".dsf" / "eval" / "runs" / run_id / "run.json").read_text(
-            encoding="utf-8"
-        )
+
+    final_run = _wait_terminal(client, wid)
+    assert final_run["status"] == "completed"
+    assert final_run["total"] == 4
+    assert final_run["done"] == 4
+    assert final_run["failed"] == 0
+
+    # 人工维度打分（StrictBool 不被当成 int，StrictInt 不被当成 bool）
+    bad_type = client.put(
+        f"/api/workdirs/{wid}/eval/manual-scores",
+        json={
+            "kind": "dimension",
+            "item": "img1",
+            "batch_seq": 1,
+            "scores": {"准确性": True, "无幻觉": 1},
+        },
     )
-    assert record["status"] == "completed"
+    assert bad_type.status_code == 400
+
+    manual_dim = client.put(
+        f"/api/workdirs/{wid}/eval/manual-scores",
+        json={
+            "kind": "dimension",
+            "item": "img1",
+            "batch_seq": 1,
+            "scores": {"准确性": 5, "无幻觉": True},
+            "reason": "人工复核满分",
+        },
+    )
+    assert manual_dim.status_code == 200
+    assert manual_dim.json()["source"] == "human"
+
+    # 人工对比（反序传入 2,1 自动归一化为 1,2 且翻转 winner）
+    manual_pair = client.put(
+        f"/api/workdirs/{wid}/eval/manual-scores",
+        json={
+            "kind": "pairwise",
+            "item": "img1",
+            "pair_a": 2,
+            "pair_b": 1,
+            "winner": "a",
+            "reason": "2更好",
+        },
+    )
+    assert manual_pair.status_code == 200
+    assert manual_pair.json()["pair_a"] == 1
+    assert manual_pair.json()["pair_b"] == 2
+    assert manual_pair.json()["winner"] == "b"
+
+    # 实时汇总
+    summary_resp = client.get(f"/api/workdirs/{wid}/eval/summary")
+    assert summary_resp.status_code == 200
+    summary = summary_resp.json()
+    assert len(summary["candidate_summaries"]) == 2
+    c1 = next(c for c in summary["candidate_summaries"] if c["batch_seq"] == 1)
+    assert c1["ai_overall_avg"] == pytest.approx(3.5)
+    assert c1["human_overall_avg"] == pytest.approx(5.0)
+    assert c1["ai_wins"] + c1["ai_losses"] == 1
+    assert c1["human_losses"] == 1
+    assert len(summary["items"]) == 2
+
+    # 按来源清空：仅清 human，AI 保留
+    cleared_human = client.delete(
+        f"/api/workdirs/{wid}/eval/results", params={"source": "human"}
+    )
+    assert cleared_human.status_code == 200
+    assert cleared_human.json() == {"source": "human", "removed": 2}
+
+    after_human = client.get(f"/api/workdirs/{wid}/eval/summary").json()
+    c1_after = next(
+        c for c in after_human["candidate_summaries"] if c["batch_seq"] == 1
+    )
+    assert c1_after["human_scored_items"] == 0
+    assert c1_after["ai_scored_items"] == 2
+
+    cleared_all = client.delete(
+        f"/api/workdirs/{wid}/eval/results", params={"source": "all"}
+    )
+    assert cleared_all.status_code == 200
+    assert cleared_all.json()["removed"] == 4
 
 
-def test_start_run_rejects_broken_judge_reference(
-    seeded_for_runs: tuple[TestClient, str, str, Path],
+def test_run_conflict_stop_and_cross_process_stop(
+    tmp_path: Path, temp_data_root: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """裁判策略被删后受理 → 400 同步报（预检在受理之前）。"""
-    from dataset_factory.strategies import delete_strategy
+    """并发启动返 409、本进程 stop 返 202 并中止、无运行 stop 返 404、跨进程占锁 stop 返 409。"""
+    client, wid, root, judge_id = _setup_env(tmp_path)
+    client.put(
+        f"/api/workdirs/{wid}/eval/config",
+        json={
+            "candidates": [1],
+            "judge_strategy_id": judge_id,
+            "mode": "dimension",
+            "dimensions": [{"name": "准确性", "kind": "score5"}],
+        },
+    )
 
-    client, wid, judge_id, _ = seeded_for_runs
-    delete_strategy(judge_id)
-    response = client.post(f"/api/workdirs/{wid}/eval-batches/e1/runs")
-    assert response.status_code == 400
-    assert response.json()["type"] == "eval-config-invalid"
+    # 无运行时停止 -> 404
+    not_active = client.post(f"/api/workdirs/{wid}/eval/run/stop")
+    assert not_active.status_code == 404
+    assert not_active.json()["type"] == "eval-run-not-active"
 
-
-def test_second_start_while_running_returns_409_eval_run_occupied(
-    seeded_for_runs: tuple[TestClient, str, str, Path],
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    """同进程已有打分运行在跑 → 409 eval-run-occupied，占用者取那次运行的快照。"""
-    client, wid, _, _ = seeded_for_runs
+    # 阻塞运行期间：二次启动 -> 409；停止 -> 202 并中止
+    called = threading.Event()
     gate = threading.Event()
+    fake = _FakeCompleter(
+        ['{"准确性": 4, "理由": "ok"}'],
+        on_call=called,
+        gate=gate,
+    )
 
-    def gated_factory(_config: EndpointConfig) -> Completer:
-        """把运行钉在 running 状态的假件。"""
-        return _GatedJudgeCompleter(gate)
+    def _make_completer(_ep: EndpointConfig) -> _FakeCompleter:
+        return fake
 
-    monkeypatch.setattr("dataset_factory.eval.runner.build_completer", gated_factory)
-    first = client.post(f"/api/workdirs/{wid}/eval-batches/e1/runs")
+    monkeypatch.setattr(
+        "dataset_factory.eval.runner.build_completer",
+        _make_completer,
+    )
+
+    first = client.post(f"/api/workdirs/{wid}/eval/run")
     assert first.status_code == 202
-    run_id = str(first.json()["run_id"])
+    assert called.wait(timeout=5)
+
+    second = client.post(f"/api/workdirs/{wid}/eval/run")
+    assert second.status_code == 409
+    assert second.json()["type"] == "eval-run-occupied"
+
+    stop_resp = client.post(f"/api/workdirs/{wid}/eval/run/stop")
+    assert stop_resp.status_code == 202
+    gate.set()
+
+    final_run = _wait_terminal(client, wid)
+    assert final_run["status"] == "interrupted"
+
+    # 跨进程占锁（不在本进程 registry 中，但文件锁被另一线程持有）-> 409
+    store = EvalStore(root, ensure_dir=True)
+    held = threading.Event()
+    release = threading.Event()
+
+    def _other_proc() -> None:
+        lock = store.acquire_run_lock(operation="cli-run")
+        try:
+            held.set()
+            release.wait(timeout=5)
+        finally:
+            lock.release()
+
+    worker = threading.Thread(target=_other_proc)
+    worker.start()
+    assert held.wait(timeout=5)
     try:
-        second = client.post(f"/api/workdirs/{wid}/eval-batches/e1/runs")
-        assert second.status_code == 409
-        assert second.headers["content-type"].startswith("application/problem+json")
-        body = second.json()
-        assert body["type"] == "eval-run-occupied"
-        assert body["occupier"]["run_id"] == run_id
-        assert body["occupier"]["batch"] == "e1"
-        assert body["occupier"]["status"] == "running"
+        cross_stop = client.post(f"/api/workdirs/{wid}/eval/run/stop")
+        assert cross_stop.status_code == 409
+        assert cross_stop.json()["type"] == "eval-run-occupied"
     finally:
-        gate.set()
-    for _ in range(200):
-        if (
-            client.get(f"/api/workdirs/{wid}/eval-batches/e1/runs/current").json()
-            is None
-        ):
-            break
-        time.sleep(0.02)
+        release.set()
+        worker.join(timeout=5)
 
 
-def test_stream_replays_failed_run_and_failed_state_allows_restart(
-    seeded_for_runs: tuple[TestClient, str, str, Path],
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    """跨进程锁被占导致受理后失败：current 见 failed、stream 回放 failed 终态（不再 404）。
+def test_corrupted_data_returns_409(tmp_path: Path, temp_data_root: Path) -> None:
+    """config.json 或 scores.jsonl 损坏时返回 409 problem+json。"""
+    client, wid, root, _ = _setup_env(tmp_path)
+    store = EvalStore(root, ensure_dir=True)
 
-    失败终态留在注册表里给 SSE/current 呈现；它不算「占用」，锁放开后同一批次可以
-    立刻重启。
-    """
-    client, wid, _, workdir = seeded_for_runs
-    monkeypatch.setattr("dataset_factory.eval.runner.build_completer", _fast_factory)
-    holder = RunLock(workdir / ".dsf" / "eval")
-    holder.acquire({"pid": 4321, "batch": "e9", "run_id": "other-run"})
-    try:
-        started = client.post(f"/api/workdirs/{wid}/eval-batches/e1/runs")
-        assert started.status_code == 202
-        failed: dict[str, Any] | None = None
-        for _ in range(200):
-            body: object = client.get(
-                f"/api/workdirs/{wid}/eval-batches/e1/runs/current"
-            ).json()
-            if isinstance(body, dict):
-                record = cast("dict[str, Any]", body)
-                if record["status"] == "failed":
-                    failed = record
-                    break
-            time.sleep(0.02)
-        assert failed is not None
-        assert "占用" in str(failed["error"])
+    store.config_file.write_text("{corrupted", encoding="utf-8")
+    resp_cfg = client.get(f"/api/workdirs/{wid}/eval/config")
+    assert resp_cfg.status_code == 409
+    assert resp_cfg.json()["type"] == "eval-config-corrupted"
 
-        frames: list[str] = []
-        with client.stream(
-            "GET", f"/api/workdirs/{wid}/eval-batches/e1/runs/stream"
-        ) as stream:
-            assert stream.status_code == 200  # 旧实现这里 404，失败原因在 SSE 一路丢掉
-            for chunk in stream.iter_text():
-                frames.append(chunk)
-        joined = "".join(frames)
-        assert "event: run-finished" in joined
-        assert '"status": "failed"' in joined
-    finally:
-        holder.release()
-
-    restarted = client.post(f"/api/workdirs/{wid}/eval-batches/e1/runs")
-    assert restarted.status_code == 202  # failed 不拦新启动
-    for _ in range(200):
-        if (
-            client.get(f"/api/workdirs/{wid}/eval-batches/e1/runs/current").json()
-            is None
-        ):
-            break
-        time.sleep(0.02)
-
-
-def test_stop_without_active_run_returns_404(
-    seeded_for_runs: tuple[TestClient, str, str, Path],
-) -> None:
-    """无进行中的打分运行 → stop 404（eval-run-not-active）。"""
-    client, wid, _, _ = seeded_for_runs
-    response = client.post(f"/api/workdirs/{wid}/eval-batches/e1/runs/stop")
-    assert response.status_code == 404
-    assert response.json()["type"] == "eval-run-not-active"
-
-
-def test_stream_emits_start_items_finish(
-    seeded_for_runs: tuple[TestClient, str, str, Path],
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    """SSE 流：run-started → item-updated… → run-finished 后关流。"""
-    client, wid, _, _ = seeded_for_runs
-    monkeypatch.setattr("dataset_factory.eval.runner.build_completer", _slow_factory)
-    started = client.post(f"/api/workdirs/{wid}/eval-batches/e1/runs")
-    assert started.status_code == 202
-    frames: list[str] = []
-    with client.stream(
-        "GET", f"/api/workdirs/{wid}/eval-batches/e1/runs/stream"
-    ) as stream:
-        for chunk in stream.iter_text():
-            frames.append(chunk)
-    joined = "".join(frames)
-    assert "event: run-started" in joined
-    assert "event: item-updated" in joined
-    assert "event: run-finished" in joined
-
-
-# --------------------------------------------------------------------------
-# 人工打分与题单端点
-# --------------------------------------------------------------------------
-
-
-def test_manual_score_put_and_get(
-    seeded_for_runs: tuple[TestClient, str, str, Path],
-) -> None:
-    """PUT 追加维度打分（回读现状）→ GET 按过滤读当前有效记录。"""
-    client, wid, _, _ = seeded_for_runs
-    put = client.put(
-        f"/api/workdirs/{wid}/eval-batches/e1/manual-scores",
-        json={
-            "kind": "dimension",
-            "item": "cat",
-            "batch": 1,
-            "annotator": "我",
-            "scores": {"场景描述": 4},
-            "reason": "不错",
-        },
-    )
-    assert put.status_code == 200
-    assert put.json()["recorded_at"]
-    listed = client.get(
-        f"/api/workdirs/{wid}/eval-batches/e1/manual-scores", params={"kind": "pair"}
-    )
-    assert listed.json() == []
-
-
-def test_manual_score_low_score_without_reason_rejected(
-    seeded_for_runs: tuple[TestClient, str, str, Path],
-) -> None:
-    """人工低分（≤2）缺理由 → 400 聚合消息。"""
-    client, wid, _, _ = seeded_for_runs
-    response = client.put(
-        f"/api/workdirs/{wid}/eval-batches/e1/manual-scores",
-        json={
-            "kind": "dimension",
-            "item": "cat",
-            "batch": 1,
-            "annotator": "我",
-            "scores": {"场景描述": 1},
-        },
-    )
-    assert response.status_code == 400
-    assert "理由必填" in response.json()["detail"]
-
-
-def test_samples_without_run_returns_empty(
-    seeded_for_runs: tuple[TestClient, str, str, Path],
-) -> None:
-    """没跑过打分：samples 视图 run_id=null、题单为空、进度为空。"""
-    client, wid, _, _ = seeded_for_runs
-    response = client.get(f"/api/workdirs/{wid}/eval-batches/e1/samples")
-    assert response.status_code == 200
-    body = response.json()
-    assert body["run_id"] is None
-    assert body["random"] == []
-    assert body["targeted"] is None
-    assert body["progress"] == {}
-
-
-# --------------------------------------------------------------------------
-# 报告端点
-# --------------------------------------------------------------------------
-
-
-def test_report_created_after_run_and_readable(
-    seeded_for_runs: tuple[TestClient, str, str, Path],
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    """运行完成自动出报告：列表可列、全文五层可读、未知报告 404。"""
-    client, wid, _, _ = seeded_for_runs
-    monkeypatch.setattr("dataset_factory.eval.runner.build_completer", _fast_factory)
-    started = client.post(f"/api/workdirs/{wid}/eval-batches/e1/runs")
-    run_id = str(started.json()["run_id"])
-    for _ in range(100):
-        if (
-            client.get(f"/api/workdirs/{wid}/eval-batches/e1/runs/current").json()
-            is None
-        ):
-            break
-        time.sleep(0.05)
-    listed = client.get(f"/api/workdirs/{wid}/eval-batches/e1/reports").json()
-    assert [row["report_id"] for row in listed] == [run_id]
-    detail = client.get(f"/api/workdirs/{wid}/eval-batches/e1/reports/{run_id}")
-    assert detail.status_code == 200
-    layers = detail.json()["layers"]
-    assert layers["dimensions"] is not None
-    assert layers["trust"]["landis_koch_bands"]
-    missing = client.get(f"/api/workdirs/{wid}/eval-batches/e1/reports/nope")
-    assert missing.status_code == 404
-    assert missing.json()["type"] == "eval-report-not-found"
-
-
-def test_report_post_without_run_returns_404(
-    seeded_for_runs: tuple[TestClient, str, str, Path],
-) -> None:
-    """批次在但没跑过打分 → 404（eval-run-not-found）。"""
-    client, wid, _, _ = seeded_for_runs
-    response = client.post(f"/api/workdirs/{wid}/eval-batches/e1/reports")
-    assert response.status_code == 404
-    assert response.json()["type"] == "eval-run-not-found"
+    store.config_file.unlink()
+    store.scores_file.write_text("{bad jsonl\n", encoding="utf-8")
+    resp_data = client.get(f"/api/workdirs/{wid}/eval/summary")
+    assert resp_data.status_code == 409
+    assert resp_data.json()["type"] == "eval-data-corrupted"

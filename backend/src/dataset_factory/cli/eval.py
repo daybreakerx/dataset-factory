@@ -1,15 +1,18 @@
-"""评测（打分批次）命令入口：批次 CRUD、前台打分、人工打分与报告。
+"""评测命令入口：工作目录直挂 .dsf/eval/ 的 6 个子命令。
 
-取舍沿 CLI 既有四条：路径参数不用 wid、危险命令（rm）默认确认＋``--yes``、
-非交互缺 ``--yes`` 报用法错（退出码 2）、长任务（run）前台同步——进度与事件
-打 stderr、最终报告打 stdout，Ctrl-C 协作停止（当前调用在安全点收尾后出
-中断报告）。配置类入参走 ``--json`` 直传（与「外部 agent 可编排」的产品定位
-一致），交互式表单不设。
+命令清单：
+- ``config``：查看或写入评测配置（``--json``）。
+- ``run``：前台运行 AI 裁判评测（进度打 stderr、最终状态打 stdout，支持 Ctrl-C 协作停止与 ``--force``）。
+- ``status``：查看当前评测运行状态。
+- ``summary``：实时计算评测汇总（默认紧凑表格，``--json`` 输出完整结构化 JSON）。
+- ``score``：录入或覆盖一条人工打分（维度打分或两两对比）。
+- ``reset``：清空评测打分结果（``--source ai|human|all``，危险操作需确认或 ``--yes``）。
 """
 
 from __future__ import annotations
 
 import json
+from dataclasses import asdict
 from pathlib import Path
 from typing import Annotated, cast
 
@@ -17,26 +20,18 @@ import typer
 
 from ..eval import (
     RUN_STATUS_INTERRUPTED,
-    EvalBatchConfig,
+    EvalConfig,
     EvalError,
     EvalRunner,
-    append_manual_score,
-    create_eval_batch,
-    delete_eval_batch,
-    get_eval_batch,
-    latest_eval_run_dir,
-    latest_manual_scores,
-    list_eval_batches,
-    list_reports,
-    parse_seq,
+    EvalRunStatus,
+    ScoreValue,
+    clear_eval_results,
     read_eval_config,
-    read_report,
-    update_eval_batch,
-    update_eval_config,
+    read_eval_run_status,
+    record_manual_score,
+    save_eval_config,
+    summarize_eval,
 )
-from ..eval.report import build_report
-from ..strategies import list_batches
-from ..workdir import WorkdirNotFoundError
 from .errors import handle_domain_errors
 from .operations import (
     cancellation,
@@ -46,284 +41,217 @@ from .operations import (
 )
 from .workdir import registered_id
 
-app = typer.Typer(help="评测（打分批次）", no_args_is_help=True)
-report_app = typer.Typer(help="报告快照", no_args_is_help=True)
-app.add_typer(report_app, name="report")
+app = typer.Typer(
+    help="工作目录评测（配置、运行、实时汇总与人工质检）", no_args_is_help=True
+)
 
 
-def _eval_location(path: Path, eval_batch: str) -> tuple[Path, int]:
-    """解析已登记目录与打分批次（eN），读写前统一确认存在。"""
-    root = registered_root(registered_id(path))
-    seq = parse_seq(eval_batch)
-    get_eval_batch(root, seq)
-    return root, seq
+def _resolve_root(path: Path) -> Path:
+    """把路径解析为已登记的工作目录根路径。"""
+    return registered_root(registered_id(path))
 
 
-def _config_from_json(raw: str) -> EvalBatchConfig:
-    """--json 直传的配置 → 域配置对象（JSON 语法错与形状错都按用法错误处理）。
-
-    ``EvalBatchConfig.from_json`` 抛的是 ``EvalConfigCorruptedError``（不是
-    ``ValueError``）——这里必须一起接住，否则坏形状会甩原始栈而不是用法错误。
-    """
+def _config_from_json(raw: str) -> EvalConfig:
+    """解析 --json 传入的评测配置；语法或形状不合法统一转成用法错误。"""
     try:
         data: object = json.loads(raw)
-        return EvalBatchConfig.from_json(data)
+        return EvalConfig.from_json(data)
     except (ValueError, EvalError) as exc:
         raise typer.BadParameter(f"评测配置 JSON 不合法：{exc}") from exc
 
 
-@app.command("add")
+def _scores_from_json(raw: str) -> dict[str, ScoreValue]:
+    """解析 --scores 传入的维度分值 JSON（严格区分 bool 与 int）。"""
+    try:
+        data: object = json.loads(raw)
+    except ValueError as exc:
+        raise typer.BadParameter(f"维度分值 JSON 不合法：{exc}") from exc
+    if not isinstance(data, dict):
+        raise typer.BadParameter("维度分值必须是 JSON 对象（维度名 -> 分值）。")
+    parsed: dict[str, ScoreValue] = {}
+    for key, val in cast(dict[object, object], data).items():
+        if not isinstance(key, str):
+            raise typer.BadParameter("维度名必须是字符串。")
+        if isinstance(val, (bool, int)):
+            parsed[key] = val
+        else:
+            raise typer.BadParameter(f"维度「{key}」的分值必须是整数或布尔值。")
+    return parsed
+
+
+@app.command("config")
 @handle_domain_errors
-def add(
+def config_cmd(
     path: Path,
-    name: Annotated[str, typer.Option("--name", help="打分批次显示名")],
-    config: Annotated[
-        str, typer.Option("--json", help="评测配置 JSON（与 .dsf/eval 配置同形）")
-    ],
-    description: Annotated[str, typer.Option("--description", help="说明文字")] = "",
-) -> None:
-    """新建打分批次（配置以 JSON 直传，保存时全量校验）。"""
-    root = registered_root(registered_id(path))
-    entry = create_eval_batch(
-        root,
-        name=name,
-        description=description,
-        config=_config_from_json(config),
-    )
-    print_result({"seq": entry.seq, "id": f"e{entry.seq}", "name": entry.name})
-
-
-@app.command("list")
-@handle_domain_errors
-def list_all(path: Path) -> None:
-    """列出目录全部打分批次（含配置摘要与被测批次名）。"""
-    root = registered_root(registered_id(path))
-    batches = {entry.seq: entry.name for entry in list_batches(root)}
-    rows: list[dict[str, object]] = []
-    for entry in list_eval_batches(root):
-        config = read_eval_config(root, entry.seq)
-        rows.append(
-            {
-                "seq": entry.seq,
-                "id": f"e{entry.seq}",
-                "name": entry.name,
-                "candidates": [
-                    batches.get(seq, f"s{seq}") for seq in config.candidates
-                ],
-                "judges": len(config.judges),
-                "created_at": entry.created_at,
-            }
-        )
-    print_result(rows)
-
-
-@app.command("show")
-@handle_domain_errors
-def show(path: Path, eval_batch: Annotated[str, typer.Argument(help="eN")]) -> None:
-    """打分批次详情（元数据＋配置全文）。"""
-    root, seq = _eval_location(path, eval_batch)
-    entry = get_eval_batch(root, seq)
-    print_result(
-        {
-            "seq": entry.seq,
-            "id": f"e{entry.seq}",
-            "name": entry.name,
-            "description": entry.description,
-            "created_at": entry.created_at,
-            "config": read_eval_config(root, seq).to_json(),
-        }
-    )
-
-
-@app.command("edit")
-@handle_domain_errors
-def edit(
-    path: Path,
-    eval_batch: Annotated[str, typer.Argument(help="eN")],
-    name: Annotated[str | None, typer.Option("--name", help="改名")] = None,
-    description: Annotated[
-        str | None, typer.Option("--description", help="改描述")
-    ] = None,
-    config: Annotated[
+    config_json: Annotated[
         str | None,
-        typer.Option("--json", help="评测配置 JSON（全量替换，改了重跑即重算）"),
+        typer.Option("--json", help="覆盖保存的评测配置 JSON；省略则查看当前配置"),
     ] = None,
 ) -> None:
-    """改名称／描述／评测配置（至少给一项；配置全量替换）。"""
-    if name is None and description is None and config is None:
-        raise typer.BadParameter("至少提供 --name、--description 或 --json 之一。")
-    root, seq = _eval_location(path, eval_batch)
-    if config is not None:
-        update_eval_config(root, seq, _config_from_json(config))
-    if name is not None or description is not None:
-        update_eval_batch(root, seq, name=name, description=description)
-    show(path, eval_batch)
-
-
-@app.command("rm")
-@handle_domain_errors
-def remove(
-    path: Path,
-    eval_batch: Annotated[str, typer.Argument(help="eN")],
-    yes: Annotated[bool, typer.Option("--yes", help="跳过确认")] = False,
-) -> None:
-    """删除打分批次（配置＋运行记录＋报告快照入可恢复暂存；人工打分保留）。"""
-    root, seq = _eval_location(path, eval_batch)
-    confirm_or_abort(
-        f"将删除打分批次 e{seq} 的配置、运行记录与报告快照（人工打分保留），继续？",
-        yes,
-    )
-    result = delete_eval_batch(root, seq)
-    print_result(
-        {
-            "removed": True,
-            "runs_removed": result.runs_removed,
-            "reports_removed": result.reports_removed,
-        }
-    )
+    """查看或覆盖保存当前工作目录的评测配置。"""
+    root = _resolve_root(path)
+    if config_json is None:
+        cfg = read_eval_config(root)
+    else:
+        cfg = save_eval_config(root, _config_from_json(config_json))
+    print_result(cfg.to_json())
 
 
 @app.command("run")
 @handle_domain_errors
-def run(
+def run_cmd(
     path: Path,
-    eval_batch: Annotated[str, typer.Argument(help="eN")],
+    force: Annotated[
+        bool,
+        typer.Option("--force", help="强制重跑已有 AI 记录（默认增量跳过已评条目）"),
+    ] = False,
 ) -> None:
-    """前台执行打分（Ctrl-C 等当前调用安全收尾并输出中断报告）。"""
-    root, seq = _eval_location(path, eval_batch)
-    runner = EvalRunner(root, seq, trigger="cli")
+    """前台运行 AI 裁判评测（支持 Ctrl-C 协作停止）。"""
+    root = _resolve_root(path)
 
-    def progress(event: object) -> None:
-        kind = getattr(event, "kind", "")
-        if kind == "item-updated":
-            typer.echo(
-                f"[{getattr(event, 'phase', '')}] {getattr(event, 'item', '')}"
-                f"（{getattr(event, 'judge', '')}）：{getattr(event, 'status', '')}",
-                err=True,
-            )
+    def _on_progress(status: EvalRunStatus) -> None:
+        typer.echo(
+            f"进度 {status.done}/{status.total}（失败 {status.failed}）",
+            err=True,
+        )
 
-    runner.subscribe(progress)
-    with cancellation(runner.stop) as stop:
-        report = runner.run()
-    print_result(
-        {"run_id": report.run_id, "status": report.status, "counters": report.counters}
-    )
-    # 退出码与打标跑批同一口径：被中止照常出中断报告但取 130；有条目失败取 1，
-    # 让脚本按退出码判定这次打分是否全绿（报告本身照样在 stdout）。
-    if stop.is_set() or report.status == RUN_STATUS_INTERRUPTED:
+    with cancellation() as stop_event:
+        runner = EvalRunner(root, stop_event=stop_event, on_progress=_on_progress)
+        final_status = runner.run(force=force)
+
+    print_result(asdict(final_status))
+    if final_status.status == RUN_STATUS_INTERRUPTED:
         raise typer.Exit(130)
-    if report.counters.get("failed", 0):
-        raise typer.Exit(1)
 
 
 @app.command("status")
 @handle_domain_errors
-def status(
-    path: Path,
-    eval_batch: Annotated[str, typer.Argument(help="eN")],
-) -> None:
-    """读最近一次打分运行的状态（run.json 快照；运行中的活锁另注一行）。"""
-    from ..eval.store import EvalStore
+def status_cmd(path: Path) -> None:
+    """查看当前工作目录的评测运行状态。"""
+    root = _resolve_root(path)
+    print_result(asdict(read_eval_run_status(root)))
 
-    root, seq = _eval_location(path, eval_batch)
-    runs_dir = EvalStore(root).runs_dir
-    if not runs_dir.is_dir():
-        print_result(None)
+
+@app.command("summary")
+@handle_domain_errors
+def summary_cmd(
+    path: Path,
+    as_json: Annotated[
+        bool,
+        typer.Option("--json", help="输出完整结构化 JSON（默认输出紧凑可读摘要）"),
+    ] = False,
+) -> None:
+    """实时计算并查看当前工作目录的评测汇总（零快照）。"""
+    root = _resolve_root(path)
+    summary = summarize_eval(root)
+    if as_json:
+        print_result(asdict(summary))
         return
-    # 一次读盘：挑选与输出共用同一份解析结果。损坏或读不出的 run.json 在挑选阶段
-    # 就被跳过（与打标 status 同一容忍度），选中的记录不再二次读取——避免「刚选中
-    # 就又被改坏」时甩原始栈。
-    latest: dict[str, object] | None = None
-    for directory in sorted(runs_dir.iterdir(), reverse=True):
-        marker = directory / "run.json"
-        if not marker.is_file():
-            continue
-        try:
-            record: object = json.loads(marker.read_text(encoding="utf-8"))
-        except (OSError, UnicodeDecodeError, json.JSONDecodeError):
-            continue
-        if (
-            isinstance(record, dict)
-            and cast("dict[str, object]", record).get("batch") == f"e{seq}"
-        ):
-            latest = cast("dict[str, object]", record)
-            break
-    print_result(latest)
+
+    typer.echo(
+        f"评测状态：{summary.run.status}（进度 {summary.run.done}/{summary.run.total}，失败 {summary.run.failed}）"
+    )
+    if not summary.candidate_summaries:
+        typer.echo("尚未配置候选批次。")
+        return
+    for row in summary.candidate_summaries:
+        ai_avg = "-" if row.ai_overall_avg is None else f"{row.ai_overall_avg:.2f}"
+        human_avg = (
+            "-" if row.human_overall_avg is None else f"{row.human_overall_avg:.2f}"
+        )
+        ai_wr = "-" if row.ai_win_rate is None else f"{row.ai_win_rate:.0%}"
+        human_wr = "-" if row.human_win_rate is None else f"{row.human_win_rate:.0%}"
+        typer.echo(
+            f"s{row.batch_seq} {row.batch_name} | "
+            f"AI均分={ai_avg} 胜率={ai_wr} ({row.ai_scored_items}/{row.total_items}) | "
+            f"人工均分={human_avg} 胜率={human_wr} ({row.human_scored_items}/{row.total_items})"
+        )
 
 
 @app.command("score")
 @handle_domain_errors
-def score(
+def score_cmd(
     path: Path,
-    eval_batch: Annotated[str, typer.Argument(help="eN")],
-    record: Annotated[
-        str,
-        typer.Option(
-            "--json",
-            help="人工打分记录 JSON（kind/item/batch 或 a_batch+b_batch/annotator/scores 或 winner，reason 可选）",
-        ),
-    ],
-) -> None:
-    """追加一条人工打分（改分＝再提交一条，读取按每键最近一条）。"""
-    root, _ = _eval_location(path, eval_batch)
-    try:
-        data: object = json.loads(record)
-    except json.JSONDecodeError as exc:
-        raise typer.BadParameter(f"人工打分记录 JSON 不合法：{exc}") from exc
-    if not isinstance(data, dict):
-        raise typer.BadParameter("人工打分记录必须是 JSON 对象。")
-    stored = append_manual_score(root, cast("dict[str, object]", data))
-    print_result(stored)
-
-
-@app.command("scores")
-@handle_domain_errors
-def scores(
-    path: Path,
-    eval_batch: Annotated[str, typer.Argument(help="eN")],
-    item: Annotated[str | None, typer.Option("--item", help="按素材主干过滤")] = None,
-) -> None:
-    """读当前有效的人工打分（每键最近一条）。"""
-    root, _ = _eval_location(path, eval_batch)
-    records = latest_manual_scores(root)
-    if item is not None:
-        records = [row for row in records if row.get("item") == item]
-    print_result(records)
-
-
-@report_app.command("list")
-@handle_domain_errors
-def report_list(
-    path: Path,
-    eval_batch: Annotated[str, typer.Argument(help="eN")],
-) -> None:
-    """报告快照列表（最新在前）。"""
-    root, seq = _eval_location(path, eval_batch)
-    print_result(list_reports(root, seq))
-
-
-@report_app.command("show")
-@handle_domain_errors
-def report_show(
-    path: Path,
-    eval_batch: Annotated[str, typer.Argument(help="eN")],
-    run_id: Annotated[
-        str | None,
-        typer.Option("--run-id", help="指定运行；缺省 = 最近一次并就地（重）聚合"),
+    item: Annotated[str, typer.Option("--item", help="素材主干名")],
+    batch: Annotated[
+        int | None,
+        typer.Option("--batch", help="维度打分：被测批次序号（与 --scores 同用）"),
     ] = None,
+    scores: Annotated[
+        str | None,
+        typer.Option("--scores", help="维度打分：JSON 对象（如 '{\"准确性\": 5}'）"),
+    ] = None,
+    pair_a: Annotated[
+        int | None,
+        typer.Option("--pair-a", help="两两对比：A 侧批次序号"),
+    ] = None,
+    pair_b: Annotated[
+        int | None,
+        typer.Option("--pair-b", help="两两对比：B 侧批次序号"),
+    ] = None,
+    winner: Annotated[
+        str | None,
+        typer.Option("--winner", help="两两对比：胜者（a / b / tie）"),
+    ] = None,
+    reason: Annotated[str, typer.Option("--reason", help="打分理由（选填）")] = "",
 ) -> None:
-    """读报告全文；缺省从最近一次运行聚合（无快照即生成，历史可回看）。"""
-    root, seq = _eval_location(path, eval_batch)
-    if run_id is None:
-        latest = latest_eval_run_dir(root, seq)
-        if latest is None:
-            raise WorkdirNotFoundError(
-                "该打分批次还没有跑过打分——先 dsf eval run 一次。"
+    """录入或覆盖单条人工打分（维度打分或两两对比二选一）。"""
+    root = _resolve_root(path)
+    is_dim = batch is not None or scores is not None
+    is_pair = pair_a is not None or pair_b is not None or winner is not None
+
+    if is_dim and is_pair:
+        raise typer.BadParameter("维度打分参数与两两对比参数不能混用。")
+    if not is_dim and not is_pair:
+        raise typer.BadParameter(
+            "请提供维度打分（--batch 与 --scores）或两两对比（--pair-a、--pair-b 与 --winner）。"
+        )
+
+    if is_dim:
+        if batch is None or scores is None:
+            raise typer.BadParameter("维度打分必须同时提供 --batch 与 --scores。")
+        saved = record_manual_score(
+            root,
+            kind="dimension",
+            item=item,
+            batch_seq=batch,
+            scores=_scores_from_json(scores),
+            reason=reason,
+        )
+    else:
+        if pair_a is None or pair_b is None or winner not in ("a", "b", "tie"):
+            raise typer.BadParameter(
+                "两两对比必须同时提供 --pair-a、--pair-b 与合法的 --winner（a / b / tie）。"
             )
-        run_id = latest.name
-        try:
-            print_result(read_report(root, seq, run_id))
-        except FileNotFoundError:
-            print_result(build_report(root, seq, run_id))
-        return
-    print_result(read_report(root, seq, run_id))
+        saved = record_manual_score(
+            root,
+            kind="pairwise",
+            item=item,
+            pair_a=pair_a,
+            pair_b=pair_b,
+            winner=winner,
+            reason=reason,
+        )
+    print_result(saved.to_json())
+
+
+@app.command("reset")
+@handle_domain_errors
+def reset_cmd(
+    path: Path,
+    source: Annotated[
+        str,
+        typer.Option("--source", help="清空范围：ai / human / all"),
+    ] = "all",
+    yes: Annotated[
+        bool,
+        typer.Option("--yes", help="跳过交互确认（非交互环境必填）"),
+    ] = False,
+) -> None:
+    """清空评测打分记录（按来源 ai / human / all）。"""
+    if source not in ("ai", "human", "all"):
+        raise typer.BadParameter("--source 仅支持 ai / human / all。")
+    root = _resolve_root(path)
+    confirm_or_abort(f"确认清空工作目录的评测结果（范围：{source}）？", yes)
+    removed = clear_eval_results(root, source)
+    print_result({"source": source, "removed": removed})

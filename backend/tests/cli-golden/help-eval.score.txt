@@ -1,17 +1,20 @@
 退出码：0
 ---- 输出 ----
 
- Usage: root eval score [OPTIONS] {path} {eval_batch}
+ Usage: root eval score [OPTIONS] {path}
 
- 追加一条人工打分（改分＝再提交一条，读取按每键最近一条）。
+ 录入或覆盖单条人工打分（维度打分或两两对比二选一）。
 
 ┌─ Arguments ──────────────────────────────────────────────────────────────────────────────────────────────────────────┐
-│ *    path            <path>  [required]                                                                              │
-│ *    eval_batch      <str>   eN [required]                                                                           │
+│ *    path      <path>  [required]                                                                                    │
 └──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────┘
 ┌─ Options ────────────────────────────────────────────────────────────────────────────────────────────────────────────┐
-│ *  --json        <str>  人工打分记录 JSON（kind/item/batch 或 a_batch+b_batch/annotator/scores 或 winner，reason     │
-│                         可选）                                                                                       │
-│                         [required]                                                                                   │
-│    --help               Show this message and exit.                                                                  │
+│ *  --item          <str>  素材主干名 [required]                                                                      │
+│    --batch         <int>  维度打分：被测批次序号（与 --scores 同用）                                                 │
+│    --scores        <str>  维度打分：JSON 对象（如 '{"准确性": 5}'）                                                  │
+│    --pair-a        <int>  两两对比：A 侧批次序号                                                                     │
+│    --pair-b        <int>  两两对比：B 侧批次序号                                                                     │
+│    --winner        <str>  两两对比：胜者（a / b / tie）                                                              │
+│    --reason        <str>  打分理由（选填）                                                                           │
+│    --help                 Show this message and exit.                                                                │
 └──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────┘

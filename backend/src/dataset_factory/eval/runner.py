@@ -155,6 +155,9 @@ class EvalRunner:
         validate_config(config, self._workdir, require_judge=True)
         run_lock = store.acquire_run_lock(operation="eval-run")
         try:
+            store.write_run_status(
+                EvalRunStatus(status=RUN_STATUS_RUNNING, started_at=now_iso())
+            )
             if self._on_lock_acquired is not None:
                 self._on_lock_acquired()
             return self._execute(store, config, force=force)

@@ -8,7 +8,14 @@ from __future__ import annotations
 
 from typing import Literal
 
-from pydantic import BaseModel, ConfigDict, Field, model_validator
+from pydantic import (
+    BaseModel,
+    ConfigDict,
+    Field,
+    StrictBool,
+    StrictInt,
+    model_validator,
+)
 
 from ..llm import SUPPORTED_API_FORMAT
 from ..runs import RunMode
@@ -1115,7 +1122,7 @@ class ExportAccepted(BaseModel):
     task_id: str = Field(description="任务句柄（GET /tasks/{id} 轮询）")
 
 
-# —— 评测（打分批次）：配置可变（与打标批次「创建即冻结」相反，改了保存重跑即重算） ——
+# —— 评测域（工作目录直挂 .dsf/eval/，零批次、零快照） ——
 
 
 class EvalDimensionPayload(BaseModel):
@@ -1125,227 +1132,193 @@ class EvalDimensionPayload(BaseModel):
 
     name: str = Field(description="维度名（如 场景描述 / 画面风格 / 无幻觉）")
     kind: Literal["score5", "binary"] = Field(
-        description="刻度：score5 = 五档评分（1–5）；binary = 是非判断（无幻觉：有／无）"
+        description="刻度：score5 = 五档评分（1–5）；binary = 是非判断（true/false）"
     )
-
-
-class EvalPairwisePayload(BaseModel):
-    """对比排名设置：双序策略、抽验比例与子采样上限。"""
-
-    model_config = ConfigDict(extra="forbid")
-
-    dual_order: Literal["full", "sampled", "none"] = Field(
-        description="双序策略：full = 全量双序（默认）；sampled = 随机抽验双序；none = 不双序·单序随机左右"
-    )
-    dual_order_ratio: int | None = Field(
-        default=None,
-        description="随机抽验双序的比例（1–100，百分比）；仅 dual_order = sampled 时携带",
-    )
-    limit: int | None = Field(
-        default=None,
-        description="对比范围上限（对数）；null = 全量。纯 API 成本、控钱用",
-    )
-
-
-class EvalHumanPayload(BaseModel):
-    """人工介入设置：通道管「哪些题」、活动管「在这些题上做什么」。"""
-
-    model_config = ConfigDict(extra="forbid")
-
-    full: bool = Field(description="全量通道（与随机抽检／定向筛查互斥）")
-    random_enabled: bool = Field(
-        description="随机抽检通道开关（量裁判准不准，出 κ／一致率）"
-    )
-    random_count: int | None = Field(
-        default=None, description="随机抽检数量（绝对题数，开通道时 ≥1）"
-    )
-    targeted_enabled: bool = Field(
-        description="定向筛查通道开关（捞坏条目，出查准率与 badcase 清单）"
-    )
-    targeted_count: int | None = Field(
-        default=None, description="定向筛查数量（绝对题数，开通道时 ≥1）"
-    )
-    dimension_manual: bool = Field(description="维度人工（随维度评分模式显隐）")
-    pairwise_manual: bool = Field(description="对比人工（随对比排名模式显隐）")
 
 
 class EvalConfigPayload(BaseModel):
-    """打分批次的评测配置（与 .dsf/eval/e<N>/config.json 同形）。"""
+    """工作目录的评测配置（与 .dsf/eval/config.json 同形）。"""
 
     model_config = ConfigDict(extra="forbid")
 
-    candidates: list[int] = Field(description="被测批次序号清单（sN 的 N，≥1、不重复）")
-    benchmark: int | None = Field(
-        default=None, description="基准批次序号；null = 无基准（候选互比）"
+    candidates: list[int] = Field(
+        default=[],
+        description="候选打标批次序号列表（sN 的 N，≥1、不重复）",
     )
-    judges: list[str] = Field(description="裁判策略库 ID 清单（多裁判 = 多条）")
+    judge_strategy_id: str | None = Field(
+        default=None,
+        description="裁判策略库 ID（仅 AI 跑评测时需要）",
+    )
+    mode: Literal["dimension", "pairwise", "both"] = Field(
+        default="dimension",
+        description="评测模式：dimension = 维度评分；pairwise = 两两对比；both = 两者都跑",
+    )
     dimensions: list[EvalDimensionPayload] = Field(
-        description="维度清单（开了维度评分才非空）；schema 由它运行时派生"
+        default=[],
+        description="评测维度列表（dimension / both 模式下至少 1 个）",
     )
-    dimension_scoring: bool = Field(description="维度评分模式（单点 rubric 绝对分）")
-    pairwise: bool = Field(description="对比排名模式（pairwise 整体比）")
-    pairwise_settings: EvalPairwisePayload | None = Field(
-        default=None, description="对比设置（开对比排名时必填）"
-    )
-    human: EvalHumanPayload = Field(description="人工介入设置")
-    dataset_source: str | None = Field(
-        default=None, description="参照来源数据集名（报告可复现层呈现）"
-    )
-    dataset_license: str | None = Field(default=None, description="参照许可")
 
 
-class EvalBatchCreateRequest(BaseModel):
-    """POST /api/workdirs/{wid}/eval-batches 的请求体：新建打分批次。"""
+class EvalRunRequest(BaseModel):
+    """POST /api/workdirs/{wid}/eval/run 的可选请求体。"""
 
     model_config = ConfigDict(extra="forbid")
 
-    name: str = Field(description="显示名（可改、允许重名）")
-    description: str = Field(default="", description="说明文字")
-    config: EvalConfigPayload = Field(description="评测配置（保存时全量校验）")
-
-
-class EvalBatchUpdateRequest(BaseModel):
-    """PATCH /api/workdirs/{wid}/eval-batches/{eN} 的请求体。
-
-    与打标批次「组合不可改」相反——评测配置全量可替换；name / description /
-    config 三者至少给一个。
-    """
-
-    model_config = ConfigDict(extra="forbid")
-
-    name: str | None = Field(default=None, description="显示名；缺省 = 不变")
-    description: str | None = Field(default=None, description="说明文字；缺省 = 不变")
-    config: EvalConfigPayload | None = Field(
-        default=None, description="评测配置（全量替换）；缺省 = 不变"
+    force: bool = Field(
+        default=False,
+        description="是否强制重跑已有 AI 记录（默认 false，按增量跳过已评条目）",
     )
-
-    @model_validator(mode="after")
-    def _at_least_one(self) -> EvalBatchUpdateRequest:
-        """三样都没给 = 空补丁，当场 422。"""
-        if self.name is None and self.description is None and self.config is None:
-            raise ValueError("至少修改名称、描述或评测配置之一。")
-        return self
-
-
-class EvalBatchView(BaseModel):
-    """打分批次摘要（配置全文随视图携带——评测页即改即存的数据源）。"""
-
-    id: str = Field(description="打分批次标识（eN 形式，如 e1）")
-    seq: int = Field(description="序号（只增不复用，独立于打标批次的 sN 空间）")
-    name: str = Field(description="显示名")
-    description: str = Field(description="说明文字")
-    created_at: str = Field(description="创建时刻（UTC ISO 8601）")
-    config: EvalConfigPayload = Field(description="评测配置全文")
-
-
-class EvalRunAccepted(BaseModel):
-    """打分运行受理响应。"""
-
-    run_id: str = Field(description="运行标识（.dsf/eval/runs/ 下的目录名）")
 
 
 class EvalRunStatusView(BaseModel):
-    """打分运行进度快照（轮询与 SSE 断线重连后的全量刷新同款数据）。"""
+    """评测运行状态（GET /eval/run 轮询与 POST /eval/run 返回）。"""
 
-    run_id: str = Field(description="运行标识")
-    batch: str = Field(description="打分批次标识（eN）")
-    status: str = Field(description="running / completed / interrupted / failed")
-    counters: dict[str, int] = Field(
-        description="计划 / 已尝试 / 成功 / 失败 / 跳过 计数"
+    status: Literal["idle", "running", "completed", "interrupted", "failed"] = Field(
+        description="运行状态"
     )
-    error: str | None = Field(default=None, description="失败原因（failed 时给）")
+    total: int = Field(description="本次计划评测任务总数")
+    done: int = Field(description="已完成任务数")
+    failed: int = Field(description="失败任务数")
+    started_at: str | None = Field(default=None, description="开始时刻（UTC ISO 8601）")
+    finished_at: str | None = Field(
+        default=None, description="结束时刻（UTC ISO 8601）"
+    )
+    error: str | None = Field(default=None, description="失败或中断说明")
 
 
 class ManualScoreRequest(BaseModel):
-    """PUT manual-scores 的请求体：追加一条人工打分（按 kind 取必填组合）。"""
+    """PUT /api/workdirs/{wid}/eval/manual-scores 的请求体。"""
 
     model_config = ConfigDict(extra="forbid")
 
-    kind: Literal["dimension", "pair"] = Field(
-        description="dimension = 候选 caption 的维度打分；pair = 一对候选的对比判定"
+    kind: Literal["dimension", "pairwise"] = Field(
+        description="dimension = 单批次维度打分；pairwise = 两两对比判定"
     )
-    item: str = Field(description="素材主干")
-    batch: int | None = Field(
-        default=None, description="被测批次序号（kind = dimension 必填）"
+    item: str = Field(description="素材主干名")
+    batch_seq: int | None = Field(
+        default=None, description="被测批次序号（kind = dimension 时必填）"
     )
-    a_batch: int | None = Field(
-        default=None, description="对比 A 侧批次序号（kind = pair 必填）"
+    scores: dict[str, StrictBool | StrictInt] | None = Field(
+        default=None,
+        description="维度分值映射：score5 为 1–5 整数，binary 为布尔值（kind = dimension 时必填）",
     )
-    b_batch: int | None = Field(
-        default=None, description="对比 B 侧批次序号（kind = pair 必填）"
+    pair_a: int | None = Field(
+        default=None, description="对比 A 侧批次序号（kind = pairwise 时必填）"
     )
-    annotator: str = Field(description="标注者标识（本地身份，匿名给个标识即可）")
-    scores: dict[str, int | str] | None = Field(
-        default=None, description="维度名 → 分数（1–5）或「有／无」（dimension 必填）"
+    pair_b: int | None = Field(
+        default=None, description="对比 B 侧批次序号（kind = pairwise 时必填）"
     )
-    winner: str | None = Field(
-        default=None, description="判定结果 A / B / tie（pair 必填）"
+    winner: Literal["a", "b", "tie"] | None = Field(
+        default=None, description="对比胜者 a / b / tie（kind = pairwise 时必填）"
     )
-    reason: str | None = Field(
-        default=None, description="理由；人工低分（≤2）必填，其余选填"
-    )
+    reason: str = Field(default="", description="打分理由（选填）")
 
 
 class ManualScoreView(BaseModel):
-    """一条人工打分记录（追加后回读的现状）。"""
+    """单条写入后的人工打分记录。"""
 
-    kind: str = Field(description="dimension / pair")
-    item: str = Field(description="素材主干")
-    batch: int | None = Field(default=None, description="被测批次序号（dimension）")
-    a_batch: int | None = Field(default=None, description="A 侧批次序号（pair）")
-    b_batch: int | None = Field(default=None, description="B 侧批次序号（pair）")
-    annotator: str = Field(description="标注者标识")
-    scores: dict[str, int | str] | None = Field(
-        default=None, description="维度分数（dimension）"
+    kind: Literal["dimension", "pairwise"] = Field(description="记录类型")
+    source: Literal["ai", "human"] = Field(description="打分来源")
+    item: str = Field(description="素材主干名")
+    batch_seq: int | None = Field(default=None, description="被测批次序号（dimension）")
+    scores: dict[str, bool | int] | None = Field(
+        default=None, description="维度分值（dimension）"
     )
-    winner: str | None = Field(default=None, description="判定结果（pair）")
-    reason: str | None = Field(default=None, description="理由")
-    recorded_at: str = Field(description="记录时刻（UTC ISO 8601）")
-
-
-class EvalSamplesView(BaseModel):
-    """最近一次打分运行的题单与人工进度。"""
-
-    run_id: str | None = Field(
-        default=None, description="运行标识；null = 还没跑过打分"
+    pair_a: int | None = Field(default=None, description="规范序较小批次号（pairwise）")
+    pair_b: int | None = Field(default=None, description="规范序较大批次号（pairwise）")
+    winner: Literal["a", "b", "tie"] | None = Field(
+        default=None, description="规范序下的胜者（pairwise）"
     )
-    random: list[str] = Field(description="随机抽检题单（素材主干，含定向并集视图）")
-    targeted: dict[str, object] | None = Field(
-        default=None, description="定向筛查题单（items + 挑选依据 basis）"
+    reason: str = Field(default="", description="理由")
+    updated_at: str = Field(description="记录时刻（UTC ISO 8601）")
+
+
+class CandidateSummaryView(BaseModel):
+    """单个候选批次的实时汇总指标（AI 与人工分离）。"""
+
+    batch_seq: int = Field(description="候选批次序号")
+    batch_name: str = Field(description="候选批次显示名")
+    ai_dimension_avgs: dict[str, float] = Field(
+        description="AI 维度均值（score5 为均分，binary 为通过率 0–1）"
     )
-    progress: dict[str, dict[str, bool]] = Field(
-        description="素材主干 → {dimension, pair}：是否已有对应人工打分"
+    human_dimension_avgs: dict[str, float] = Field(
+        description="人工维度均值（score5 为均分，binary 为通过率 0–1）"
+    )
+    ai_overall_avg: float | None = Field(
+        default=None, description="AI 综合均分（仅聚合 score5 维度）"
+    )
+    human_overall_avg: float | None = Field(
+        default=None, description="人工综合均分（仅聚合 score5 维度）"
+    )
+    ai_wins: int = Field(description="AI 两两对比胜场")
+    ai_losses: int = Field(description="AI 两两对比负场")
+    ai_ties: int = Field(description="AI 两两对比平局")
+    ai_win_rate: float | None = Field(
+        default=None, description="AI 胜率（(胜 + 0.5×平) / 总场次）"
+    )
+    human_wins: int = Field(description="人工两两对比胜场")
+    human_losses: int = Field(description="人工两两对比负场")
+    human_ties: int = Field(description="人工两两对比平局")
+    human_win_rate: float | None = Field(
+        default=None, description="人工胜率（(胜 + 0.5×平) / 总场次）"
+    )
+    ai_scored_items: int = Field(description="AI 已评素材数")
+    human_scored_items: int = Field(description="人工已评素材数")
+    total_items: int = Field(description="该候选批次可评测素材总数")
+
+
+class ItemDimensionScoreView(BaseModel):
+    """单条素材在某批次下的维度打分详情。"""
+
+    scores: dict[str, bool | int] = Field(description="经当前配置投影后的维度分值")
+    reason: str = Field(description="理由")
+    updated_at: str = Field(description="更新时刻（UTC ISO 8601）")
+
+
+class ItemPairwiseScoreView(BaseModel):
+    """单条素材的一组两两对比结果（规范序 pair_a < pair_b）。"""
+
+    pair_a: int = Field(description="较小批次序号")
+    pair_b: int = Field(description="较大批次序号")
+    winner: Literal["a", "b", "tie"] = Field(description="胜者")
+    reason: str = Field(description="理由")
+    updated_at: str = Field(description="更新时刻（UTC ISO 8601）")
+
+
+class EvalItemSummaryView(BaseModel):
+    """单条可评测素材的实时摘要与打分明细。"""
+
+    item: str = Field(description="素材主干名")
+    name: str = Field(description="素材文件名")
+    media: str = Field(description="媒体类型（image / video）")
+    captions: dict[str, str | None] = Field(
+        description="各候选批次（字符串化序号）的产物文本，缺失为 null"
+    )
+    ai_dimensions: dict[str, ItemDimensionScoreView] = Field(
+        description="AI 维度打分（键为字符串化批次序号）"
+    )
+    human_dimensions: dict[str, ItemDimensionScoreView] = Field(
+        description="人工维度打分（键为字符串化批次序号）"
+    )
+    ai_pairwise: list[ItemPairwiseScoreView] = Field(description="AI 两两对比结果列表")
+    human_pairwise: list[ItemPairwiseScoreView] = Field(
+        description="人工两两对比结果列表"
     )
 
 
-class EvalReportCreateRequest(BaseModel):
-    """POST reports 的请求体：从哪次运行聚合报告。"""
+class EvalSummaryView(BaseModel):
+    """工作目录的实时评测汇总（零快照）。"""
 
-    model_config = ConfigDict(extra="forbid")
-
-    run_id: str | None = Field(
-        default=None, description="运行标识；缺省 = 最近一次运行"
+    config: EvalConfigPayload = Field(description="当前评测配置")
+    run: EvalRunStatusView = Field(description="当前运行状态")
+    candidate_summaries: list[CandidateSummaryView] = Field(
+        description="按候选批次聚合的实时指标"
     )
+    items: list[EvalItemSummaryView] = Field(description="逐条素材明细")
 
 
-class EvalReportSummaryView(BaseModel):
-    """报告快照摘要（列表行）。"""
+class EvalClearResultView(BaseModel):
+    """DELETE /api/workdirs/{wid}/eval/results 的响应。"""
 
-    report_id: str = Field(description="报告标识（＝运行标识，一运行一报告）")
-    run_id: str = Field(description="运行标识")
-    generated_at: str = Field(description="生成时刻（UTC ISO 8601）")
-    status: str | None = Field(description="对应运行的状态")
-
-
-class EvalReportView(BaseModel):
-    """报告全文：五层结构（layers 的键 presence 按启用的评测模式，未启用为 null）。"""
-
-    report_id: str = Field(description="报告标识")
-    batch: str = Field(description="打分批次标识（eN）")
-    run_id: str = Field(description="运行标识")
-    generated_at: str = Field(description="生成时刻")
-    status: str | None = Field(description="运行状态")
-    counters: dict[str, int] | None = Field(default=None, description="运行计数")
-    layers: dict[str, object] = Field(
-        description="五层：ranking / dimensions / trust / badcase / reproducibility"
-    )
+    source: Literal["ai", "human", "all"] = Field(description="清空范围")
+    removed: int = Field(description="实际移除的记录条数")

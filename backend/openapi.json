@@ -328,6 +328,147 @@
         "title": "Body_import_upload_api_skills_import_upload_post",
         "type": "object"
       },
+      "CandidateSummaryView": {
+        "description": "单个候选批次的实时汇总指标（AI 与人工分离）。",
+        "properties": {
+          "ai_dimension_avgs": {
+            "additionalProperties": {
+              "type": "number"
+            },
+            "description": "AI 维度均值（score5 为均分，binary 为通过率 0–1）",
+            "title": "Ai Dimension Avgs",
+            "type": "object"
+          },
+          "ai_losses": {
+            "description": "AI 两两对比负场",
+            "title": "Ai Losses",
+            "type": "integer"
+          },
+          "ai_overall_avg": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "AI 综合均分（仅聚合 score5 维度）",
+            "title": "Ai Overall Avg"
+          },
+          "ai_scored_items": {
+            "description": "AI 已评素材数",
+            "title": "Ai Scored Items",
+            "type": "integer"
+          },
+          "ai_ties": {
+            "description": "AI 两两对比平局",
+            "title": "Ai Ties",
+            "type": "integer"
+          },
+          "ai_win_rate": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "AI 胜率（(胜 + 0.5×平) / 总场次）",
+            "title": "Ai Win Rate"
+          },
+          "ai_wins": {
+            "description": "AI 两两对比胜场",
+            "title": "Ai Wins",
+            "type": "integer"
+          },
+          "batch_name": {
+            "description": "候选批次显示名",
+            "title": "Batch Name",
+            "type": "string"
+          },
+          "batch_seq": {
+            "description": "候选批次序号",
+            "title": "Batch Seq",
+            "type": "integer"
+          },
+          "human_dimension_avgs": {
+            "additionalProperties": {
+              "type": "number"
+            },
+            "description": "人工维度均值（score5 为均分，binary 为通过率 0–1）",
+            "title": "Human Dimension Avgs",
+            "type": "object"
+          },
+          "human_losses": {
+            "description": "人工两两对比负场",
+            "title": "Human Losses",
+            "type": "integer"
+          },
+          "human_overall_avg": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "人工综合均分（仅聚合 score5 维度）",
+            "title": "Human Overall Avg"
+          },
+          "human_scored_items": {
+            "description": "人工已评素材数",
+            "title": "Human Scored Items",
+            "type": "integer"
+          },
+          "human_ties": {
+            "description": "人工两两对比平局",
+            "title": "Human Ties",
+            "type": "integer"
+          },
+          "human_win_rate": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "人工胜率（(胜 + 0.5×平) / 总场次）",
+            "title": "Human Win Rate"
+          },
+          "human_wins": {
+            "description": "人工两两对比胜场",
+            "title": "Human Wins",
+            "type": "integer"
+          },
+          "total_items": {
+            "description": "该候选批次可评测素材总数",
+            "title": "Total Items",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "batch_seq",
+          "batch_name",
+          "ai_dimension_avgs",
+          "human_dimension_avgs",
+          "ai_wins",
+          "ai_losses",
+          "ai_ties",
+          "human_wins",
+          "human_losses",
+          "human_ties",
+          "ai_scored_items",
+          "human_scored_items",
+          "total_items"
+        ],
+        "title": "CandidateSummaryView",
+        "type": "object"
+      },
       "CleanupAccepted": {
         "description": "清理任务受理响应（清理改成带进度的长任务，稿条⑫）。",
         "properties": {
@@ -1002,218 +1143,78 @@
         "title": "EndpointUpdateRequest",
         "type": "object"
       },
-      "EvalBatchCreateRequest": {
-        "additionalProperties": false,
-        "description": "POST /api/workdirs/{wid}/eval-batches 的请求体：新建打分批次。",
+      "EvalClearResultView": {
+        "description": "DELETE /api/workdirs/{wid}/eval/results 的响应。",
         "properties": {
-          "config": {
-            "$ref": "#/components/schemas/EvalConfigPayload",
-            "description": "评测配置（保存时全量校验）"
-          },
-          "description": {
-            "default": "",
-            "description": "说明文字",
-            "title": "Description",
-            "type": "string"
-          },
-          "name": {
-            "description": "显示名（可改、允许重名）",
-            "title": "Name",
-            "type": "string"
-          }
-        },
-        "required": [
-          "name",
-          "config"
-        ],
-        "title": "EvalBatchCreateRequest",
-        "type": "object"
-      },
-      "EvalBatchUpdateRequest": {
-        "additionalProperties": false,
-        "description": "PATCH /api/workdirs/{wid}/eval-batches/{eN} 的请求体。\n\n与打标批次「组合不可改」相反——评测配置全量可替换；name / description /\nconfig 三者至少给一个。",
-        "properties": {
-          "config": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/EvalConfigPayload"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "评测配置（全量替换）；缺省 = 不变"
-          },
-          "description": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "说明文字；缺省 = 不变",
-            "title": "Description"
-          },
-          "name": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "显示名；缺省 = 不变",
-            "title": "Name"
-          }
-        },
-        "title": "EvalBatchUpdateRequest",
-        "type": "object"
-      },
-      "EvalBatchView": {
-        "description": "打分批次摘要（配置全文随视图携带——评测页即改即存的数据源）。",
-        "properties": {
-          "config": {
-            "$ref": "#/components/schemas/EvalConfigPayload",
-            "description": "评测配置全文"
-          },
-          "created_at": {
-            "description": "创建时刻（UTC ISO 8601）",
-            "title": "Created At",
-            "type": "string"
-          },
-          "description": {
-            "description": "说明文字",
-            "title": "Description",
-            "type": "string"
-          },
-          "id": {
-            "description": "打分批次标识（eN 形式，如 e1）",
-            "title": "Id",
-            "type": "string"
-          },
-          "name": {
-            "description": "显示名",
-            "title": "Name",
-            "type": "string"
-          },
-          "seq": {
-            "description": "序号（只增不复用，独立于打标批次的 sN 空间）",
-            "title": "Seq",
+          "removed": {
+            "description": "实际移除的记录条数",
+            "title": "Removed",
             "type": "integer"
+          },
+          "source": {
+            "description": "清空范围",
+            "enum": [
+              "ai",
+              "human",
+              "all"
+            ],
+            "title": "Source",
+            "type": "string"
           }
         },
         "required": [
-          "id",
-          "seq",
-          "name",
-          "description",
-          "created_at",
-          "config"
+          "source",
+          "removed"
         ],
-        "title": "EvalBatchView",
+        "title": "EvalClearResultView",
         "type": "object"
       },
       "EvalConfigPayload": {
         "additionalProperties": false,
-        "description": "打分批次的评测配置（与 .dsf/eval/e<N>/config.json 同形）。",
+        "description": "工作目录的评测配置（与 .dsf/eval/config.json 同形）。",
         "properties": {
-          "benchmark": {
-            "anyOf": [
-              {
-                "type": "integer"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "基准批次序号；null = 无基准（候选互比）",
-            "title": "Benchmark"
-          },
           "candidates": {
-            "description": "被测批次序号清单（sN 的 N，≥1、不重复）",
+            "default": [],
+            "description": "候选打标批次序号列表（sN 的 N，≥1、不重复）",
             "items": {
               "type": "integer"
             },
             "title": "Candidates",
             "type": "array"
           },
-          "dataset_license": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "参照许可",
-            "title": "Dataset License"
-          },
-          "dataset_source": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "参照来源数据集名（报告可复现层呈现）",
-            "title": "Dataset Source"
-          },
-          "dimension_scoring": {
-            "description": "维度评分模式（单点 rubric 绝对分）",
-            "title": "Dimension Scoring",
-            "type": "boolean"
-          },
           "dimensions": {
-            "description": "维度清单（开了维度评分才非空）；schema 由它运行时派生",
+            "default": [],
+            "description": "评测维度列表（dimension / both 模式下至少 1 个）",
             "items": {
               "$ref": "#/components/schemas/EvalDimensionPayload"
             },
             "title": "Dimensions",
             "type": "array"
           },
-          "human": {
-            "$ref": "#/components/schemas/EvalHumanPayload",
-            "description": "人工介入设置"
-          },
-          "judges": {
-            "description": "裁判策略库 ID 清单（多裁判 = 多条）",
-            "items": {
-              "type": "string"
-            },
-            "title": "Judges",
-            "type": "array"
-          },
-          "pairwise": {
-            "description": "对比排名模式（pairwise 整体比）",
-            "title": "Pairwise",
-            "type": "boolean"
-          },
-          "pairwise_settings": {
+          "judge_strategy_id": {
             "anyOf": [
               {
-                "$ref": "#/components/schemas/EvalPairwisePayload"
+                "type": "string"
               },
               {
                 "type": "null"
               }
             ],
-            "description": "对比设置（开对比排名时必填）"
+            "description": "裁判策略库 ID（仅 AI 跑评测时需要）",
+            "title": "Judge Strategy Id"
+          },
+          "mode": {
+            "default": "dimension",
+            "description": "评测模式：dimension = 维度评分；pairwise = 两两对比；both = 两者都跑",
+            "enum": [
+              "dimension",
+              "pairwise",
+              "both"
+            ],
+            "title": "Mode",
+            "type": "string"
           }
         },
-        "required": [
-          "candidates",
-          "judges",
-          "dimensions",
-          "dimension_scoring",
-          "pairwise",
-          "human"
-        ],
         "title": "EvalConfigPayload",
         "type": "object"
       },
@@ -1222,7 +1223,7 @@
         "description": "一条评测维度：名称 + 刻度。",
         "properties": {
           "kind": {
-            "description": "刻度：score5 = 五档评分（1–5）；binary = 是非判断（无幻觉：有／无）",
+            "description": "刻度：score5 = 五档评分（1–5）；binary = 是非判断（true/false）",
             "enum": [
               "score5",
               "binary"
@@ -1243,273 +1244,106 @@
         "title": "EvalDimensionPayload",
         "type": "object"
       },
-      "EvalHumanPayload": {
-        "additionalProperties": false,
-        "description": "人工介入设置：通道管「哪些题」、活动管「在这些题上做什么」。",
+      "EvalItemSummaryView": {
+        "description": "单条可评测素材的实时摘要与打分明细。",
         "properties": {
-          "dimension_manual": {
-            "description": "维度人工（随维度评分模式显隐）",
-            "title": "Dimension Manual",
-            "type": "boolean"
-          },
-          "full": {
-            "description": "全量通道（与随机抽检／定向筛查互斥）",
-            "title": "Full",
-            "type": "boolean"
-          },
-          "pairwise_manual": {
-            "description": "对比人工（随对比排名模式显隐）",
-            "title": "Pairwise Manual",
-            "type": "boolean"
-          },
-          "random_count": {
-            "anyOf": [
-              {
-                "type": "integer"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "随机抽检数量（绝对题数，开通道时 ≥1）",
-            "title": "Random Count"
-          },
-          "random_enabled": {
-            "description": "随机抽检通道开关（量裁判准不准，出 κ／一致率）",
-            "title": "Random Enabled",
-            "type": "boolean"
-          },
-          "targeted_count": {
-            "anyOf": [
-              {
-                "type": "integer"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "定向筛查数量（绝对题数，开通道时 ≥1）",
-            "title": "Targeted Count"
-          },
-          "targeted_enabled": {
-            "description": "定向筛查通道开关（捞坏条目，出查准率与 badcase 清单）",
-            "title": "Targeted Enabled",
-            "type": "boolean"
-          }
-        },
-        "required": [
-          "full",
-          "random_enabled",
-          "targeted_enabled",
-          "dimension_manual",
-          "pairwise_manual"
-        ],
-        "title": "EvalHumanPayload",
-        "type": "object"
-      },
-      "EvalPairwisePayload": {
-        "additionalProperties": false,
-        "description": "对比排名设置：双序策略、抽验比例与子采样上限。",
-        "properties": {
-          "dual_order": {
-            "description": "双序策略：full = 全量双序（默认）；sampled = 随机抽验双序；none = 不双序·单序随机左右",
-            "enum": [
-              "full",
-              "sampled",
-              "none"
-            ],
-            "title": "Dual Order",
-            "type": "string"
-          },
-          "dual_order_ratio": {
-            "anyOf": [
-              {
-                "type": "integer"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "随机抽验双序的比例（1–100，百分比）；仅 dual_order = sampled 时携带",
-            "title": "Dual Order Ratio"
-          },
-          "limit": {
-            "anyOf": [
-              {
-                "type": "integer"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "对比范围上限（对数）；null = 全量。纯 API 成本、控钱用",
-            "title": "Limit"
-          }
-        },
-        "required": [
-          "dual_order"
-        ],
-        "title": "EvalPairwisePayload",
-        "type": "object"
-      },
-      "EvalReportCreateRequest": {
-        "additionalProperties": false,
-        "description": "POST reports 的请求体：从哪次运行聚合报告。",
-        "properties": {
-          "run_id": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "运行标识；缺省 = 最近一次运行",
-            "title": "Run Id"
-          }
-        },
-        "title": "EvalReportCreateRequest",
-        "type": "object"
-      },
-      "EvalReportSummaryView": {
-        "description": "报告快照摘要（列表行）。",
-        "properties": {
-          "generated_at": {
-            "description": "生成时刻（UTC ISO 8601）",
-            "title": "Generated At",
-            "type": "string"
-          },
-          "report_id": {
-            "description": "报告标识（＝运行标识，一运行一报告）",
-            "title": "Report Id",
-            "type": "string"
-          },
-          "run_id": {
-            "description": "运行标识",
-            "title": "Run Id",
-            "type": "string"
-          },
-          "status": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "对应运行的状态",
-            "title": "Status"
-          }
-        },
-        "required": [
-          "report_id",
-          "run_id",
-          "generated_at",
-          "status"
-        ],
-        "title": "EvalReportSummaryView",
-        "type": "object"
-      },
-      "EvalReportView": {
-        "description": "报告全文：五层结构（layers 的键 presence 按启用的评测模式，未启用为 null）。",
-        "properties": {
-          "batch": {
-            "description": "打分批次标识（eN）",
-            "title": "Batch",
-            "type": "string"
-          },
-          "counters": {
-            "anyOf": [
-              {
-                "additionalProperties": {
-                  "type": "integer"
-                },
-                "type": "object"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "运行计数",
-            "title": "Counters"
-          },
-          "generated_at": {
-            "description": "生成时刻",
-            "title": "Generated At",
-            "type": "string"
-          },
-          "layers": {
-            "additionalProperties": true,
-            "description": "五层：ranking / dimensions / trust / badcase / reproducibility",
-            "title": "Layers",
+          "ai_dimensions": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/ItemDimensionScoreView"
+            },
+            "description": "AI 维度打分（键为字符串化批次序号）",
+            "title": "Ai Dimensions",
             "type": "object"
           },
-          "report_id": {
-            "description": "报告标识",
-            "title": "Report Id",
+          "ai_pairwise": {
+            "description": "AI 两两对比结果列表",
+            "items": {
+              "$ref": "#/components/schemas/ItemPairwiseScoreView"
+            },
+            "title": "Ai Pairwise",
+            "type": "array"
+          },
+          "captions": {
+            "additionalProperties": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "description": "各候选批次（字符串化序号）的产物文本，缺失为 null",
+            "title": "Captions",
+            "type": "object"
+          },
+          "human_dimensions": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/ItemDimensionScoreView"
+            },
+            "description": "人工维度打分（键为字符串化批次序号）",
+            "title": "Human Dimensions",
+            "type": "object"
+          },
+          "human_pairwise": {
+            "description": "人工两两对比结果列表",
+            "items": {
+              "$ref": "#/components/schemas/ItemPairwiseScoreView"
+            },
+            "title": "Human Pairwise",
+            "type": "array"
+          },
+          "item": {
+            "description": "素材主干名",
+            "title": "Item",
             "type": "string"
           },
-          "run_id": {
-            "description": "运行标识",
-            "title": "Run Id",
+          "media": {
+            "description": "媒体类型（image / video）",
+            "title": "Media",
             "type": "string"
           },
-          "status": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "运行状态",
-            "title": "Status"
+          "name": {
+            "description": "素材文件名",
+            "title": "Name",
+            "type": "string"
           }
         },
         "required": [
-          "report_id",
-          "batch",
-          "run_id",
-          "generated_at",
-          "status",
-          "layers"
+          "item",
+          "name",
+          "media",
+          "captions",
+          "ai_dimensions",
+          "human_dimensions",
+          "ai_pairwise",
+          "human_pairwise"
         ],
-        "title": "EvalReportView",
+        "title": "EvalItemSummaryView",
         "type": "object"
       },
-      "EvalRunAccepted": {
-        "description": "打分运行受理响应。",
+      "EvalRunRequest": {
+        "additionalProperties": false,
+        "description": "POST /api/workdirs/{wid}/eval/run 的可选请求体。",
         "properties": {
-          "run_id": {
-            "description": "运行标识（.dsf/eval/runs/ 下的目录名）",
-            "title": "Run Id",
-            "type": "string"
+          "force": {
+            "default": false,
+            "description": "是否强制重跑已有 AI 记录（默认 false，按增量跳过已评条目）",
+            "title": "Force",
+            "type": "boolean"
           }
         },
-        "required": [
-          "run_id"
-        ],
-        "title": "EvalRunAccepted",
+        "title": "EvalRunRequest",
         "type": "object"
       },
       "EvalRunStatusView": {
-        "description": "打分运行进度快照（轮询与 SSE 断线重连后的全量刷新同款数据）。",
+        "description": "评测运行状态（GET /eval/run 轮询与 POST /eval/run 返回）。",
         "properties": {
-          "batch": {
-            "description": "打分批次标识（eN）",
-            "title": "Batch",
-            "type": "string"
-          },
-          "counters": {
-            "additionalProperties": {
-              "type": "integer"
-            },
-            "description": "计划 / 已尝试 / 成功 / 失败 / 跳过 计数",
-            "title": "Counters",
-            "type": "object"
+          "done": {
+            "description": "已完成任务数",
+            "title": "Done",
+            "type": "integer"
           },
           "error": {
             "anyOf": [
@@ -1520,52 +1354,15 @@
                 "type": "null"
               }
             ],
-            "description": "失败原因（failed 时给）",
+            "description": "失败或中断说明",
             "title": "Error"
           },
-          "run_id": {
-            "description": "运行标识",
-            "title": "Run Id",
-            "type": "string"
+          "failed": {
+            "description": "失败任务数",
+            "title": "Failed",
+            "type": "integer"
           },
-          "status": {
-            "description": "running / completed / interrupted / failed",
-            "title": "Status",
-            "type": "string"
-          }
-        },
-        "required": [
-          "run_id",
-          "batch",
-          "status",
-          "counters"
-        ],
-        "title": "EvalRunStatusView",
-        "type": "object"
-      },
-      "EvalSamplesView": {
-        "description": "最近一次打分运行的题单与人工进度。",
-        "properties": {
-          "progress": {
-            "additionalProperties": {
-              "additionalProperties": {
-                "type": "boolean"
-              },
-              "type": "object"
-            },
-            "description": "素材主干 → {dimension, pair}：是否已有对应人工打分",
-            "title": "Progress",
-            "type": "object"
-          },
-          "random": {
-            "description": "随机抽检题单（素材主干，含定向并集视图）",
-            "items": {
-              "type": "string"
-            },
-            "title": "Random",
-            "type": "array"
-          },
-          "run_id": {
+          "finished_at": {
             "anyOf": [
               {
                 "type": "string"
@@ -1574,28 +1371,83 @@
                 "type": "null"
               }
             ],
-            "description": "运行标识；null = 还没跑过打分",
-            "title": "Run Id"
+            "description": "结束时刻（UTC ISO 8601）",
+            "title": "Finished At"
           },
-          "targeted": {
+          "started_at": {
             "anyOf": [
               {
-                "additionalProperties": true,
-                "type": "object"
+                "type": "string"
               },
               {
                 "type": "null"
               }
             ],
-            "description": "定向筛查题单（items + 挑选依据 basis）",
-            "title": "Targeted"
+            "description": "开始时刻（UTC ISO 8601）",
+            "title": "Started At"
+          },
+          "status": {
+            "description": "运行状态",
+            "enum": [
+              "idle",
+              "running",
+              "completed",
+              "interrupted",
+              "failed"
+            ],
+            "title": "Status",
+            "type": "string"
+          },
+          "total": {
+            "description": "本次计划评测任务总数",
+            "title": "Total",
+            "type": "integer"
           }
         },
         "required": [
-          "random",
-          "progress"
+          "status",
+          "total",
+          "done",
+          "failed"
         ],
-        "title": "EvalSamplesView",
+        "title": "EvalRunStatusView",
+        "type": "object"
+      },
+      "EvalSummaryView": {
+        "description": "工作目录的实时评测汇总（零快照）。",
+        "properties": {
+          "candidate_summaries": {
+            "description": "按候选批次聚合的实时指标",
+            "items": {
+              "$ref": "#/components/schemas/CandidateSummaryView"
+            },
+            "title": "Candidate Summaries",
+            "type": "array"
+          },
+          "config": {
+            "$ref": "#/components/schemas/EvalConfigPayload",
+            "description": "当前评测配置"
+          },
+          "items": {
+            "description": "逐条素材明细",
+            "items": {
+              "$ref": "#/components/schemas/EvalItemSummaryView"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "run": {
+            "$ref": "#/components/schemas/EvalRunStatusView",
+            "description": "当前运行状态"
+          }
+        },
+        "required": [
+          "config",
+          "run",
+          "candidate_summaries",
+          "items"
+        ],
+        "title": "EvalSummaryView",
         "type": "object"
       },
       "ExclusionsRequest": {
@@ -2211,6 +2063,43 @@
         "title": "InvalidFile",
         "type": "object"
       },
+      "ItemDimensionScoreView": {
+        "description": "单条素材在某批次下的维度打分详情。",
+        "properties": {
+          "reason": {
+            "description": "理由",
+            "title": "Reason",
+            "type": "string"
+          },
+          "scores": {
+            "additionalProperties": {
+              "anyOf": [
+                {
+                  "type": "boolean"
+                },
+                {
+                  "type": "integer"
+                }
+              ]
+            },
+            "description": "经当前配置投影后的维度分值",
+            "title": "Scores",
+            "type": "object"
+          },
+          "updated_at": {
+            "description": "更新时刻（UTC ISO 8601）",
+            "title": "Updated At",
+            "type": "string"
+          }
+        },
+        "required": [
+          "scores",
+          "reason",
+          "updated_at"
+        ],
+        "title": "ItemDimensionScoreView",
+        "type": "object"
+      },
       "ItemListView": {
         "description": "条目视图响应（GET items）：六个分组恒在，空组给空列表。\n\n分组键固定六个：queued / done / failed / missing（四个互斥状态位）、\nretry（叠加标记的聚合视图，条目同时留在自己的状态分组里）、\nunimported（素材级待办清单，不属于条目）。各组计数 = 该组行数。",
         "properties": {
@@ -2242,6 +2131,50 @@
           "groups"
         ],
         "title": "ItemListView",
+        "type": "object"
+      },
+      "ItemPairwiseScoreView": {
+        "description": "单条素材的一组两两对比结果（规范序 pair_a < pair_b）。",
+        "properties": {
+          "pair_a": {
+            "description": "较小批次序号",
+            "title": "Pair A",
+            "type": "integer"
+          },
+          "pair_b": {
+            "description": "较大批次序号",
+            "title": "Pair B",
+            "type": "integer"
+          },
+          "reason": {
+            "description": "理由",
+            "title": "Reason",
+            "type": "string"
+          },
+          "updated_at": {
+            "description": "更新时刻（UTC ISO 8601）",
+            "title": "Updated At",
+            "type": "string"
+          },
+          "winner": {
+            "description": "胜者",
+            "enum": [
+              "a",
+              "b",
+              "tie"
+            ],
+            "title": "Winner",
+            "type": "string"
+          }
+        },
+        "required": [
+          "pair_a",
+          "pair_b",
+          "winner",
+          "reason",
+          "updated_at"
+        ],
+        "title": "ItemPairwiseScoreView",
         "type": "object"
       },
       "ItemRowView": {
@@ -2542,9 +2475,9 @@
       },
       "ManualScoreRequest": {
         "additionalProperties": false,
-        "description": "PUT manual-scores 的请求体：追加一条人工打分（按 kind 取必填组合）。",
+        "description": "PUT /api/workdirs/{wid}/eval/manual-scores 的请求体。",
         "properties": {
-          "a_batch": {
+          "batch_seq": {
             "anyOf": [
               {
                 "type": "integer"
@@ -2553,63 +2486,52 @@
                 "type": "null"
               }
             ],
-            "description": "对比 A 侧批次序号（kind = pair 必填）",
-            "title": "A Batch"
-          },
-          "annotator": {
-            "description": "标注者标识（本地身份，匿名给个标识即可）",
-            "title": "Annotator",
-            "type": "string"
-          },
-          "b_batch": {
-            "anyOf": [
-              {
-                "type": "integer"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "对比 B 侧批次序号（kind = pair 必填）",
-            "title": "B Batch"
-          },
-          "batch": {
-            "anyOf": [
-              {
-                "type": "integer"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "被测批次序号（kind = dimension 必填）",
-            "title": "Batch"
+            "description": "被测批次序号（kind = dimension 时必填）",
+            "title": "Batch Seq"
           },
           "item": {
-            "description": "素材主干",
+            "description": "素材主干名",
             "title": "Item",
             "type": "string"
           },
           "kind": {
-            "description": "dimension = 候选 caption 的维度打分；pair = 一对候选的对比判定",
+            "description": "dimension = 单批次维度打分；pairwise = 两两对比判定",
             "enum": [
               "dimension",
-              "pair"
+              "pairwise"
             ],
             "title": "Kind",
             "type": "string"
           },
-          "reason": {
+          "pair_a": {
             "anyOf": [
               {
-                "type": "string"
+                "type": "integer"
               },
               {
                 "type": "null"
               }
             ],
-            "description": "理由；人工低分（≤2）必填，其余选填",
-            "title": "Reason"
+            "description": "对比 A 侧批次序号（kind = pairwise 时必填）",
+            "title": "Pair A"
+          },
+          "pair_b": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "对比 B 侧批次序号（kind = pairwise 时必填）",
+            "title": "Pair B"
+          },
+          "reason": {
+            "default": "",
+            "description": "打分理由（选填）",
+            "title": "Reason",
+            "type": "string"
           },
           "scores": {
             "anyOf": [
@@ -2617,10 +2539,10 @@
                 "additionalProperties": {
                   "anyOf": [
                     {
-                      "type": "integer"
+                      "type": "boolean"
                     },
                     {
-                      "type": "string"
+                      "type": "integer"
                     }
                   ]
                 },
@@ -2630,63 +2552,38 @@
                 "type": "null"
               }
             ],
-            "description": "维度名 → 分数（1–5）或「有／无」（dimension 必填）",
+            "description": "维度分值映射：score5 为 1–5 整数，binary 为布尔值（kind = dimension 时必填）",
             "title": "Scores"
           },
           "winner": {
             "anyOf": [
               {
+                "enum": [
+                  "a",
+                  "b",
+                  "tie"
+                ],
                 "type": "string"
               },
               {
                 "type": "null"
               }
             ],
-            "description": "判定结果 A / B / tie（pair 必填）",
+            "description": "对比胜者 a / b / tie（kind = pairwise 时必填）",
             "title": "Winner"
           }
         },
         "required": [
           "kind",
-          "item",
-          "annotator"
+          "item"
         ],
         "title": "ManualScoreRequest",
         "type": "object"
       },
       "ManualScoreView": {
-        "description": "一条人工打分记录（追加后回读的现状）。",
+        "description": "单条写入后的人工打分记录。",
         "properties": {
-          "a_batch": {
-            "anyOf": [
-              {
-                "type": "integer"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "A 侧批次序号（pair）",
-            "title": "A Batch"
-          },
-          "annotator": {
-            "description": "标注者标识",
-            "title": "Annotator",
-            "type": "string"
-          },
-          "b_batch": {
-            "anyOf": [
-              {
-                "type": "integer"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "B 侧批次序号（pair）",
-            "title": "B Batch"
-          },
-          "batch": {
+          "batch_seq": {
             "anyOf": [
               {
                 "type": "integer"
@@ -2696,33 +2593,50 @@
               }
             ],
             "description": "被测批次序号（dimension）",
-            "title": "Batch"
+            "title": "Batch Seq"
           },
           "item": {
-            "description": "素材主干",
+            "description": "素材主干名",
             "title": "Item",
             "type": "string"
           },
           "kind": {
-            "description": "dimension / pair",
+            "description": "记录类型",
+            "enum": [
+              "dimension",
+              "pairwise"
+            ],
             "title": "Kind",
             "type": "string"
           },
-          "reason": {
+          "pair_a": {
             "anyOf": [
               {
-                "type": "string"
+                "type": "integer"
               },
               {
                 "type": "null"
               }
             ],
-            "description": "理由",
-            "title": "Reason"
+            "description": "规范序较小批次号（pairwise）",
+            "title": "Pair A"
           },
-          "recorded_at": {
-            "description": "记录时刻（UTC ISO 8601）",
-            "title": "Recorded At",
+          "pair_b": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "规范序较大批次号（pairwise）",
+            "title": "Pair B"
+          },
+          "reason": {
+            "default": "",
+            "description": "理由",
+            "title": "Reason",
             "type": "string"
           },
           "scores": {
@@ -2731,10 +2645,10 @@
                 "additionalProperties": {
                   "anyOf": [
                     {
-                      "type": "integer"
+                      "type": "boolean"
                     },
                     {
-                      "type": "string"
+                      "type": "integer"
                     }
                   ]
                 },
@@ -2744,27 +2658,46 @@
                 "type": "null"
               }
             ],
-            "description": "维度分数（dimension）",
+            "description": "维度分值（dimension）",
             "title": "Scores"
+          },
+          "source": {
+            "description": "打分来源",
+            "enum": [
+              "ai",
+              "human"
+            ],
+            "title": "Source",
+            "type": "string"
+          },
+          "updated_at": {
+            "description": "记录时刻（UTC ISO 8601）",
+            "title": "Updated At",
+            "type": "string"
           },
           "winner": {
             "anyOf": [
               {
+                "enum": [
+                  "a",
+                  "b",
+                  "tie"
+                ],
                 "type": "string"
               },
               {
                 "type": "null"
               }
             ],
-            "description": "判定结果（pair）",
+            "description": "规范序下的胜者（pairwise）",
             "title": "Winner"
           }
         },
         "required": [
           "kind",
+          "source",
           "item",
-          "annotator",
-          "recorded_at"
+          "updated_at"
         ],
         "title": "ManualScoreView",
         "type": "object"
@@ -9668,10 +9601,10 @@
         ]
       }
     },
-    "/api/workdirs/{wid}/eval-batches": {
+    "/api/workdirs/{wid}/eval/config": {
       "get": {
-        "description": "列出工作目录全部打分批次（按序号升序，配置全文随视图携带）。",
-        "operationId": "list_eval_api_workdirs__wid__eval_batches_get",
+        "description": "读取当前工作目录的评测配置（未配置过时返回默认配置）。",
+        "operationId": "get_eval_config_api_workdirs__wid__eval_config_get",
         "parameters": [
           {
             "in": "path",
@@ -9688,133 +9621,10 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "items": {
-                    "$ref": "#/components/schemas/EvalBatchView"
-                  },
-                  "title": "Response List Eval Api Workdirs  Wid  Eval Batches Get",
-                  "type": "array"
+                  "$ref": "#/components/schemas/EvalConfigPayload"
                 }
               }
             },
-            "description": "Successful Response"
-          },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            },
-            "description": "Validation Error"
-          }
-        },
-        "summary": "列出工作目录全部打分批次",
-        "tags": [
-          "评测（打分批次）"
-        ]
-      },
-      "post": {
-        "description": "新建打分批次（保存时全量校验：规则聚合报、引用现查）。\n\n201 + Location 指向新打分批次。",
-        "operationId": "create_eval_api_workdirs__wid__eval_batches_post",
-        "parameters": [
-          {
-            "in": "path",
-            "name": "wid",
-            "required": true,
-            "schema": {
-              "title": "Wid",
-              "type": "string"
-            }
-          }
-        ],
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/EvalBatchCreateRequest"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "201": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/EvalBatchView"
-                }
-              }
-            },
-            "description": "Successful Response"
-          },
-          "400": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              },
-              "application/problem+json": {}
-            },
-            "description": "配置规则或引用不合法（problem+json: eval-config-invalid）"
-          },
-          "404": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              },
-              "application/problem+json": {}
-            },
-            "description": "wid 不存在（workdir-not-found）"
-          },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              },
-              "application/problem+json": {}
-            },
-            "description": "请求体缺必填字段（FastAPI 校验）"
-          }
-        },
-        "summary": "新建打分批次",
-        "tags": [
-          "评测（打分批次）"
-        ]
-      }
-    },
-    "/api/workdirs/{wid}/eval-batches/{eN}": {
-      "delete": {
-        "description": "删除打分批次：配置、该批次的运行记录与报告快照移入可恢复暂存。\n\n人工打分不随删（绑素材 × 批次 × 条目 × 标注者、不绑打分批次配置）；\n删前告知内容量由界面负责（列表视图即数据源）。",
-        "operationId": "delete_eval_api_workdirs__wid__eval_batches__eN__delete",
-        "parameters": [
-          {
-            "in": "path",
-            "name": "wid",
-            "required": true,
-            "schema": {
-              "title": "Wid",
-              "type": "string"
-            }
-          },
-          {
-            "in": "path",
-            "name": "eN",
-            "required": true,
-            "schema": {
-              "title": "En",
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "204": {
             "description": "Successful Response"
           },
           "404": {
@@ -9823,10 +9633,9 @@
                 "schema": {
                   "$ref": "#/components/schemas/Problem"
                 }
-              },
-              "application/problem+json": {}
+              }
             },
-            "description": "wid 或打分批次不存在（workdir-not-found / eval-batch-not-found）"
+            "description": "Not Found"
           },
           "409": {
             "content": {
@@ -9834,10 +9643,9 @@
                 "schema": {
                   "$ref": "#/components/schemas/Problem"
                 }
-              },
-              "application/problem+json": {}
+              }
             },
-            "description": "评测运行占用中（problem+json: eval-run-occupied）"
+            "description": "Conflict"
           },
           "422": {
             "content": {
@@ -9850,295 +9658,14 @@
             "description": "Validation Error"
           }
         },
-        "summary": "删除打分批次",
+        "summary": "读取当前工作目录的评测配置",
         "tags": [
-          "评测（打分批次）"
-        ]
-      },
-      "get": {
-        "description": "按序号查单个打分批次（新建 201 的 Location 指向这里）。",
-        "operationId": "get_eval_detail_api_workdirs__wid__eval_batches__eN__get",
-        "parameters": [
-          {
-            "in": "path",
-            "name": "wid",
-            "required": true,
-            "schema": {
-              "title": "Wid",
-              "type": "string"
-            }
-          },
-          {
-            "in": "path",
-            "name": "eN",
-            "required": true,
-            "schema": {
-              "title": "En",
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/EvalBatchView"
-                }
-              }
-            },
-            "description": "Successful Response"
-          },
-          "404": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              },
-              "application/problem+json": {}
-            },
-            "description": "wid 或打分批次不存在（workdir-not-found / eval-batch-not-found）"
-          },
-          "409": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              },
-              "application/problem+json": {}
-            },
-            "description": "配置文件损坏（problem+json: eval-config-corrupted）"
-          },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            },
-            "description": "Validation Error"
-          }
-        },
-        "summary": "按序号查单个打分批次",
-        "tags": [
-          "评测（打分批次）"
-        ]
-      },
-      "patch": {
-        "description": "改名称 / 描述 / 评测配置（配置全量替换，改了保存重跑即重算）。\n\n配置替换先过域校验（规则＋引用）再动名称——名称与配置分两步落盘，\n校验不过时名称也不会被半改。",
-        "operationId": "patch_eval_api_workdirs__wid__eval_batches__eN__patch",
-        "parameters": [
-          {
-            "in": "path",
-            "name": "wid",
-            "required": true,
-            "schema": {
-              "title": "Wid",
-              "type": "string"
-            }
-          },
-          {
-            "in": "path",
-            "name": "eN",
-            "required": true,
-            "schema": {
-              "title": "En",
-              "type": "string"
-            }
-          }
-        ],
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/EvalBatchUpdateRequest"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/EvalBatchView"
-                }
-              }
-            },
-            "description": "Successful Response"
-          },
-          "400": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              },
-              "application/problem+json": {}
-            },
-            "description": "配置规则或引用不合法（problem+json: eval-config-invalid）"
-          },
-          "404": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              },
-              "application/problem+json": {}
-            },
-            "description": "wid 或打分批次不存在（workdir-not-found / eval-batch-not-found）"
-          },
-          "409": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              },
-              "application/problem+json": {}
-            },
-            "description": "配置文件损坏（problem+json: eval-config-corrupted）"
-          },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              },
-              "application/problem+json": {}
-            },
-            "description": "请求体空补丁或含未声明字段（extra=forbid）"
-          }
-        },
-        "summary": "改名称 / 描述 / 评测配置",
-        "tags": [
-          "评测（打分批次）"
-        ]
-      }
-    },
-    "/api/workdirs/{wid}/eval-batches/{eN}/manual-scores": {
-      "get": {
-        "description": "读当前有效的人工打分（每键最近一条；按 kind / item / annotator 过滤）。",
-        "operationId": "get_manual_scores_api_workdirs__wid__eval_batches__eN__manual_scores_get",
-        "parameters": [
-          {
-            "in": "path",
-            "name": "wid",
-            "required": true,
-            "schema": {
-              "title": "Wid",
-              "type": "string"
-            }
-          },
-          {
-            "in": "path",
-            "name": "eN",
-            "required": true,
-            "schema": {
-              "title": "En",
-              "type": "string"
-            }
-          },
-          {
-            "in": "query",
-            "name": "kind",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "Kind"
-            }
-          },
-          {
-            "in": "query",
-            "name": "item",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "Item"
-            }
-          },
-          {
-            "in": "query",
-            "name": "annotator",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "Annotator"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "items": {
-                    "$ref": "#/components/schemas/ManualScoreView"
-                  },
-                  "title": "Response Get Manual Scores Api Workdirs  Wid  Eval Batches  En  Manual Scores Get",
-                  "type": "array"
-                }
-              }
-            },
-            "description": "Successful Response"
-          },
-          "404": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              },
-              "application/problem+json": {}
-            },
-            "description": "wid 或打分批次不存在（workdir-not-found / eval-batch-not-found）"
-          },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            },
-            "description": "Validation Error"
-          }
-        },
-        "summary": "读当前有效的人工打分",
-        "tags": [
-          "评测（打分批次）"
+          "评测"
         ]
       },
       "put": {
-        "description": "追加一条人工打分（改分＝再提交一条，读取按每键最近一条）。\n\n人工数据不绑打分批次配置（删打分批次不随删）；路径挂在打分批次下只是\n页面作用域。低分（五档 ≤2）理由必填。",
-        "operationId": "put_manual_score_api_workdirs__wid__eval_batches__eN__manual_scores_put",
+        "description": "全量保存当前工作目录的评测配置（有运行锁占用时返回 409）。",
+        "operationId": "put_eval_config_api_workdirs__wid__eval_config_put",
         "parameters": [
           {
             "in": "path",
@@ -10148,13 +9675,87 @@
               "title": "Wid",
               "type": "string"
             }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/EvalConfigPayload"
+              }
+            }
           },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EvalConfigPayload"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "全量保存当前工作目录的评测配置",
+        "tags": [
+          "评测"
+        ]
+      }
+    },
+    "/api/workdirs/{wid}/eval/manual-scores": {
+      "put": {
+        "description": "写入或覆盖单条人工打分（与 AI 后台跑批并行安全）。",
+        "operationId": "put_manual_score_api_workdirs__wid__eval_manual_scores_put",
+        "parameters": [
           {
             "in": "path",
-            "name": "eN",
+            "name": "wid",
             "required": true,
             "schema": {
-              "title": "En",
+              "title": "Wid",
               "type": "string"
             }
           }
@@ -10186,10 +9787,9 @@
                 "schema": {
                   "$ref": "#/components/schemas/Problem"
                 }
-              },
-              "application/problem+json": {}
+              }
             },
-            "description": "打分记录规则不过（problem+json: eval-config-invalid）"
+            "description": "Bad Request"
           },
           "404": {
             "content": {
@@ -10197,10 +9797,19 @@
                 "schema": {
                   "$ref": "#/components/schemas/Problem"
                 }
-              },
-              "application/problem+json": {}
+              }
             },
-            "description": "wid 或打分批次不存在（workdir-not-found / eval-batch-not-found）"
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Conflict"
           },
           "422": {
             "content": {
@@ -10213,16 +9822,16 @@
             "description": "Validation Error"
           }
         },
-        "summary": "追加一条人工打分",
+        "summary": "写入或覆盖单条人工打分",
         "tags": [
-          "评测（打分批次）"
+          "评测"
         ]
       }
     },
-    "/api/workdirs/{wid}/eval-batches/{eN}/reports": {
-      "get": {
-        "description": "报告快照列表（最新在前）。",
-        "operationId": "list_eval_reports_api_workdirs__wid__eval_batches__eN__reports_get",
+    "/api/workdirs/{wid}/eval/results": {
+      "delete": {
+        "description": "按来源清空历史评测打分记录（有运行锁占用时返回 409）。",
+        "operationId": "delete_eval_results_api_workdirs__wid__eval_results_delete",
         "parameters": [
           {
             "in": "path",
@@ -10234,11 +9843,19 @@
             }
           },
           {
-            "in": "path",
-            "name": "eN",
-            "required": true,
+            "description": "清空范围：ai / human / all",
+            "in": "query",
+            "name": "source",
+            "required": false,
             "schema": {
-              "title": "En",
+              "default": "all",
+              "description": "清空范围：ai / human / all",
+              "enum": [
+                "ai",
+                "human",
+                "all"
+              ],
+              "title": "Source",
               "type": "string"
             }
           }
@@ -10248,225 +9865,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "items": {
-                    "$ref": "#/components/schemas/EvalReportSummaryView"
-                  },
-                  "title": "Response List Eval Reports Api Workdirs  Wid  Eval Batches  En  Reports Get",
-                  "type": "array"
-                }
-              }
-            },
-            "description": "Successful Response"
-          },
-          "404": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              },
-              "application/problem+json": {}
-            },
-            "description": "wid 或打分批次不存在（workdir-not-found / eval-batch-not-found）"
-          },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            },
-            "description": "Validation Error"
-          }
-        },
-        "summary": "报告快照列表",
-        "tags": [
-          "评测（打分批次）"
-        ]
-      },
-      "post": {
-        "description": "从一次运行聚合报告快照（缺省＝最近一次运行；重出同 run_id 即覆盖）。",
-        "operationId": "create_eval_report_api_workdirs__wid__eval_batches__eN__reports_post",
-        "parameters": [
-          {
-            "in": "path",
-            "name": "wid",
-            "required": true,
-            "schema": {
-              "title": "Wid",
-              "type": "string"
-            }
-          },
-          {
-            "in": "path",
-            "name": "eN",
-            "required": true,
-            "schema": {
-              "title": "En",
-              "type": "string"
-            }
-          }
-        ],
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "anyOf": [
-                  {
-                    "$ref": "#/components/schemas/EvalReportCreateRequest"
-                  },
-                  {
-                    "type": "null"
-                  }
-                ],
-                "title": "Body"
-              }
-            }
-          }
-        },
-        "responses": {
-          "201": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/EvalReportView"
-                }
-              }
-            },
-            "description": "Successful Response"
-          },
-          "404": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              },
-              "application/problem+json": {}
-            },
-            "description": "wid / 打分批次 / 运行不存在（workdir-not-found / eval-batch-not-found / eval-run-not-found）"
-          },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              },
-              "application/problem+json": {}
-            },
-            "description": "运行不属于该打分批次（problem+json: eval-report-mismatch）"
-          }
-        },
-        "summary": "从一次运行聚合报告快照",
-        "tags": [
-          "评测（打分批次）"
-        ]
-      }
-    },
-    "/api/workdirs/{wid}/eval-batches/{eN}/reports/{rid}": {
-      "get": {
-        "description": "读一份报告快照全文（历史报告可回看、读数可复现）。",
-        "operationId": "get_eval_report_api_workdirs__wid__eval_batches__eN__reports__rid__get",
-        "parameters": [
-          {
-            "in": "path",
-            "name": "wid",
-            "required": true,
-            "schema": {
-              "title": "Wid",
-              "type": "string"
-            }
-          },
-          {
-            "in": "path",
-            "name": "eN",
-            "required": true,
-            "schema": {
-              "title": "En",
-              "type": "string"
-            }
-          },
-          {
-            "in": "path",
-            "name": "rid",
-            "required": true,
-            "schema": {
-              "title": "Rid",
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/EvalReportView"
-                }
-              }
-            },
-            "description": "Successful Response"
-          },
-          "404": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              },
-              "application/problem+json": {}
-            },
-            "description": "wid / 打分批次 / 报告不存在（workdir-not-found / eval-batch-not-found / eval-report-not-found）"
-          },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            },
-            "description": "Validation Error"
-          }
-        },
-        "summary": "读一份报告快照全文",
-        "tags": [
-          "评测（打分批次）"
-        ]
-      }
-    },
-    "/api/workdirs/{wid}/eval-batches/{eN}/runs": {
-      "post": {
-        "description": "受理一次打分运行：同步预检 + 登记注册表 + 后台线程执行，202 立即返回。\n\n预检（批次与配置可读、裁判引用现查）在受理之前完成，把能在请求内确定的\n错误同步报给客户端；跨进程的 eval 运行锁占用在后台线程抢锁时才暴露，经\nSSE / current 呈现（status=failed + 一条 failed 的 run-finished 事件）。",
-        "operationId": "start_eval_run_api_workdirs__wid__eval_batches__eN__runs_post",
-        "parameters": [
-          {
-            "in": "path",
-            "name": "wid",
-            "required": true,
-            "schema": {
-              "title": "Wid",
-              "type": "string"
-            }
-          },
-          {
-            "in": "path",
-            "name": "eN",
-            "required": true,
-            "schema": {
-              "title": "En",
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "202": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/EvalRunAccepted"
+                  "$ref": "#/components/schemas/EvalClearResultView"
                 }
               }
             },
@@ -10478,10 +9877,9 @@
                 "schema": {
                   "$ref": "#/components/schemas/Problem"
                 }
-              },
-              "application/problem+json": {}
+              }
             },
-            "description": "裁判引用不成立（problem+json: eval-config-invalid）"
+            "description": "Bad Request"
           },
           "404": {
             "content": {
@@ -10489,10 +9887,9 @@
                 "schema": {
                   "$ref": "#/components/schemas/Problem"
                 }
-              },
-              "application/problem+json": {}
+              }
             },
-            "description": "wid 或打分批次不存在（workdir-not-found / eval-batch-not-found）"
+            "description": "Not Found"
           },
           "409": {
             "content": {
@@ -10500,10 +9897,9 @@
                 "schema": {
                   "$ref": "#/components/schemas/Problem"
                 }
-              },
-              "application/problem+json": {}
+              }
             },
-            "description": "该工作目录已有打分（评测）运行（problem+json: eval-run-occupied）"
+            "description": "Conflict"
           },
           "422": {
             "content": {
@@ -10516,16 +9912,16 @@
             "description": "Validation Error"
           }
         },
-        "summary": "受理一次打分运行",
+        "summary": "按来源清空历史评测打分记录",
         "tags": [
-          "评测（打分批次）"
+          "评测"
         ]
       }
     },
-    "/api/workdirs/{wid}/eval-batches/{eN}/runs/current": {
+    "/api/workdirs/{wid}/eval/run": {
       "get": {
-        "description": "当前打分运行进度快照（轮询用）；空闲时返回 200 + null（空闲轮询合法）。",
-        "operationId": "current_eval_run_api_workdirs__wid__eval_batches__eN__runs_current_get",
+        "description": "查询当前评测运行状态（供前端轮询；孤儿 running 状态自动自愈为 interrupted）。",
+        "operationId": "get_eval_run_api_workdirs__wid__eval_run_get",
         "parameters": [
           {
             "in": "path",
@@ -10535,15 +9931,6 @@
               "title": "Wid",
               "type": "string"
             }
-          },
-          {
-            "in": "path",
-            "name": "eN",
-            "required": true,
-            "schema": {
-              "title": "En",
-              "type": "string"
-            }
           }
         ],
         "responses": {
@@ -10551,15 +9938,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "anyOf": [
-                    {
-                      "$ref": "#/components/schemas/EvalRunStatusView"
-                    },
-                    {
-                      "type": "null"
-                    }
-                  ],
-                  "title": "Response Current Eval Run Api Workdirs  Wid  Eval Batches  En  Runs Current Get"
+                  "$ref": "#/components/schemas/EvalRunStatusView"
                 }
               }
             },
@@ -10571,10 +9950,19 @@
                 "schema": {
                   "$ref": "#/components/schemas/Problem"
                 }
-              },
-              "application/problem+json": {}
+              }
             },
-            "description": "wid 或打分批次不存在（workdir-not-found / eval-batch-not-found）"
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Conflict"
           },
           "422": {
             "content": {
@@ -10587,16 +9975,14 @@
             "description": "Validation Error"
           }
         },
-        "summary": "当前打分运行进度快照",
+        "summary": "查询当前评测运行状态",
         "tags": [
-          "评测（打分批次）"
+          "评测"
         ]
-      }
-    },
-    "/api/workdirs/{wid}/eval-batches/{eN}/runs/stop": {
+      },
       "post": {
-        "description": "请求停止当前打分运行（协作取消：当前调用在安全点停下）。",
-        "operationId": "stop_eval_run_api_workdirs__wid__eval_batches__eN__runs_stop_post",
+        "description": "启动 AI 裁判评测（后台线程执行；抢到运行锁后再返回 202，冲突即刻 409）。",
+        "operationId": "start_eval_run_api_workdirs__wid__eval_run_post",
         "parameters": [
           {
             "in": "path",
@@ -10606,20 +9992,45 @@
               "title": "Wid",
               "type": "string"
             }
-          },
-          {
-            "in": "path",
-            "name": "eN",
-            "required": true,
-            "schema": {
-              "title": "En",
-              "type": "string"
-            }
           }
         ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "anyOf": [
+                  {
+                    "$ref": "#/components/schemas/EvalRunRequest"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Body"
+              }
+            }
+          }
+        },
         "responses": {
-          "204": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EvalRunStatusView"
+                }
+              }
+            },
             "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Bad Request"
           },
           "404": {
             "content": {
@@ -10627,10 +10038,19 @@
                 "schema": {
                   "$ref": "#/components/schemas/Problem"
                 }
-              },
-              "application/problem+json": {}
+              }
             },
-            "description": "该打分批次当前没有进行中的打分运行（problem+json: eval-run-not-active）"
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Conflict"
           },
           "422": {
             "content": {
@@ -10643,16 +10063,16 @@
             "description": "Validation Error"
           }
         },
-        "summary": "请求停止当前打分运行",
+        "summary": "启动 AI 裁判评测",
         "tags": [
-          "评测（打分批次）"
+          "评测"
         ]
       }
     },
-    "/api/workdirs/{wid}/eval-batches/{eN}/runs/stream": {
-      "get": {
-        "description": "SSE 业务事件流：run-started → item-updated… → run-finished（终态即关流）。",
-        "operationId": "stream_eval_run_api_workdirs__wid__eval_batches__eN__runs_stream_get",
+    "/api/workdirs/{wid}/eval/run/stop": {
+      "post": {
+        "description": "请求停止本进程中正在进行的评测运行（跨进程占用返回 409，无运行返回 404）。",
+        "operationId": "stop_eval_run_api_workdirs__wid__eval_run_stop_post",
         "parameters": [
           {
             "in": "path",
@@ -10662,13 +10082,67 @@
               "title": "Wid",
               "type": "string"
             }
+          }
+        ],
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EvalRunStatusView"
+                }
+              }
+            },
+            "description": "Successful Response"
           },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "请求停止本进程中正在进行的评测运行",
+        "tags": [
+          "评测"
+        ]
+      }
+    },
+    "/api/workdirs/{wid}/eval/summary": {
+      "get": {
+        "description": "实时计算并返回当前工作目录的评测汇总（零快照）。",
+        "operationId": "get_eval_summary_api_workdirs__wid__eval_summary_get",
+        "parameters": [
           {
             "in": "path",
-            "name": "eN",
+            "name": "wid",
             "required": true,
             "schema": {
-              "title": "En",
+              "title": "Wid",
               "type": "string"
             }
           }
@@ -10677,7 +10151,9 @@
           "200": {
             "content": {
               "application/json": {
-                "schema": {}
+                "schema": {
+                  "$ref": "#/components/schemas/EvalSummaryView"
+                }
               }
             },
             "description": "Successful Response"
@@ -10688,10 +10164,19 @@
                 "schema": {
                   "$ref": "#/components/schemas/Problem"
                 }
-              },
-              "application/problem+json": {}
+              }
             },
-            "description": "该打分批次当前没有进行中的打分运行（problem+json: eval-run-not-active）"
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Conflict"
           },
           "422": {
             "content": {
@@ -10704,72 +10189,9 @@
             "description": "Validation Error"
           }
         },
-        "summary": "SSE 业务事件流",
+        "summary": "实时计算并返回当前工作目录的评测汇总",
         "tags": [
-          "评测（打分批次）"
-        ]
-      }
-    },
-    "/api/workdirs/{wid}/eval-batches/{eN}/samples": {
-      "get": {
-        "description": "最近一次运行的题单（随机抽检／定向筛查）＋人工进度（按素材主干汇总）。\n\n没有运行过时 run_id 为 null、两份题单为空——页面据此引导先跑一次打分。",
-        "operationId": "get_eval_samples_api_workdirs__wid__eval_batches__eN__samples_get",
-        "parameters": [
-          {
-            "in": "path",
-            "name": "wid",
-            "required": true,
-            "schema": {
-              "title": "Wid",
-              "type": "string"
-            }
-          },
-          {
-            "in": "path",
-            "name": "eN",
-            "required": true,
-            "schema": {
-              "title": "En",
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/EvalSamplesView"
-                }
-              }
-            },
-            "description": "Successful Response"
-          },
-          "404": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              },
-              "application/problem+json": {}
-            },
-            "description": "wid 或打分批次不存在（workdir-not-found / eval-batch-not-found）"
-          },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            },
-            "description": "Validation Error"
-          }
-        },
-        "summary": "最近一次运行的题单",
-        "tags": [
-          "评测（打分批次）"
+          "评测"
         ]
       }
     },
