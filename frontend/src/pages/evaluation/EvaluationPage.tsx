@@ -1,12 +1,16 @@
 /**
- * 评测页（极简三标签版）：工作目录直挂 .dsf/eval/，零独立批次、零快照。
- *
- * 保留与左侧栏工作目录子列表（onSidebarSublist）的联动；页面级轮询 GET /run，
- * 运行结束后自动刷新实时汇总。
+ * 质检与评测工作台主壳层：工作目录直挂 .dsf/eval/，统一紧凑顶栏、配置弹窗、
+ * 运行态轮询、二次确认清空弹窗与大图预览，驱动「汇总概览」与「逐条质检」双视图。
  */
 
+import {
+  PlayIcon,
+  RotateCcwIcon,
+  SlidersHorizontalIcon,
+  SquareIcon,
+} from "lucide-react";
 import type { ReactElement } from "react";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   api,
   type EvalConfigPayload,
@@ -14,7 +18,13 @@ import {
   type EvalSummaryView,
   type ManualScoreRequest,
 } from "../../api";
+import { DialogShell } from "../../components/dialog-shell";
+import {
+  MediaLightbox,
+  type MediaPreviewTarget,
+} from "../../components/media-lightbox";
 import { Button } from "../../components/ui/button";
+import { Tip } from "../../components/ui/tooltip";
 import { reportError } from "../../lib/feedback";
 import type { SidebarSublistPublisher } from "../../lib/sidebar-sublist";
 import { toast } from "../../lib/toast";
@@ -23,15 +33,21 @@ import {
   readStoredString,
   writeStoredJson,
 } from "../../lib/ui-storage";
-import { EvalConfigTab } from "./EvalConfigTab";
+import { cn } from "../../lib/utils";
+import { EvalConfigDialog } from "./EvalConfigDialog";
 import { EvalManualTab } from "./EvalManualTab";
 import { EvalSummaryTab } from "./EvalSummaryTab";
-
-type WorkdirEntry = Awaited<ReturnType<typeof api.listWorkdirs>>[number];
-type BatchSummary = Awaited<ReturnType<typeof api.listBatches>>[number];
-type StrategySummary = Awaited<ReturnType<typeof api.listStrategies>>[number];
-
-type EvalTab = "config" | "summary" | "manual";
+import {
+  type BatchSummary,
+  buildConfigSummary,
+  type ClearSource,
+  type EvalView,
+  getStartAiRunDisabledReason,
+  hasAnyAiResults,
+  RUN_STATUS_LABEL,
+  type StrategySummary,
+  type WorkdirEntry,
+} from "./eval-helpers";
 
 const IDLE_RUN: EvalRunStatusView = {
   status: "idle",
@@ -52,6 +68,30 @@ const EMPTY_CONFIG: EvalConfigPayload = {
 
 const POLL_INTERVAL_MS = 1500;
 
+const CLEAR_DIALOG_META: Record<
+  ClearSource,
+  { title: string; description: string; confirmLabel: string }
+> = {
+  ai: {
+    title: "清空 AI 评测结果？",
+    description:
+      "将删除当前工作目录的全部 AI 维度打分、AI 两两对比记录与运行进度；人工质检记录和评测配置会保留。",
+    confirmLabel: "确认清空 AI",
+  },
+  human: {
+    title: "清空人工质检结果？",
+    description:
+      "将删除当前工作目录的全部人工维度打分与人工两两对比记录；AI 评测结果和评测配置会保留。",
+    confirmLabel: "确认清空人工",
+  },
+  all: {
+    title: "清空全部评测结果？",
+    description:
+      "将删除当前工作目录的全部 AI 与人工评测记录并重置运行状态；评测配置与打标批次产物不受影响。",
+    confirmLabel: "确认清空全部",
+  },
+};
+
 export function EvaluationPage({
   onSidebarSublist,
 }: {
@@ -63,7 +103,7 @@ export function EvaluationPage({
     readStoredString(EVAL_WORKDIR_KEY),
   );
   const [loadingWorkdirs, setLoadingWorkdirs] = useState(true);
-  const [tab, setTab] = useState<EvalTab>("summary");
+  const [view, setView] = useState<EvalView>("overview");
 
   const [batches, setBatches] = useState<BatchSummary[]>([]);
   const [strategies, setStrategies] = useState<StrategySummary[]>([]);
@@ -72,8 +112,14 @@ export function EvaluationPage({
   const [summary, setSummary] = useState<EvalSummaryView | null>(null);
   const [busy, setBusy] = useState(false);
 
+  const [configOpen, setConfigOpen] = useState(false);
+  const [clearTarget, setClearTarget] = useState<ClearSource | null>(null);
+  const [lightboxTarget, setLightboxTarget] = useState<MediaPreviewTarget | null>(null);
+
   const prevStatusRef = useRef<EvalRunStatusView["status"]>("idle");
   const loadSeqRef = useRef(0);
+  const selectedWidRef = useRef<string | null>(selectedWid);
+  selectedWidRef.current = selectedWid;
 
   const loadWorkdirs = useCallback(async () => {
     setLoadingWorkdirs(true);
@@ -142,8 +188,13 @@ export function EvaluationPage({
     }
   }, []);
 
+  // 切换工作目录时重置弹层与上下文状态，并取消过期请求
   useEffect(() => {
     if (!selectedWid) return;
+    setSummary(null);
+    setConfigOpen(false);
+    setClearTarget(null);
+    setLightboxTarget(null);
     void loadEvalData(selectedWid);
   }, [selectedWid, loadEvalData]);
 
@@ -155,12 +206,12 @@ export function EvaluationPage({
     const timer = window.setInterval(async () => {
       try {
         const next = await api.getEvalRun(wid);
-        if (cancelled) return;
+        if (cancelled || selectedWidRef.current !== wid) return;
         setRun(next);
         if (prevStatusRef.current === "running" && next.status !== "running") {
           prevStatusRef.current = next.status;
           const nextSummary = await api.getEvalSummary(wid);
-          if (cancelled) return;
+          if (cancelled || selectedWidRef.current !== wid) return;
           setSummary(nextSummary);
         }
       } catch {
@@ -173,34 +224,42 @@ export function EvaluationPage({
     };
   }, [selectedWid, run.status]);
 
-  const handleSaveConfig = async (next: EvalConfigPayload) => {
-    if (!selectedWid) return;
+  const handleSaveConfig = async (next: EvalConfigPayload): Promise<boolean> => {
+    const wid = selectedWidRef.current;
+    if (!wid) return false;
     setBusy(true);
     try {
-      const saved = await api.saveEvalConfig(selectedWid, next);
+      const saved = await api.saveEvalConfig(wid, next);
+      if (selectedWidRef.current !== wid) return false;
       setConfig(saved);
-      const nextSummary = await api.getEvalSummary(selectedWid);
+      const nextSummary = await api.getEvalSummary(wid);
+      if (selectedWidRef.current !== wid) return false;
       setSummary(nextSummary);
       toast("评测配置已保存");
+      return true;
     } catch (err) {
       reportError(err);
+      return false;
     } finally {
       setBusy(false);
     }
   };
 
   const handleStartRun = async (force: boolean) => {
-    if (!selectedWid) return;
+    const wid = selectedWidRef.current;
+    if (!wid) return;
     setBusy(true);
     try {
-      const next = await api.startEvalRun(selectedWid, { force });
+      const next = await api.startEvalRun(wid, { force });
+      if (selectedWidRef.current !== wid) return;
       setRun(next);
       prevStatusRef.current = next.status;
       if (next.status !== "running") {
-        const nextSummary = await api.getEvalSummary(selectedWid);
+        const nextSummary = await api.getEvalSummary(wid);
+        if (selectedWidRef.current !== wid) return;
         setSummary(nextSummary);
       }
-      toast("AI 评测已启动");
+      toast(force ? "已启动强制重跑" : "AI 评测已启动");
     } catch (err) {
       reportError(err);
     } finally {
@@ -209,10 +268,12 @@ export function EvaluationPage({
   };
 
   const handleStopRun = async () => {
-    if (!selectedWid) return;
+    const wid = selectedWidRef.current;
+    if (!wid) return;
     setBusy(true);
     try {
-      const next = await api.stopEvalRun(selectedWid);
+      const next = await api.stopEvalRun(wid);
+      if (selectedWidRef.current !== wid) return;
       setRun(next);
       toast("已发送停止信号");
     } catch (err) {
@@ -222,15 +283,20 @@ export function EvaluationPage({
     }
   };
 
-  const handleClearResults = async (source: "ai" | "human" | "all") => {
-    if (!selectedWid) return;
+  const handleConfirmClear = async () => {
+    const wid = selectedWidRef.current;
+    const source = clearTarget;
+    if (!wid || !source) return;
     setBusy(true);
     try {
-      const res = await api.clearEvalResults(selectedWid, source);
-      const nextSummary = await api.getEvalSummary(selectedWid);
+      const res = await api.clearEvalResults(wid, source);
+      if (selectedWidRef.current !== wid) return;
+      const nextSummary = await api.getEvalSummary(wid);
+      if (selectedWidRef.current !== wid) return;
       setSummary(nextSummary);
       setRun(nextSummary.run);
       prevStatusRef.current = nextSummary.run.status;
+      setClearTarget(null);
       toast(`已清空 ${res.removed} 条评测记录`);
     } catch (err) {
       reportError(err);
@@ -240,11 +306,14 @@ export function EvaluationPage({
   };
 
   const handleSubmitManualScore = async (payload: ManualScoreRequest) => {
-    if (!selectedWid) return;
+    const wid = selectedWidRef.current;
+    if (!wid) return;
     setBusy(true);
     try {
-      await api.putManualScore(selectedWid, payload);
-      const nextSummary = await api.getEvalSummary(selectedWid);
+      await api.putManualScore(wid, payload);
+      if (selectedWidRef.current !== wid) return;
+      const nextSummary = await api.getEvalSummary(wid);
+      if (selectedWidRef.current !== wid) return;
       setSummary(nextSummary);
       toast("人工打分已保存");
     } catch (err) {
@@ -255,6 +324,21 @@ export function EvaluationPage({
   };
 
   const selectedWorkdir = workdirs.find((w) => w.id === selectedWid) ?? null;
+  const configSummary = useMemo(
+    () => buildConfigSummary(config, strategies),
+    [config, strategies],
+  );
+  const startDisabledReason = useMemo(
+    () => getStartAiRunDisabledReason(config),
+    [config],
+  );
+  const isRunning = run.status === "running";
+  const showForceRerun = useMemo(
+    () => !isRunning && hasAnyAiResults(summary, run),
+    [isRunning, summary, run],
+  );
+  const runPercent =
+    run.total > 0 ? Math.min(100, Math.round((run.done / run.total) * 100)) : 0;
 
   if (loadingWorkdirs) {
     return <div className="p-6 text-t-sm text-text-3">正在加载工作目录…</div>;
@@ -268,70 +352,209 @@ export function EvaluationPage({
     );
   }
 
+  const clearMeta = clearTarget ? CLEAR_DIALOG_META[clearTarget] : null;
+
   return (
-    <div className="flex h-full flex-col overflow-hidden">
-      <header className="flex flex-wrap items-center justify-between gap-3 border-b border-border bg-card px-6 py-3">
-        <div>
-          <h2 className="text-t-lg font-medium text-text-1">
-            {selectedWorkdir.title} · 评测
+    <div className="flex h-full min-h-0 flex-col bg-background lg:overflow-hidden">
+      {/* 统一紧凑顶栏 */}
+      <header className="flex shrink-0 flex-wrap items-center justify-between gap-x-4 gap-y-2 border-b border-border bg-card px-5 py-2.5">
+        {/* 左区：工作目录名 + 配置摘要胶囊 + 运行状态/进度 */}
+        <div className="flex min-w-0 flex-wrap items-center gap-2.5">
+          <h2 className="truncate text-t-lg font-medium text-text-1">
+            {selectedWorkdir.title}
           </h2>
-          <p className="text-t-xs text-text-3">{selectedWorkdir.path}</p>
+
+          {configSummary ? (
+            <span className="inline-flex items-center rounded-full border border-border bg-n-50 px-2.5 py-0.5 text-t-xs text-text-2">
+              {configSummary}
+            </span>
+          ) : (
+            <span className="inline-flex items-center rounded-full border border-warn-bd bg-warn-bg px-2.5 py-0.5 text-t-xs font-medium text-warn-ink">
+              未配置评测方案
+            </span>
+          )}
+
+          {isRunning ? (
+            <div className="inline-flex items-center gap-2 rounded-full border border-info-bd bg-info-bg px-2.5 py-0.5 text-t-xs text-info-ink">
+              <span className="size-1.5 animate-pulse rounded-full bg-info-dot" />
+              <span>
+                评测中 {run.done}/{run.total}
+              </span>
+              <span className="h-1.5 w-14 overflow-hidden rounded-full bg-info-bd/60">
+                <span
+                  className="block h-full rounded-full bg-info-ink transition-[width] duration-300"
+                  style={{ width: `${runPercent}%` }}
+                />
+              </span>
+            </div>
+          ) : run.status !== "idle" ? (
+            <Tip label={run.error ?? ""}>
+              <span
+                className={cn(
+                  "inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-t-xs font-medium",
+                  run.status === "completed" && "border-ok-bd bg-ok-bg text-ok-ink",
+                  run.status === "interrupted" &&
+                    "border-warn-bd bg-warn-bg text-warn-ink",
+                  run.status === "failed" && "border-bad-bd bg-bad-bg text-bad-ink",
+                )}
+              >
+                {RUN_STATUS_LABEL[run.status]}
+                {run.failed > 0 ? ` · 失败 ${run.failed}` : ""}
+              </span>
+            </Tip>
+          ) : null}
         </div>
 
-        <nav className="flex items-center gap-1" aria-label="评测视图切换">
-          {(
-            [
-              ["config", "配置"],
-              ["summary", "运行与汇总"],
-              ["manual", "人工质检"],
-            ] as const
-          ).map(([key, label]) => (
+        {/* 右区：分段视图切换 + 评测配置 + 启动/停止 AI 评测 */}
+        <div className="flex flex-wrap items-center gap-2">
+          <div
+            role="tablist"
+            aria-label="评测视图切换"
+            className="inline-flex items-center rounded-md border border-border bg-muted p-0.5"
+          >
+            {(
+              [
+                ["overview", "汇总概览"],
+                ["inspect", "逐条质检"],
+              ] as const
+            ).map(([key, label]) => {
+              const active = view === key;
+              return (
+                <button
+                  key={key}
+                  type="button"
+                  role="tab"
+                  aria-selected={active}
+                  onClick={() => setView(key)}
+                  className={cn(
+                    "h-(--h-sm) rounded px-3 text-t-sm font-medium transition-colors",
+                    active
+                      ? "bg-card text-text-1 shadow-xs"
+                      : "text-text-3 hover:text-text-1",
+                  )}
+                >
+                  {label}
+                </button>
+              );
+            })}
+          </div>
+
+          <Button
+            type="button"
+            variant="outline"
+            size="default"
+            onClick={() => setConfigOpen(true)}
+          >
+            <SlidersHorizontalIcon aria-hidden="true" />
+            评测配置
+          </Button>
+
+          {isRunning ? (
             <Button
-              key={key}
               type="button"
-              size="sm"
-              variant={tab === key ? "default" : "ghost"}
-              onClick={() => setTab(key)}
+              variant="danger-text"
+              size="default"
+              disabled={busy}
+              onClick={() => void handleStopRun()}
             >
-              {label}
+              <SquareIcon aria-hidden="true" />
+              停止评测
             </Button>
-          ))}
-        </nav>
+          ) : (
+            <div className="inline-flex items-center gap-1.5">
+              <Tip label={startDisabledReason ?? ""}>
+                <Button
+                  type="button"
+                  size="default"
+                  disabled={busy || startDisabledReason !== null}
+                  onClick={() => void handleStartRun(false)}
+                >
+                  <PlayIcon aria-hidden="true" />
+                  启动 AI 评测
+                </Button>
+              </Tip>
+              {showForceRerun ? (
+                <Tip
+                  label={startDisabledReason ?? "忽略已有缓存，强制重跑全部 AI 评测"}
+                >
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="icon"
+                    aria-label="强制重跑"
+                    disabled={busy || startDisabledReason !== null}
+                    onClick={() => void handleStartRun(true)}
+                  >
+                    <RotateCcwIcon aria-hidden="true" />
+                  </Button>
+                </Tip>
+              ) : null}
+            </div>
+          )}
+        </div>
       </header>
 
-      <main className="flex-1 overflow-y-auto p-6">
-        {tab === "config" ? (
-          <EvalConfigTab
-            config={config}
-            batches={batches}
-            strategies={strategies}
-            disabled={run.status === "running"}
-            saving={busy}
-            onSave={handleSaveConfig}
-          />
-        ) : null}
-
-        {tab === "summary" ? (
+      {/* 主内容区 */}
+      <main className="min-h-0 flex-1 overflow-y-auto p-6">
+        {view === "overview" ? (
           <EvalSummaryTab
             run={run}
             summary={summary}
             busy={busy}
             onStart={handleStartRun}
             onStop={handleStopRun}
-            onClear={handleClearResults}
+            onClear={async (source) => {
+              setClearTarget(source);
+            }}
             onRefresh={() => loadEvalData(selectedWorkdir.id)}
           />
-        ) : null}
-
-        {tab === "manual" ? (
+        ) : (
           <EvalManualTab
             config={config}
             items={summary?.items ?? []}
             saving={busy}
             onSubmitScore={handleSubmitManualScore}
           />
-        ) : null}
+        )}
       </main>
+
+      {/* 评测配置弹窗 */}
+      <EvalConfigDialog
+        open={configOpen}
+        onOpenChange={setConfigOpen}
+        config={config}
+        batches={batches}
+        strategies={strategies}
+        disabled={isRunning}
+        saving={busy}
+        onSave={handleSaveConfig}
+      />
+
+      {/* 清空评测结果二次确认弹窗 */}
+      <DialogShell
+        open={clearTarget !== null}
+        onOpenChange={(open) => {
+          if (!open && !busy) setClearTarget(null);
+        }}
+        title={clearMeta?.title}
+        description={clearMeta?.description}
+        hardWarn="高风险操作"
+        note="此操作不可撤销"
+        initialFocus="cancel"
+        flight={busy}
+        cancel={{
+          label: "取消",
+          onClick: () => setClearTarget(null),
+        }}
+        confirm={{
+          label: clearMeta?.confirmLabel ?? "确认清空",
+          variant: "danger-text",
+          onClick: () => void handleConfirmClear(),
+        }}
+      />
+
+      {/* 媒体全屏预览浮层 */}
+      <MediaLightbox target={lightboxTarget} onClose={() => setLightboxTarget(null)} />
     </div>
   );
 }
