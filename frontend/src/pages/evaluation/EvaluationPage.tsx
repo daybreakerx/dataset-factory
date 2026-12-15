@@ -36,7 +36,7 @@ import {
 import { cn } from "../../lib/utils";
 import { EvalConfigDialog } from "./EvalConfigDialog";
 import { EvalManualTab } from "./EvalManualTab";
-import { EvalSummaryTab } from "./EvalSummaryTab";
+import { EvalOverviewView } from "./EvalOverviewView";
 import {
   type BatchSummary,
   buildConfigSummary,
@@ -104,6 +104,7 @@ export function EvaluationPage({
   );
   const [loadingWorkdirs, setLoadingWorkdirs] = useState(true);
   const [view, setView] = useState<EvalView>("overview");
+  const [selectedItemKey, setSelectedItemKey] = useState<string | null>(null);
 
   const [batches, setBatches] = useState<BatchSummary[]>([]);
   const [strategies, setStrategies] = useState<StrategySummary[]>([]);
@@ -192,6 +193,7 @@ export function EvaluationPage({
   useEffect(() => {
     if (!selectedWid) return;
     setSummary(null);
+    setSelectedItemKey(null);
     setConfigOpen(false);
     setClearTarget(null);
     setLightboxTarget(null);
@@ -321,6 +323,11 @@ export function EvaluationPage({
     } finally {
       setBusy(false);
     }
+  };
+
+  const handleJumpToInspect = (itemKey: string) => {
+    setSelectedItemKey(itemKey);
+    setView("inspect");
   };
 
   const selectedWorkdir = workdirs.find((w) => w.id === selectedWid) ?? null;
@@ -497,19 +504,20 @@ export function EvaluationPage({
       {/* 主内容区 */}
       <main className="min-h-0 flex-1 overflow-y-auto p-6">
         {view === "overview" ? (
-          <EvalSummaryTab
+          <EvalOverviewView
+            wid={selectedWorkdir.id}
+            config={config}
             run={run}
             summary={summary}
             busy={busy}
-            onStart={handleStartRun}
-            onStop={handleStopRun}
-            onClear={async (source) => {
-              setClearTarget(source);
-            }}
-            onRefresh={() => loadEvalData(selectedWorkdir.id)}
+            onOpenConfig={() => setConfigOpen(true)}
+            onSelectItem={handleJumpToInspect}
+            onRequestClear={(source) => setClearTarget(source)}
+            onRefresh={() => void loadEvalData(selectedWorkdir.id)}
           />
         ) : (
           <EvalManualTab
+            key={selectedItemKey ?? "default"}
             config={config}
             items={summary?.items ?? []}
             saving={busy}
