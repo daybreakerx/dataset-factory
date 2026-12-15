@@ -12,6 +12,7 @@ import { api } from "../../api";
 import type { components } from "../../api-types.gen";
 import { Button } from "../../components/ui/button";
 import { reportError } from "../../lib/feedback";
+import type { SidebarSublistPublisher } from "../../lib/sidebar-sublist";
 import { toast } from "../../lib/toast";
 import { cn } from "../../lib/utils";
 import {
@@ -43,7 +44,12 @@ interface SettingsTarget {
   batchId: string | null;
 }
 
-export function EvaluationPage(): ReactElement {
+export function EvaluationPage({
+  onSidebarSublist,
+}: {
+  /** 左侧栏下半区上下文子列表发布器。 */
+  onSidebarSublist?: SidebarSublistPublisher;
+} = {}): ReactElement {
   const [view, setView] = useState<EvalView>("overview");
   const [settingsTarget, setSettingsTarget] = useState<SettingsTarget | null>(null);
   const [busy, setBusy] = useState(false);
@@ -74,6 +80,40 @@ export function EvaluationPage(): ReactElement {
     selectedBatch,
   } = useEvalWorkdirs();
   const wid = selection?.workdirId ?? null;
+
+  useEffect(() => {
+    if (!onSidebarSublist) return;
+    onSidebarSublist({
+      title: "工作目录",
+      items: workdirs.map((wd) => {
+        const active = selection?.workdirId === wd.id;
+        return {
+          id: wd.id,
+          label: wd.title,
+          subtitle: wd.error ? "读取失败" : `${wd.batches.length} 批次`,
+          active,
+          bad: Boolean(wd.error),
+          onSelect: () => {
+            if (active) return;
+            const target = wd.batches[0];
+            if (target) {
+              setSelection({ workdirId: wd.id, batchId: target.id });
+            }
+          },
+        };
+      }),
+      loading,
+      error: loadError,
+      emptyText: "还没有工作目录",
+    });
+  }, [
+    onSidebarSublist,
+    workdirs,
+    selection?.workdirId,
+    loading,
+    loadError,
+    setSelection,
+  ]);
 
   const overview = useEvalOverviewData(wid, selectedBatch, dataRevision);
   const { data } = overview;

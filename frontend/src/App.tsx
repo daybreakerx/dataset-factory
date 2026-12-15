@@ -10,6 +10,7 @@ import { UnsavedConfirmDialog } from "./components/unsaved-confirm-dialog";
 import { useMediaQuery } from "./hooks/use-media-query";
 import { usePersistedState } from "./hooks/use-persisted-state";
 import { useTheme } from "./hooks/use-theme";
+import type { SidebarSublistSpec } from "./lib/sidebar-sublist";
 import {
   isShellPage,
   type SettingsSection,
@@ -54,6 +55,18 @@ export function App(): ReactElement {
     isSettingsSection,
   );
   const [workPage, setWorkPage] = useState<PageKey>("prompts");
+  // 按页隔离的左侧栏下半区上下文子列表：各页在 Activity 保活下各自维护，互不覆盖。
+  const [sublists, setSublists] = useState<
+    Partial<Record<ShellPage, SidebarSublistSpec | null>>
+  >({});
+  const handleSublistChange = useCallback(
+    (targetPage: ShellPage, spec: SidebarSublistSpec | null) => {
+      setSublists((previous) =>
+        previous[targetPage] === spec ? previous : { ...previous, [targetPage]: spec },
+      );
+    },
+    [],
+  );
   // 窄桌面（768–1023）断点形态：侧栏自动收起为图标条（两栏保持）——响应式顺序
   // 「缩窄先收侧栏、再变上下布局」（稿侧 §21 同口径）。
   // 合成值不落盘：进入区间即收起，离开后恢复用户自己的折叠偏好。
@@ -148,7 +161,9 @@ export function App(): ReactElement {
         ]
       : page === "labeling"
         ? "打标"
-        : "策略";
+        : page === "evaluation"
+          ? "评测"
+          : "策略";
 
   const sidebarProps = {
     page,
@@ -158,6 +173,7 @@ export function App(): ReactElement {
     settingsSection,
     mode,
     settingsDirty,
+    sublist: page === "settings" ? null : (sublists[page] ?? null),
     setPage,
     setCollapsed,
     setNavigationOpen,
@@ -218,6 +234,7 @@ export function App(): ReactElement {
               onOpenWorkbench={() => setPage("prompts")}
               onSettingsDirtyChange={setSettingsDirty}
               onRegisterActions={bindSettingsActions}
+              onSublistChange={handleSublistChange}
             />
           </ChatSessionProvider>
         </main>

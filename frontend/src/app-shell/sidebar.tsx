@@ -1,5 +1,5 @@
 /**
- * 导航侧栏（壳层件）：可折叠侧栏——主导航、设置模式导航与全局操作脚注。
+ * 导航侧栏（壳层件）：可折叠侧栏——主导航、上下文子列表、设置模式导航与全局操作脚注。
  * 桌面常驻与窄屏抽屉共用同一形态（App.tsx 两处实例化）；外壳状态（页面 / 折叠 /
  * 设置节 / 主题）是两实例必须共享的壳级状态，故由 App 持有、经 props 下传。
  */
@@ -12,6 +12,7 @@ import {
   FolderInputIcon,
   PanelLeftCloseIcon,
   PanelLeftOpenIcon,
+  PlusIcon,
   SettingsIcon,
   TagsIcon,
   UnplugIcon,
@@ -21,6 +22,7 @@ import { ShutdownButton } from "../components/shutdown-button";
 import { ThemeToggle } from "../components/theme-toggle";
 import { Tip, Tooltip, TooltipContent, TooltipTrigger } from "../components/ui/tooltip";
 import type { ThemeMode } from "../hooks/use-theme";
+import type { SidebarSublistSpec } from "../lib/sidebar-sublist";
 import type { SettingsSection, ShellPage } from "../lib/ui-storage";
 import { cn } from "../lib/utils";
 import logo from "../logo-speed-d.png";
@@ -67,6 +69,8 @@ interface SidebarProps {
   mode: ThemeMode;
   /** 设置页两面板有未保存修改（壳层上提）：关机确认弹窗 dirty 态的警告行判据。 */
   settingsDirty?: boolean;
+  /** 当前工作页发布的下半区上下文子列表（折叠态与设置页不展示）。 */
+  sublist?: SidebarSublistSpec | null;
   setPage: Dispatch<SetStateAction<ShellPage>>;
   setCollapsed: Dispatch<SetStateAction<boolean>>;
   setNavigationOpen: Dispatch<SetStateAction<boolean>>;
@@ -75,7 +79,7 @@ interface SidebarProps {
   openSettings: () => void;
 }
 
-/** 可折叠侧栏：品牌区、导航区（工作台分组 / 设置节）与全局操作脚注。 */
+/** 可折叠侧栏：品牌区、上下分区导航区（主导航 + 上下文子列表 / 设置节）与全局操作脚注。 */
 export function Sidebar({
   page,
   workPage,
@@ -86,6 +90,7 @@ export function Sidebar({
   settingsSection,
   mode,
   settingsDirty = false,
+  sublist = null,
   setPage,
   setCollapsed,
   setNavigationOpen,
@@ -93,6 +98,8 @@ export function Sidebar({
   setMode,
   openSettings,
 }: SidebarProps): ReactElement {
+  const showSublist = !collapsed && page !== "settings" && sublist !== null;
+
   return (
     <aside
       data-testid="sidebar"
@@ -104,7 +111,7 @@ export function Sidebar({
       {page !== "settings" && (
         <div
           className={cn(
-            "flex items-center gap-3 px-4 pt-4 pb-3",
+            "flex shrink-0 items-center gap-3 px-4 pt-4 pb-3",
             collapsed && "justify-center",
           )}
         >
@@ -173,9 +180,9 @@ export function Sidebar({
         </div>
       )}
 
-      <nav className="flex-1 overflow-y-auto overflow-x-hidden px-3 py-1">
+      <nav className="flex min-h-0 flex-1 flex-col overflow-hidden px-3 py-1">
         {page === "settings" ? (
-          <>
+          <div className="min-h-0 flex-1 overflow-y-auto overflow-x-hidden">
             <button
               type="button"
               aria-label="返回工作区"
@@ -222,56 +229,170 @@ export function Sidebar({
                 </li>
               ))}
             </ul>
-          </>
+          </div>
         ) : (
-          NAV_GROUPS.map((group) => (
-            <div key={group.title}>
-              {!collapsed && (
-                <p className="px-2 pt-4 pb-1 text-t-sm font-medium text-text-3">
-                  {group.title}
-                </p>
+          <>
+            <div
+              className={cn(
+                "shrink-0",
+                !showSublist && "min-h-0 flex-1 overflow-y-auto overflow-x-hidden",
               )}
-              {collapsed && <div className="mx-1 my-3 h-px bg-n-400" />}
-              <ul className="space-y-1">
-                {group.items.map((item) => {
-                  const active = page === item.key;
-                  return (
-                    <li key={item.key}>
+            >
+              {NAV_GROUPS.map((group) => (
+                <div key={group.title}>
+                  {!collapsed && (
+                    <p className="px-2 pt-3 pb-1 text-t-sm font-medium text-text-3">
+                      {group.title}
+                    </p>
+                  )}
+                  {collapsed && <div className="mx-1 my-3 h-px bg-n-400" />}
+                  <ul className="space-y-1">
+                    {group.items.map((item) => {
+                      const active = page === item.key;
+                      return (
+                        <li key={item.key}>
+                          <button
+                            type="button"
+                            aria-label={item.label}
+                            aria-current={active ? "page" : undefined}
+                            onClick={() => {
+                              setPage(item.key);
+                              setNavigationOpen(false);
+                            }}
+                            className={cn(
+                              "flex h-(--h-md) w-full items-center gap-3 rounded-md px-3 transition-colors duration-(--dur-1)",
+                              collapsed && "justify-center px-0",
+                              active
+                                ? "bg-nav-active font-medium text-text-1"
+                                : "text-text-3 hover:bg-accent hover:text-text-1",
+                            )}
+                          >
+                            <item.icon className="size-(--icon-md) shrink-0" />
+                            {!collapsed && (
+                              <Tip label={item.label}>
+                                <span className="truncate">{item.label}</span>
+                              </Tip>
+                            )}
+                          </button>
+                        </li>
+                      );
+                    })}
+                  </ul>
+                </div>
+              ))}
+            </div>
+
+            {showSublist && (
+              <section
+                aria-label={sublist.title}
+                data-testid="sidebar-sublist"
+                className="mt-3 flex min-h-0 flex-1 flex-col border-t border-border/70 pt-2.5"
+              >
+                <div className="mb-1 flex shrink-0 items-center justify-between gap-2 px-2">
+                  <span className="truncate text-t-xs font-medium text-text-3">
+                    {sublist.title}
+                  </span>
+                  {sublist.newAction && (
+                    <Tip label={sublist.newAction.label}>
                       <button
                         type="button"
-                        aria-label={item.label}
-                        aria-current={active ? "page" : undefined}
+                        aria-label={sublist.newAction.label}
+                        disabled={sublist.newAction.disabled}
                         onClick={() => {
-                          setPage(item.key);
+                          sublist.newAction?.onClick();
                           setNavigationOpen(false);
                         }}
-                        className={cn(
-                          "flex h-(--h-md) w-full items-center gap-3 rounded-md px-3 transition-colors duration-(--dur-1)",
-                          collapsed && "justify-center px-0",
-                          active
-                            ? "bg-nav-active font-medium text-text-1"
-                            : "text-text-3 hover:bg-accent hover:text-text-1",
-                        )}
+                        className="flex size-6 shrink-0 items-center justify-center rounded-md text-text-3 transition-colors duration-(--dur-1) hover:bg-accent hover:text-text-1 disabled:pointer-events-none disabled:opacity-40"
                       >
-                        <item.icon className="size-(--icon-md) shrink-0" />
-                        {!collapsed && (
-                          <Tip label={item.label}>
-                            <span className="truncate">{item.label}</span>
-                          </Tip>
-                        )}
+                        <PlusIcon className="size-3.5" />
                       </button>
-                    </li>
-                  );
-                })}
-              </ul>
-            </div>
-          ))
+                    </Tip>
+                  )}
+                </div>
+
+                <div className="min-h-0 flex-1 overflow-y-auto overflow-x-hidden pb-2">
+                  {sublist.loading && sublist.items.length === 0 ? (
+                    <p className="px-2 py-2 text-t-xs text-text-4">正在读取…</p>
+                  ) : sublist.error ? (
+                    <p className="px-2 py-2 text-t-xs text-bad-ink">{sublist.error}</p>
+                  ) : sublist.items.length === 0 ? (
+                    <p className="px-2 py-2 text-t-xs text-text-4">
+                      {sublist.emptyText}
+                    </p>
+                  ) : (
+                    <ul className="space-y-0.5">
+                      {sublist.items.map((item) => (
+                        <li
+                          key={item.id}
+                          className={cn(
+                            "group flex min-w-0 items-center gap-1 rounded-md transition-colors duration-(--dur-1)",
+                            item.active
+                              ? "bg-nav-active text-text-1"
+                              : "text-text-2 hover:bg-accent hover:text-text-1",
+                          )}
+                        >
+                          <button
+                            type="button"
+                            aria-current={item.active ? "true" : undefined}
+                            disabled={item.disabled}
+                            onClick={() => {
+                              item.onSelect();
+                              setNavigationOpen(false);
+                            }}
+                            className="flex min-w-0 flex-1 flex-col items-start px-2.5 py-1.5 text-left disabled:pointer-events-none disabled:opacity-50"
+                          >
+                            <Tip label={item.label}>
+                              <span
+                                className={cn(
+                                  "block w-full truncate text-t-sm leading-snug",
+                                  item.active && "font-medium text-text-1",
+                                  item.bad && "text-bad-ink",
+                                )}
+                              >
+                                {item.label}
+                              </span>
+                            </Tip>
+                            {item.subtitle && (
+                              <span
+                                className={cn(
+                                  "block w-full truncate text-t-xs leading-tight tabular-nums",
+                                  item.bad ? "text-bad-ink/80" : "text-text-4",
+                                )}
+                              >
+                                {item.subtitle}
+                              </span>
+                            )}
+                          </button>
+                          {item.action && (
+                            <Tip label={item.action.label}>
+                              <button
+                                type="button"
+                                aria-label={item.action.label}
+                                onClick={(event) => {
+                                  event.stopPropagation();
+                                  item.action?.onClick();
+                                  setNavigationOpen(false);
+                                }}
+                                className="mr-1 flex size-6 shrink-0 items-center justify-center rounded-md text-text-3 opacity-0 transition-opacity duration-(--dur-1) hover:bg-card/80 hover:text-text-1 group-hover:opacity-100 group-focus-within:opacity-100"
+                              >
+                                <SettingsIcon className="size-3.5" />
+                              </button>
+                            </Tip>
+                          )}
+                        </li>
+                      ))}
+                    </ul>
+                  )}
+                </div>
+              </section>
+            )}
+          </>
         )}
       </nav>
 
       <div
         className={cn(
-          "flex items-center gap-2 border-t border-border p-3 text-t-xs text-text-4",
+          "flex shrink-0 items-center gap-2 border-t border-border p-3 text-t-xs text-text-4",
           collapsed ? "flex-col" : "px-4",
         )}
       >

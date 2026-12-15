@@ -15,6 +15,7 @@ import {
 import { Tip } from "../../../components/ui/tooltip";
 import { UnsavedConfirmDialog } from "../../../components/unsaved-confirm-dialog";
 import { reportError } from "../../../lib/feedback";
+import type { SidebarSublistPublisher } from "../../../lib/sidebar-sublist";
 import {
   isStrategySelection,
   readStoredJson,
@@ -41,6 +42,7 @@ export function StrategyToolbar({
   pendingSwitch,
   onPendingSwitchHandled,
   onEndpointSaveError,
+  onSidebarSublist,
 }: {
   references: References;
   prompts: PromptInfo[];
@@ -65,6 +67,7 @@ export function StrategyToolbar({
   /** 选端点触发的自动保存失败落点：
    *  文字落右栏对话头行 chip 右侧槽；空串＝清（下一次保存成功即清）。 */
   onEndpointSaveError: (text: string) => void;
+  onSidebarSublist?: SidebarSublistPublisher;
 }): ReactElement {
   const [open, setOpen] = useState(false);
   const { entries, loading, error, setEntries, setError } = useStrategies(open);
@@ -359,6 +362,45 @@ export function StrategyToolbar({
   // 弹窗放行后的继续切换（one-shot）：门闩防 StrictMode 双跑。
   const chooseRef = useRef(choose);
   chooseRef.current = choose;
+  const startNewStrategy = (): void => {
+    selectionTouched.current = true;
+    selectionResolved.current = true;
+    setSelected(null);
+    setName("");
+    setDescription("");
+    setCreatedFlash(false);
+    setOpen(false);
+    // 新建 = 离开当前配置（换底座）：会话清空，与切策略同语义。
+    onNewStrategy();
+  };
+  const startNewRef = useRef(startNewStrategy);
+  startNewRef.current = startNewStrategy;
+
+  useEffect(() => {
+    if (!onSidebarSublist) return;
+    onSidebarSublist({
+      title: "策略列表",
+      newAction: {
+        label: "新建策略",
+        disabled: busy || loading,
+        onClick: () => startNewRef.current(),
+      },
+      items: entries.map((entry) => ({
+        id: entry.id,
+        label: entry.name,
+        subtitle: entry.damaged ? "文件损坏" : entry.available ? undefined : "引用缺失",
+        active: selected?.id === entry.id,
+        bad: !entry.available,
+        disabled: busy || loading,
+        onSelect: () => {
+          void chooseRef.current(entry);
+        },
+      })),
+      loading,
+      error: error || null,
+      emptyText: "还没有可用的策略",
+    });
+  }, [onSidebarSublist, entries, selected?.id, busy, loading, error]);
   const handledSwitchRef = useRef<Strategy | null>(null);
   useEffect(() => {
     if (pendingSwitch === null || handledSwitchRef.current === pendingSwitch) return;
@@ -463,7 +505,7 @@ export function StrategyToolbar({
   };
 
   return (
-    <header className="col-span-full border-b border-border px-6 pt-6 pb-4">
+    <header className="col-span-full border-b border-border px-6 pt-4 pb-3">
       <div className="flex min-w-0 flex-wrap items-center gap-2">
         <div
           ref={nameWrapRef}
@@ -500,17 +542,7 @@ export function StrategyToolbar({
             prompts={prompts}
             skills={skills}
             endpoints={endpoints}
-            onNew={() => {
-              selectionTouched.current = true;
-              selectionResolved.current = true;
-              setSelected(null);
-              setName("");
-              setDescription("");
-              setCreatedFlash(false);
-              setOpen(false);
-              // 新建 = 离开当前配置（换底座）：会话清空，与切策略同语义。
-              onNewStrategy();
-            }}
+            onNew={startNewStrategy}
             onChoose={(entry) => {
               void choose(entry);
             }}

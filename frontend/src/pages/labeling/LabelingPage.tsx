@@ -8,6 +8,7 @@ import { Button } from "../../components/ui/button";
 import { Tip } from "../../components/ui/tooltip";
 import { usePeekList } from "../../hooks/use-peek-list";
 import { reportError } from "../../lib/feedback";
+import type { SidebarSublistPublisher } from "../../lib/sidebar-sublist";
 import { toast } from "../../lib/toast";
 import {
   LABELING_SELECTED_ITEM_KEY,
@@ -47,11 +48,14 @@ import { WorkdirSettings } from "./workdir/WorkdirSettings";
 export function LabelingPage({
   onNavigateToSettings,
   onOpenWorkbench,
+  onSidebarSublist,
 }: {
   /** 跳应用级设置页（新建批次的三个下拉要有「去设置」的出口）。 */
   onNavigateToSettings?: () => void;
   /** 跳对话工作台（「拿不准效果？先试标」动线）。 */
   onOpenWorkbench?: () => void;
+  /** 左侧栏下半区上下文子列表发布器。 */
+  onSidebarSublist?: SidebarSublistPublisher;
 } = {}) {
   const [error, setError] = useState("");
   // 条目取数失败固定句（列表槽一行）；操作级失败仍走上面的页面错误条——两条分道随「分组头」⑨。
@@ -190,6 +194,59 @@ export function LabelingPage({
 
   const { batchRunState, setBatchRunState, setRunStateRevision } =
     useBatchRunState(selection);
+
+  useEffect(() => {
+    if (!onSidebarSublist) return;
+    onSidebarSublist({
+      title: "工作目录",
+      newAction: {
+        label: "新建工作目录",
+        onClick: () => {
+          setSettingsWid(null);
+          setCreating(true);
+        },
+      },
+      items: workdirs.map((wd) => {
+        const activeBatches = wd.batches.filter((batch) => batch.active);
+        const active = selection?.workdirId === wd.id;
+        return {
+          id: wd.id,
+          label: wd.title,
+          subtitle: wd.error ? "读取失败" : `${activeBatches.length} 批次`,
+          active,
+          bad: Boolean(wd.error),
+          onSelect: () => {
+            setSettingsWid(null);
+            setCreating(false);
+            if (active) return;
+            const target = activeBatches[0] ?? wd.batches[0];
+            if (target) {
+              setSelection({ workdirId: wd.id, batchId: target.id });
+            } else {
+              setSettingsWid(wd.id);
+            }
+          },
+          action: {
+            label: `工作目录设置 · ${wd.title}`,
+            onClick: () => {
+              setCreating(false);
+              setSettingsWid(wd.id);
+            },
+          },
+        };
+      }),
+      loading: flight,
+      error: loadError,
+      emptyText: "还没有工作目录",
+    });
+  }, [
+    onSidebarSublist,
+    workdirs,
+    selection?.workdirId,
+    flight,
+    loadError,
+    setSelection,
+  ]);
   /** ⑫ 选中位带触发源组：列表点行由面板传本组 id，从别处跳转（概览「查看」／跑批跟随）缺省落原分组。 */
   const choose = useCallback((row: ItemRow, group: string = row.status) => {
     // 舞台缺席的两类（缺失／未导入）没有可预览的媒体——点行不出条目预览（稿④：甲·不加任何提示，

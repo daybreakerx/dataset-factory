@@ -14,6 +14,7 @@ import { UnsavedConfirmDialog } from "../../components/unsaved-confirm-dialog";
 import { usePersistedState } from "../../hooks/use-persisted-state";
 import type { Feedback } from "../../lib/feedback";
 import { reportError } from "../../lib/feedback";
+import type { SidebarSublistPublisher } from "../../lib/sidebar-sublist";
 import {
   isWorkbenchEditorMirror,
   NEW_STRATEGY_ID,
@@ -30,9 +31,12 @@ import type { Strategy } from "./strategy/use-strategies";
 
 export function PromptWorkbench({
   onNavigateToSettings,
+  onSidebarSublist,
 }: {
   /** 去设置页；可带子页定向（端点弹层「前往设置」→ 端点配置；技能弹层 → 技能）。 */
   onNavigateToSettings: (section?: SettingsSection) => void;
+  /** 左侧栏下半区上下文子列表发布器。 */
+  onSidebarSublist?: SidebarSublistPublisher;
 }): ReactElement {
   // ---------- 列表与编辑器 ----------
   // 当前选中的提示词 ID（发送 / 策略应用直接用它；显示名单独存草稿）。
@@ -585,6 +589,7 @@ export function PromptWorkbench({
           pendingSwitch={pendingStrategySwitch}
           onPendingSwitchHandled={() => setPendingStrategySwitch(null)}
           onEndpointSaveError={setEndpointSaveError}
+          onSidebarSublist={onSidebarSublist}
           onSelect={async (strategy) => {
             interactionRef.current += 1;
             const request = ++promptRequestRef.current;

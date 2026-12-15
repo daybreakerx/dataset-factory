@@ -4,7 +4,8 @@
  * 回调与外壳解耦。
  */
 import type { ReactElement } from "react";
-import { Activity, lazy, Suspense, useEffect, useState } from "react";
+import { Activity, lazy, Suspense, useCallback, useEffect, useState } from "react";
+import type { SidebarSublistSpec } from "../lib/sidebar-sublist";
 import type { SettingsSection, ShellPage } from "../lib/ui-storage";
 import type { PanelUnsavedActions } from "../lib/unsaved-actions";
 import { PromptWorkbench } from "../pages/prompt-workbench/PromptWorkbench";
@@ -38,6 +39,8 @@ interface PageViewportProps {
   onSettingsDirtyChange?: (dirty: boolean) => void;
   /** 设置面板保存／回退接口注册（壳层未保存确认弹窗三路行为）。 */
   onRegisterActions?: (actions: PanelUnsavedActions | null) => void;
+  /** 按页面隔离的左侧栏上下文子列表发布器（防 Activity 保活互相覆盖）。 */
+  onSublistChange?: (page: ShellPage, spec: SidebarSublistSpec | null) => void;
 }
 
 /** 页面视口：三页保活渲染（切页隐藏不卸载），页面实例的挂载边界在此决定。 */
@@ -48,6 +51,7 @@ export function PageViewport({
   onOpenWorkbench,
   onSettingsDirtyChange,
   onRegisterActions,
+  onSublistChange,
 }: PageViewportProps): ReactElement {
   // 首访挂载（visited）：没进过的页不渲染 Activity——首屏零额外成本；进过的页实例
   // 隐藏常驻（切页即隐藏不卸载，状态、DOM、滚动位置全保留）。初始集合含恢复出的
@@ -62,6 +66,19 @@ export function PageViewport({
     });
   }, [page]);
 
+  const publishPrompts = useCallback(
+    (spec: SidebarSublistSpec | null) => onSublistChange?.("prompts", spec),
+    [onSublistChange],
+  );
+  const publishLabeling = useCallback(
+    (spec: SidebarSublistSpec | null) => onSublistChange?.("labeling", spec),
+    [onSublistChange],
+  );
+  const publishEvaluation = useCallback(
+    (spec: SidebarSublistSpec | null) => onSublistChange?.("evaluation", spec),
+    [onSublistChange],
+  );
+
   return (
     <>
       {/* 三页 Activity 保活：切页 = 隐藏不卸载，状态、DOM、滚动位置
@@ -72,7 +89,10 @@ export function PageViewport({
         <Activity mode={page === "prompts" ? "visible" : "hidden"}>
           <Suspense fallback={null}>
             <div className="h-full overflow-y-auto" data-testid="page-prompts">
-              <PromptWorkbench onNavigateToSettings={openSettings} />
+              <PromptWorkbench
+                onNavigateToSettings={openSettings}
+                onSidebarSublist={publishPrompts}
+              />
             </div>
           </Suspense>
         </Activity>
@@ -97,6 +117,7 @@ export function PageViewport({
               <LabelingPage
                 onNavigateToSettings={openSettings}
                 onOpenWorkbench={onOpenWorkbench}
+                onSidebarSublist={publishLabeling}
               />
             </div>
           </Suspense>
@@ -106,7 +127,7 @@ export function PageViewport({
         <Activity mode={page === "evaluation" ? "visible" : "hidden"}>
           <Suspense fallback={null}>
             <div className="h-full overflow-y-auto" data-testid="page-evaluation">
-              <EvaluationPage />
+              <EvaluationPage onSidebarSublist={publishEvaluation} />
             </div>
           </Suspense>
         </Activity>
