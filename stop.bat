@@ -5,12 +5,28 @@ rem 设 DSF_PORT 改端口（默认 8000），需与启动时一致。
 setlocal
 chcp 65001 >nul
 
-if defined DSF_PORT (set "PORT=%DSF_PORT%") else set "PORT=8000"
+if defined DSF_PORT (
+    set "EXPLICIT_PORT=1"
+    set "PORT=%DSF_PORT%"
+) else (
+    set "EXPLICIT_PORT=0"
+    set "PORT=8000"
+)
 
 set "PID="
 for /f "tokens=5" %%P in ('netstat -ano ^| findstr /r /c":%PORT% .*LISTENING"') do set "PID=%%P"
+
 if not defined PID (
-    echo [stop] 端口 %PORT% 没有监听中的进程，服务未在运行。
+    if "%EXPLICIT_PORT%"=="0" (
+        for /f "usebackq tokens=1,2" %%A in (`powershell -NoProfile -Command "$conns = Get-NetTCPConnection -State Listen -ErrorAction SilentlyContinue; foreach ($c in $conns) { $p = Get-CimInstance Win32_Process -Filter ('ProcessId=' + $c.OwningProcess) -ErrorAction SilentlyContinue; if ($p -and $p.CommandLine -match 'dsf' -and $p.CommandLine -match 'serve') { Write-Output ('{0} {1}' -f $c.OwningProcess, $c.LocalPort); break } }" 2^>nul`) do (
+            set "PID=%%A"
+            set "PORT=%%B"
+        )
+    )
+)
+
+if not defined PID (
+    echo [stop] 未找到运行中的本工具服务（端口 %PORT% 无监听进程）。
     exit /b 0
 )
 

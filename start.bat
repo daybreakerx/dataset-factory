@@ -7,7 +7,13 @@ setlocal
 chcp 65001 >nul
 cd /d "%~dp0"
 
-if defined DSF_PORT (set "PORT=%DSF_PORT%") else set "PORT=8000"
+if defined DSF_PORT (
+    set "EXPLICIT_PORT=1"
+    set "PORT=%DSF_PORT%"
+) else (
+    set "EXPLICIT_PORT=0"
+    set "PORT=8000"
+)
 
 rem Resolve uv: PATH first, then the default install location (%USERPROFILE%\.local\bin).
 where uv >nul 2>nul
@@ -74,22 +80,55 @@ if "%NEED_BUILD%"=="1" (
     popd
 )
 
-rem Idempotent start with identity check: port listening AND owning process is this tool
-rem (cmdline contains "dsf") means the server is already running, so just open the UI;
-rem if the port is taken by an unrelated program, do not start and show actionable hints.
-powershell -NoProfile -Command "$conn = Get-NetTCPConnection -LocalPort %PORT% -State Listen -ErrorAction SilentlyContinue | Select-Object -First 1; if (-not $conn) { exit 1 }; $cmdline = (Get-CimInstance Win32_Process -Filter ('ProcessId=' + $conn.OwningProcess)).CommandLine; exit ([int]($cmdline -notmatch 'dsf'))" >nul 2>nul
-if %errorlevel% equ 0 (
-    echo [start] 服务已在运行（端口 %PORT%），直接打开界面。
-    if not defined DSF_NO_BROWSER start "" "http://127.0.0.1:%PORT%"
-    exit /b 0
+rem Idempotent start with identity check and automatic port fallback when DSF_PORT is not set.
+if "%EXPLICIT_PORT%"=="1" goto explicit_port
+
+set "RUNNING_PORT="
+for /f "usebackq tokens=1" %%P in (`powershell -NoProfile -Command "$conns = Get-NetTCPConnection -State Listen -ErrorAction SilentlyContinue; foreach ($c in $conns) { $p = Get-CimInstance Win32_Process -Filter ('ProcessId=' + $c.OwningProcess) -ErrorAction SilentlyContinue; if ($p -and $p.CommandLine -match 'dsf' -and $p.CommandLine -match 'serve') { Write-Output $c.LocalPort; break } }" 2^>nul`) do set "RUNNING_PORT=%%P"
+if defined RUNNING_PORT (
+    set "PORT=%RUNNING_PORT%"
+    goto already_running
 )
-netstat -ano | findstr /r /c":%PORT% .*LISTENING" >nul 2>nul
-if %errorlevel% equ 0 (
-    echo [start] 端口 %PORT% 已被其他程序占用（不是本工具的服务），本次未启动。
-    echo [start] 可换端口：set DSF_PORT=8001 后重新运行 start.bat；或结束占用程序后再试。
+
+set "PICKED_PORT="
+for /f "usebackq tokens=1" %%P in (`powershell -NoProfile -Command "$candidates = @(8000) + (18000..18020); foreach ($p in $candidates) { try { $l = [System.Net.Sockets.TcpListener]::new([System.Net.IPAddress]::Loopback, $p); $l.Start(); $l.Stop(); Write-Output $p; break } catch {} }" 2^>nul`) do set "PICKED_PORT=%%P"
+if not defined PICKED_PORT (
+    echo [start] 默认端口 8000 及备用端口 18000-18020 均不可用（被占用或被 Windows 系统保留）。
+    echo [start] 可手动指定端口：set DSF_PORT=28000 后重新运行 start.bat。
     pause
     exit /b 1
 )
+if not "%PICKED_PORT%"=="8000" (
+    echo [start] 默认端口 8000 不可用（被占用或被 Windows 系统保留），已自动切换至端口 %PICKED_PORT%。
+)
+set "PORT=%PICKED_PORT%"
+goto do_start
+
+:explicit_port
+powershell -NoProfile -Command "$conn = Get-NetTCPConnection -LocalPort %PORT% -State Listen -ErrorAction SilentlyContinue | Select-Object -First 1; if (-not $conn) { exit 1 }; $cmdline = (Get-CimInstance Win32_Process -Filter ('ProcessId=' + $conn.OwningProcess)).CommandLine; exit ([int]($cmdline -notmatch 'dsf'))" >nul 2>nul
+if %errorlevel% equ 0 goto already_running
+netstat -ano | findstr /r /c":%PORT% .*LISTENING" >nul 2>nul
+if %errorlevel% equ 0 (
+    echo [start] 端口 %PORT% 已被其他程序占用（不是本工具的服务），本次未启动。
+    echo [start] 可换端口：set DSF_PORT=18000 后重新运行 start.bat；或结束占用程序后再试。
+    pause
+    exit /b 1
+)
+powershell -NoProfile -Command "try { $l = [System.Net.Sockets.TcpListener]::new([System.Net.IPAddress]::Loopback, %PORT%); $l.Start(); $l.Stop(); exit 0 } catch { exit 1 }" >nul 2>nul
+if errorlevel 1 (
+    echo [start] 端口 %PORT% 无法绑定（可能被 Windows Hyper-V / WinNAT 系统保留）。
+    echo [start] 请换其他端口（如 set DSF_PORT=18000），或清空 DSF_PORT 让脚本自动选端口。
+    pause
+    exit /b 1
+)
+goto do_start
+
+:already_running
+echo [start] 服务已在运行（端口 %PORT%），直接打开界面。
+if not defined DSF_NO_BROWSER start "" "http://127.0.0.1:%PORT%"
+exit /b 0
+
+:do_start
 
 rem Start the server hidden: Start-Process gives the new process its own hidden console,
 rem independent of this window. Logs go to the data root logs\server.log, also viewable
