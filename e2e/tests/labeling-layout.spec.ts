@@ -22,7 +22,7 @@ test("打标页长名称下顶栏与条目列保持原型尺寸和对齐", async
   expect(selectorBox.height).toBe(34);
   expect(createBox.height).toBe(34);
   expect(createBox.width).toBe(34);
-  expect(createBox.x + createBox.width).toBe(listBox.x + listBox.width - 12);
+  expect(createBox.x + createBox.width).toBe(listBox.x + listBox.width);
   // 搜索框统一 §8 .search 高版（2026-10-06 用户裁「仍统一高版、不立密集档」）＝34。
   expect(searchBox.height).toBe(34);
   expect(selectorBox.x + selectorBox.width).toBeLessThan(createBox.x);
@@ -40,8 +40,10 @@ test("打标页长名称下顶栏与条目列保持原型尺寸和对齐", async
   expect(errors).toEqual([]);
   await page.screenshot({ path: testInfo.outputPath("labeling-desktop.png"), fullPage: true });
 
-  await page.getByRole("button", { name: "已完成 1", exact: true }).click();
+  await page.getByRole("tab", { name: /^待打标/ }).click();
   await expect(page.getByRole("button", { name: "sample.jpg", exact: true })).not.toBeVisible();
+  await page.getByRole("tab", { name: /^全部/ }).click();
+  await expect(page.getByRole("button", { name: "sample.jpg", exact: true })).toBeVisible();
   await search.fill("sample");
   await expect(page.getByRole("button", { name: "sample.jpg", exact: true })).toBeVisible();
   await page.route("**/items/sample/txt", (route) => route.fulfill({ contentType: "text/plain", body: "A sample caption." }));

@@ -147,26 +147,25 @@ test("停止保留产物，选择重试可覆盖旧产物，运行中隐藏需�
     await page.reload();
     const materials = page.getByRole("complementary", { name: "素材条目" });
     await materials.getByRole("button", { name: "选择", exact: true }).click();
-    // 全选钮＝三态换形的图标钮（aria 随态说「全选本组／清除本组选择」）；「清空选择」文字钮随多选条撤除，
+    // 胶囊页签模式下，全选钮在列头（aria 随态说「全选／清除全部选择」），
     // 清除动作由已全选态再点一次承担。
-    const done = materials.getByRole("region", { name: "已完成", exact: true });
-    await done.getByRole("button", { name: "全选本组" }).click();
+    await materials.getByRole("tab", { name: /^已完成/ }).click();
+    await materials.getByRole("button", { name: "全选", exact: true }).click();
     await expect(materials.getByRole("checkbox", { name: "选择 sample.png" })).toBeChecked();
-    await done.getByRole("button", { name: "清除本组选择" }).click();
+    await materials.getByRole("button", { name: "清除全部选择", exact: true }).click();
     await expect(materials.getByRole("checkbox", { name: "选择 sample.png" })).not.toBeChecked();
-    await done.getByRole("button", { name: "全选本组" }).click();
+    await materials.getByRole("button", { name: "全选", exact: true }).click();
     await materials.getByRole("button", { name: /^加入重试\(/ }).click();
-    const retry = materials.getByRole("region", { name: "重试列表", exact: true });
+    const retry = materials.getByRole("tabpanel", { name: "重试" });
     await expect(retry.getByText("sample.png", { exact: true })).toBeVisible();
     await page.reload();
     await page.getByRole("button", { name: "打标", exact: true }).click();
     await expect(retry.getByText("sample.png", { exact: true })).toBeVisible();
 
     await request.post("/fake-llm/__test__/gated-reset");
-    // 从「重试列表」组头发车（顶栏的「开始重试」已撤；组头是唯一入口），
-    // 名单已在界面上，本步顺带验证组头入口真的通。组头钮按 §六 动态计数写作
-    // 「开始重试（N）」，故不锁 exact 全名。
-    await retry.getByRole("button", { name: /开始重试/ }).click();
+    // 从「重试」胶囊下方的重试操作条发车（顶栏的「开始重试」已撤；操作条是唯一入口），
+    // 按钮动态计数写作「开始重试（N）」，故不锁 exact 全名。
+    await materials.getByRole("button", { name: /开始重试/ }).click();
     await expect.poll(async () => (await (await request.post("/fake-llm/__test__/gated-entered")).json()).entered).toBe(true);
     await expect(progressText).toBeVisible();
     await page.getByRole("button", { name: "选择工作目录与批次" }).click();
@@ -196,12 +195,13 @@ test("停止保留产物，选择重试可覆盖旧产物，运行中隐藏需�
     await activeSwitch.click();
     await expect(activeSwitch).toBeChecked({ timeout: 15_000 });
     await settings.getByRole("button", { name: "返回主页面", exact: true }).click();
-    await expect(retry.getByText("sample.png", { exact: true })).toHaveCount(0, {
+    await expect(materials.getByRole("tab", { name: /^重试/ })).toHaveCount(0, {
       timeout: 15_000,
     });
+    await materials.getByRole("tab", { name: /^已完成/ }).click();
     await expect(
       materials
-        .getByRole("region", { name: "已完成", exact: true })
+        .getByRole("tabpanel", { name: "已完成" })
         .getByText("sample.png", { exact: true }),
     ).toBeVisible({ timeout: 15_000 });
   } finally {

@@ -131,7 +131,8 @@ test("新建批次在启动前列出来源中未复制的文件", async ({ page 
   await expect(form).toHaveCount(0);
 
   await page.getByRole("button", { name: "开始打标", exact: true }).click();
-  await expect(page.getByRole("region", { name: "已完成", exact: true }).getByText("sample.png", { exact: true })).toBeVisible();
+  await page.getByRole("tab", { name: /^已完成/ }).click();
+  await expect(page.getByRole("tabpanel", { name: "已完成" }).getByText("sample.png", { exact: true })).toBeVisible();
   await expect(page.getByRole("region", { name: "本次运行" })).toContainText("耗时", { timeout: 20_000 });
   expect(starts).toHaveLength(1);
   expect(await readFile(path.join(destination, "sample.png"))).toEqual(image);
@@ -256,11 +257,12 @@ test("重建导入记录经真实任务恢复登记并自动刷新概览", async
     if (req.method() === "POST" && req.url().endsWith("/batches/s1/runs")) redoRequests.push(req.postDataJSON());
   });
   await changed.getByRole("button", { name: "加入重试", exact: true }).click();
-  const retryList = page.getByRole("region", { name: "重试列表", exact: true });
-  await expect(retryList.getByText("sample.png", { exact: true })).toBeVisible();
-  // 本件只写名单、不起跑批（独立「重打」与确认弹窗已撤）；发车出口在左列组头。
+  const materials = page.getByRole("complementary", { name: "素材条目" });
+  const retryPanel = materials.getByRole("tabpanel", { name: "重试" });
+  await expect(retryPanel.getByText("sample.png", { exact: true })).toBeVisible();
+  // 本件只写名单、不起跑批（独立「重打」与确认弹窗已撤）；发车出口在左列重试操作条。
   expect(redoRequests).toEqual([]);
-  await retryList.getByRole("button", { name: /开始重试/ }).click();
+  await materials.getByRole("button", { name: /开始重试/ }).click();
   await expect
     .poll(
       async () => {
@@ -313,7 +315,8 @@ test("重建导入记录经真实任务恢复登记并自动刷新概览", async
   await rename(path.join(source, "lost.png"), testInfo.outputPath("lost-source.backup"));
   // 顶栏「刷新条目」钮 2026-10-07 用户裁撤（稿上无此件）——盘外改动靠重进页面刷新。
   await page.reload();
-  const missing = page.getByRole("region", { name: "缺失", exact: true });
+  await materials.getByRole("tab", { name: /^缺失/ }).click();
+  const missing = materials.getByRole("tabpanel", { name: "缺失" });
   await expect(missing.getByText("recover.png", { exact: true })).toBeVisible();
   await expect(missing.getByText("来源已失效", { exact: true })).toBeVisible();
   // 两枚组头「一键导入」与「重新导入缺失素材」弹窗已撤（2026-10-10 用户裁）：行内动作直接执行。
@@ -351,9 +354,11 @@ test("重建导入记录经真实任务恢复登记并自动刷新概览", async
   await writeFile(path.join(directory, "sample.psd"), "Unsupported same-stem file");
   await writeFile(path.join(directory, "unregistered.png"), Buffer.concat([await readFile(assetPath), Buffer.from("unregistered")]));
   await page.reload();
-  const unregistered = page.getByRole("region", { name: "未导入", exact: true });
+  await materials.getByRole("tab", { name: /^已完成/ }).click();
+  await expect(materials.getByRole("tabpanel", { name: "已完成" }).getByText("sample.png", { exact: true })).toBeVisible();
+  await materials.getByRole("tab", { name: /^未导入/ }).click();
+  const unregistered = materials.getByRole("tabpanel", { name: "未导入" });
   await expect(unregistered.getByText("sample.psd", { exact: true })).toBeVisible();
-  await expect(page.getByRole("region", { name: "已完成", exact: true }).getByText("sample.png", { exact: true })).toBeVisible();
   // 行内「导入」＝纯图标钮（文件名进 aria-label）＋点击直接补登记（不经确认、不经弹窗）；扩展名不支持的那一行钮置灰。
   const blockedRow = unregistered.locator("div.group", { hasText: "sample.psd" });
   await blockedRow.hover();
@@ -364,11 +369,13 @@ test("重建导入记录经真实任务恢复登记并自动刷新概览", async
   await expect(unregistered.getByText("unregistered.png", { exact: true })).toHaveCount(0, {
     timeout: 30_000,
   });
+  await materials.getByRole("tab", { name: /^待打标/ }).click();
   await expect(
-    page.getByRole("region", { name: "排队中", exact: true }).getByText("unregistered.png", {
+    materials.getByRole("tabpanel", { name: "待打标" }).getByText("unregistered.png", {
       exact: true,
     }),
   ).toBeVisible({ timeout: 30_000 });
+  await materials.getByRole("tab", { name: /^未导入/ }).click();
   const retainedAsset = await readFile(assetPath);
   const retainedCaption = await readFile(path.join(directory, "s1__sample.txt"));
   const removeButton = unregistered.getByRole("button", { name: "删除未导入 sample.psd", exact: true });
@@ -397,7 +404,8 @@ test("重建导入记录经真实任务恢复登记并自动刷新概览", async
     })
     .toBe(false);
   await expect(removeDialog).toHaveCount(0);
-  await expect(unregistered.getByText("sample.psd", { exact: true })).toHaveCount(0);
+  await expect(materials.getByRole("tab", { name: /^未导入/ })).toHaveCount(0);
+  await expect(materials.getByText("sample.psd", { exact: true })).toHaveCount(0);
   expect(await readFile(assetPath)).toEqual(retainedAsset);
   expect(await readFile(path.join(directory, "s1__sample.txt"))).toEqual(retainedCaption);
   expect(errors).toEqual([]);
