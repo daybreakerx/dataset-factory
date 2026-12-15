@@ -35,7 +35,7 @@ import {
 } from "../../lib/ui-storage";
 import { cn } from "../../lib/utils";
 import { EvalConfigDialog } from "./EvalConfigDialog";
-import { EvalManualTab } from "./EvalManualTab";
+import { EvalInspectView } from "./EvalInspectView";
 import { EvalOverviewView } from "./EvalOverviewView";
 import {
   type BatchSummary,
@@ -307,19 +307,23 @@ export function EvaluationPage({
     }
   };
 
-  const handleSubmitManualScore = async (payload: ManualScoreRequest) => {
+  const handleSubmitManualScore = async (
+    payload: ManualScoreRequest,
+  ): Promise<boolean> => {
     const wid = selectedWidRef.current;
-    if (!wid) return;
+    if (!wid) return false;
     setBusy(true);
     try {
       await api.putManualScore(wid, payload);
-      if (selectedWidRef.current !== wid) return;
+      if (selectedWidRef.current !== wid) return false;
       const nextSummary = await api.getEvalSummary(wid);
-      if (selectedWidRef.current !== wid) return;
+      if (selectedWidRef.current !== wid) return false;
       setSummary(nextSummary);
       toast("人工打分已保存");
+      return true;
     } catch (err) {
       reportError(err);
+      return false;
     } finally {
       setBusy(false);
     }
@@ -360,6 +364,7 @@ export function EvaluationPage({
   }
 
   const clearMeta = clearTarget ? CLEAR_DIALOG_META[clearTarget] : null;
+  const anyOverlayOpen = configOpen || clearTarget !== null || lightboxTarget !== null;
 
   return (
     <div className="flex h-full min-h-0 flex-col bg-background lg:overflow-hidden">
@@ -502,7 +507,14 @@ export function EvaluationPage({
       </header>
 
       {/* 主内容区 */}
-      <main className="min-h-0 flex-1 overflow-y-auto p-6">
+      <main
+        className={cn(
+          "min-h-0 flex-1",
+          view === "overview"
+            ? "overflow-y-auto p-6"
+            : "overflow-y-auto lg:overflow-hidden",
+        )}
+      >
         {view === "overview" ? (
           <EvalOverviewView
             wid={selectedWorkdir.id}
@@ -516,12 +528,18 @@ export function EvaluationPage({
             onRefresh={() => void loadEvalData(selectedWorkdir.id)}
           />
         ) : (
-          <EvalManualTab
-            key={selectedItemKey ?? "default"}
+          <EvalInspectView
+            wid={selectedWorkdir.id}
             config={config}
+            batches={batches}
             items={summary?.items ?? []}
+            selectedItemKey={selectedItemKey}
+            onSelectItemKey={setSelectedItemKey}
             saving={busy}
+            shortcutsDisabled={anyOverlayOpen}
             onSubmitScore={handleSubmitManualScore}
+            onOpenLightbox={setLightboxTarget}
+            onOpenConfig={() => setConfigOpen(true)}
           />
         )}
       </main>
