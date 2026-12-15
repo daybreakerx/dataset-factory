@@ -53,9 +53,9 @@
 - 涉及架构大改、删除现有机制、未确认的新方向或推送远端 `main` 前，先与用户确认；发现需求不清或有更优方案时直接与用户讨论清楚再动手。
 - 本地验证通过后及时按 Conventional Commits 格式提交，不用 `--no-verify` 跳过检查。
 
-## 云端（Gemini 沙盒）协作与同步规范
+## 云端（Gemini 沙盒）协作与同步规范（v2.1）
 
-本项目通过 Google Drive 中的 `dataset-factory-sync-bridge/` 文件夹与本地 Windows 主仓库互传 Git bundle。
+本项目通过 Google Drive 中的 `dataset-factory-sync-bridge/` 文件夹与本地 Windows 主仓库互传 Git bundle，采用极简单通道协作（`HANDOFF.md` → `dataset-factory-to-local.bundle` + `REPORT.md`）。
 
 ### 沙盒环境初始化（无跨对话缓存，新会话首次运行）
 
@@ -90,18 +90,23 @@ uv python install 3.12
 node -v && npm -v && uv --version && uv python find 3.12
 ```
 
-> **防坑提示**：云端 Agent 每次执行命令通常是非交互式非登录 shell，不一定自动加载 `~/.bashrc`。后续每条用到 `node` / `npm` / `uv` 的命令前，务必显式加上：
-> `export PATH="$HOME/.local/node-v22/bin:$HOME/.local/bin:$PATH"`
+> **云端防坑提示**：
+> - 后续每条用到 `node` / `npm` / `uv` 的命令前，若非交互 shell 未加载 `~/.bashrc`，显式加上 `export PATH="$HOME/.local/node-v22/bin:$HOME/.local/bin:$PATH"`。
+> - `/tmp` 所在根分区通常较小且可能被清理，仓库克隆与缓存请放在 `$HOME` 下（如 `$HOME/work`）。
 
 ### 开工步骤
 
-1. **先按目录名定位**：在 Google Drive 搜索文件夹 `dataset-factory-sync-bridge` 拿到父文件夹 ID，列出目录内文件；检查是否已有未消费的 `dataset-factory-to-local.bundle`（或分卷 `dataset-factory-to-local.bundle.part*`）——若有，说明上一轮本地尚未合并，先提醒用户运行 `sync.cmd`。下载 `dataset-factory-to-cloud.bundle` 到沙盒；若出站包已超 9 MiB 自动分卷为 `.part000`、`part001`…，下载全部分卷后先执行 `cat dataset-factory-to-cloud.bundle.part* > dataset-factory-to-cloud.bundle` 合并。
-2. **校验并完整克隆**（**严禁 `--depth` 浅克隆**；推荐克隆到当前工作目录下的 `work/`，避免 `/tmp` 被回收）：
+1. **定位中转目录并读取交接方案**：
+   - 在 Google Drive 搜索文件夹 `dataset-factory-sync-bridge` 拿到父文件夹 ID，列出目录内文件；
+   - 检查是否已有未消费的 `dataset-factory-to-local.bundle`（或 `.part*`）——若有，说明上一轮本地尚未合并，先提醒用户运行 `sync.cmd`；
+   - 若目录内存在 `HANDOFF.md`，下载并精读全部目标、约束、接口契约、定稿文案与自检要求。
+2. **下载基线包并完整克隆**（**严禁 `--depth` 浅克隆**；克隆到 `$HOME/work`）：
+   - 下载 `dataset-factory-to-cloud.bundle`；若已超 9 MiB 自动分卷为 `.part000`、`.part001`…，下载全部分卷后先执行 `cat dataset-factory-to-cloud.bundle.part* > dataset-factory-to-cloud.bundle` 合并。
 
 ```bash
 git bundle list-heads dataset-factory-to-cloud.bundle
-git clone -b main dataset-factory-to-cloud.bundle work
-cd work
+git clone -b main dataset-factory-to-cloud.bundle "$HOME/work"
+cd "$HOME/work"
 git config user.name "Gemini Cloud"
 git config user.email "cloud-agent@local"
 git log --oneline -n 5
@@ -112,6 +117,7 @@ git log --oneline -n 5
      - 后端：`cd backend && uv sync --frozen`
      - 前端：`cd frontend && npm ci`
      - E2E（如需跑浏览器测试）：`cd e2e && npm ci`
+   - **契约与令牌生成物**：若修改了后端 HTTP 路由/模型，必须重新导出 `backend/openapi.json` 并运行 `npm run gen:api`；若修改了 `frontend/tokens.json`，必须运行 `npm run tokens:build`。
    - **云端可跑检查**（云端为 Linux 且无 `pwsh`，统一使用 `bash scripts/verify.sh` 而非 `verify.ps1`）：
      - **常规门禁（fast 档）**：`bash scripts/verify.sh`（覆盖后端 `ruff` / `pyright` / `import-linter` / `pytest` + 覆盖率门槛 / `OpenAPI` 漂移 / `pre-commit`，以及前端 `gen:api` / `tokens` / `Biome` / `tsc` / `depcruise` / `Vitest` / `Vite build`；若 `pre-commit` 因网络无法拉取 hook 仓库，可逐项跑其余步骤）。
      - **全量 E2E（slow 档）**：沙盒已预装 `/usr/bin/chromium`（及共享库），无需下载 Playwright 浏览器，可直接运行：
@@ -121,22 +127,30 @@ git log --oneline -n 5
      - Windows 启动脚本（`start.bat` / `stop.bat` / `verify.ps1`）、全局 `dsf` 工具安装、本机 `~/.dataset_factory/` 与 `asset/` 大素材实测。
    - **大素材 / 截图通道**：如需传递脱敏测试素材或问题截图，统一放 `dataset-factory-sync-bridge/media/`，禁止提交进 Git。
 
+### 执行与熔断纪律（执行 `HANDOFF.md` 时必守）
+
+1. **严守方案边界与定稿文案**：不顺手改无关模块或升级无关依赖；`HANDOFF.md` 中给出的面向用户文案原样写入。
+2. **按 Step 推进并逐阶 Commit**：每步自检通过后再 `git commit`。
+3. **3 次报错自动熔断**：同一报错连续修复 **3 次** 仍未通过时，严禁通过降级断言、跳过检查或临时绕过蒙混过关——立即停手、回退未通过脏改动，将已完成且通过的 Commit 打包回传（若 0 新提交则无需打空 bundle），在 `REPORT.md` 标记 `PARTIAL` 或 `BLOCKED` 并附完整报错。
+4. **收工自审 diff**：打包前对 `git diff origin/main..HEAD` 做一轮完整自审，确认无契约遗漏、无无关改动与调试残留后再提交打包。
+
 ### 收工回传（必做）
 
-1. 上传前再次确认 Drive 的 `dataset-factory-sync-bridge/` 目录内**既没有**未消费的 `dataset-factory-to-local.bundle`，**也没有**残留的 `dataset-factory-to-local.bundle.part*`（避免 Drive 同名重复导致本地合并旧包）。
-2. 默认使用**增量打包**（注意单次 Drive 上传建议 ≤ 5 MB，实测 13 MB 会触发 HTTP 413；严禁将大体积二进制、`node_modules/`、`.venv/`、构建产物或 `asset/` 提交进 Git）：
+1. 上传前确认 Drive 的 `dataset-factory-sync-bridge/` 目录内**没有**未消费的 `dataset-factory-to-local.bundle`（或 `.part*`）及旧 `REPORT.md`。
+2. **增量打包与校验**（若 `BLOCKED` 且 0 新提交则跳过打包，仅上传 `REPORT.md`；单次 Drive 上传建议 ≤ 5 MB，实测 13 MB 会触发 HTTP 413）：
 
 ```bash
 git status
 git add -A
-git commit -m "feat: 用中文简述本轮改动"
+git commit -m "feat: 用中文简述本轮改动"   # 若最后一步已提交则跳过
 git bundle create ../dataset-factory-to-local.bundle HEAD main ^origin/main
 git bundle verify ../dataset-factory-to-local.bundle
 ```
 
 3. 校验通过且确认包含 `refs/heads/main` 后：
-   - 若 `≤ 5 MB`：直接上传为 `dataset-factory-to-local.bundle`。
-   - 若需全量回传（`git bundle create ../dataset-factory-to-local.bundle HEAD --branches --tags`）或单包超过 `5 MB`：先执行 `split -b 4M -d -a 3 ../dataset-factory-to-local.bundle ../dataset-factory-to-local.bundle.part` 切片并上传全部 `.part*`，然后提醒用户在本地双击 `sync.cmd` 自动合并。
+   - 若 `≤ 5 MB`：直接上传 `dataset-factory-to-local.bundle` 与 `REPORT.md`。
+   - 若需全量回传（`git bundle create ../dataset-factory-to-local.bundle HEAD --branches --tags`）或单包超过 `5 MB`：先执行 `split -b 4M -d -a 3 ../dataset-factory-to-local.bundle ../dataset-factory-to-local.bundle.part` 切片并上传全部 `.part*` 与 `REPORT.md`。
+4. 上传完成后提醒用户在本地双击 `sync.cmd` 合并（同步脚本已彻底取消自动 push，合并后由本地主模型验收收口再手动推送）。
 
 ### Git 与同步红线
 
