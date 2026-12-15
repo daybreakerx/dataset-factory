@@ -117,8 +117,8 @@ export function ServicePanel(): ReactElement {
   const showMeta = status !== null && (state === "ok" || state === "stopping");
 
   return (
-    <div className="relative flex min-h-0 flex-1 flex-col gap-2 rounded-lg border border-border bg-card p-4 shadow-(--sh-1)">
-      <div className="flex min-h-(--h-lg) items-center gap-3">
+    <div className="relative flex h-full min-h-0 flex-1 flex-col gap-2 rounded-lg border border-border bg-card p-4 shadow-(--sh-1)">
+      <div className="flex min-h-(--h-lg) shrink-0 items-center gap-3">
         <span
           aria-hidden
           className={`inline-block size-1.5 shrink-0 rounded-full ${serviceDotClass(state)}`}

@@ -17,6 +17,11 @@ import { Tip } from "../../../components/ui/tooltip";
 import { UnsavedConfirmDialog } from "../../../components/unsaved-confirm-dialog";
 import { useVscrollColumn } from "../../../components/vscroll";
 import { usePeekList } from "../../../hooks/use-peek-list";
+import {
+  invalidateEndpointHealth,
+  primeEndpointHealth,
+  reprobe,
+} from "../../../lib/endpoint-health";
 import { errorField, type Feedback, reportError } from "../../../lib/feedback";
 import { toast } from "../../../lib/toast";
 import type { PanelUnsavedActions } from "../../../lib/unsaved-actions";
@@ -351,6 +356,10 @@ export function EndpointConfigPanel({
           : {}),
       });
       setTestResult(result);
+      // 仅在非新建且无未保存改动时同步缓存，避免草稿里的未保存配置污染已落盘端点的状态点。
+      if (!creating && !dirty && current !== undefined) {
+        primeEndpointHealth(current.name, result);
+      }
     } catch (err) {
       // 传输层失败先过分流：连接类（network/timeout）走浮层、不落结果字（浮层已承接）；
       // 业务类才落成本行结果字（ok:false）。
@@ -395,6 +404,7 @@ export function EndpointConfigPanel({
         setFeedback({ kind: "success", text: `已创建配置「${created.name}」` });
         setCreating(false);
         setSelected(created.id);
+        reprobe(created.name);
       } else {
         const nextName = draftName.trim();
         const renamed = current !== undefined && nextName !== current.name;
@@ -416,8 +426,10 @@ export function EndpointConfigPanel({
         });
         // 先把选中切到新 id 再刷新：目录已改名，旧 id 在新列表里已不存在。
         if (renamed) {
+          if (current?.name) invalidateEndpointHealth(current.name);
           setSelected(updated.id);
         }
+        reprobe(updated.name);
       }
       setDraftKey("");
       await reload();
@@ -445,6 +457,7 @@ export function EndpointConfigPanel({
     setDeleteError("");
     try {
       await api.deleteEndpoint(selected);
+      if (targetName) invalidateEndpointHealth(targetName);
       setDeleteDialogOpen(false);
       // 删除成功改浮层（删除成功反馈改浮层——技能侧同裁，2026-10-04 用户裁）：
       // 详情列随后回空态，面板反馈条已无承载位。

@@ -57,8 +57,10 @@ export function SettingsPage({
             )}
             {section === "service" && (
               <>
-                <h2 className="mb-4 text-t-2xl font-semibold">运行日志</h2>
-                <ServicePanel />
+                <h2 className="mb-4 shrink-0 text-t-2xl font-semibold">运行日志</h2>
+                <div className="flex min-h-0 flex-1 flex-col">
+                  <ServicePanel />
+                </div>
               </>
             )}
           </section>

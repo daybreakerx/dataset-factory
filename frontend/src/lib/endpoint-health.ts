@@ -37,6 +37,34 @@ export function reprobe(name: string): void {
   notifyAll();
 }
 
+/** 清除端点健康缓存（端点改名或删除时调用，避免残留旧名缓存）。 */
+export function invalidateEndpointHealth(name: string): void {
+  if (!name) return;
+  healthCache.delete(name);
+  healthGen.set(name, (healthGen.get(name) ?? 0) + 1);
+  notifyAll();
+}
+
+/** 直接写入最近一次连通性测试结果并广播，让其他页面的状态点立即同步而无需等待 60s TTL。 */
+export function primeEndpointHealth(
+  name: string,
+  result: { ok: boolean; latency_ms?: number | null; message?: string | null },
+): void {
+  if (!name) return;
+  setHealth(
+    name,
+    result.ok
+      ? {
+          status: "ok",
+          message:
+            typeof result.latency_ms === "number"
+              ? `端点连通 · 首字 ${(result.latency_ms / 1000).toFixed(2)} 秒`
+              : "端点连通",
+        }
+      : { status: "bad", message: result.message || "端点测试未通过" },
+  );
+}
+
 export function useEndpointHealth(
   name: string,
   target:

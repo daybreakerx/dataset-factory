@@ -102,7 +102,7 @@ export function EndpointSwitcher({
             onClick: onManage,
           }}
         />
-        <div className="max-h-80 overflow-y-auto">
+        <div className="max-h-80 space-y-0.5 overflow-y-auto">
           {loading && endpoints.length === 0 ? (
             <CfgPopStateRow>正在读取…</CfgPopStateRow>
           ) : failed ? (

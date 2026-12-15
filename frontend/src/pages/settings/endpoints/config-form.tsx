@@ -189,7 +189,7 @@ export function ConfigForm({
         <Tip label={saveTip}>
           <Button
             type="button"
-            variant={cleanDisabled ? "ghost" : "default"}
+            variant="default"
             className="ml-auto"
             disabled={saveDisabled}
             // 保存飞行＝瞬态只失效不换装：外观与就绪态同形、不进 disabled 条件

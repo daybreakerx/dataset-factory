@@ -89,7 +89,7 @@ function CfgPopContent({
       sideOffset={sideOffset}
       className={cn(
         // 族壳配套：影随族档 --sh-3（压过 ui/dropdown-menu 基类的 shadow-md）、三段式宽度。
-        "min-w-0 w-max max-w-[min(480px,calc(100vw_-_32px))] shadow-(--sh-3)",
+        "min-w-0 w-max max-w-[min(480px,calc(100vw_-_32px))] p-1.5 shadow-(--sh-3)",
         className,
       )}
       style={minWidth !== undefined ? { minWidth } : undefined}
@@ -119,7 +119,7 @@ function CfgPopHead({
   } | null;
 }): ReactElement {
   return (
-    <div className="flex items-center gap-2 px-2 py-1">
+    <div className="flex items-center gap-2 px-3 py-1.5">
       <span className="text-t-xs text-text-3">{label}</span>
       {action != null && (
         <Tip label={action.tip ?? action.label}>
@@ -178,7 +178,7 @@ function CfgPopRow({
       disabled={disabled}
       onSelect={onSelect}
       className={cn(
-        "group flex cursor-default items-center gap-1 rounded-md border border-transparent p-2 outline-none select-none",
+        "group flex cursor-default items-center gap-2 rounded-md border border-transparent px-3 py-2.5 outline-none select-none",
         current
           ? "border-primary/30 bg-primary/8 dark:bg-primary/22 data-[highlighted]:bg-primary/8 dark:data-[highlighted]:bg-primary/22"
           : "data-[highlighted]:bg-accent",
@@ -212,7 +212,7 @@ function CfgPopRowMain({
   const nameTip = tip === undefined && typeof name === "string" ? name : "";
   const descTip = tip === undefined && typeof desc === "string" ? desc : "";
   const main = (
-    <span className="flex min-w-0 flex-1 flex-col gap-0.5">
+    <span className="flex min-w-0 flex-1 flex-col gap-1">
       <span className="flex min-w-0 items-baseline gap-2">
         <Tip label={nameTip}>
           <span className="min-w-0 truncate text-t-md font-medium text-text-2 group-data-[row=cur]:text-primary group-data-[row=bad]:text-text-3">
@@ -263,7 +263,7 @@ function CfgPopCheckRow({
         onCheckedChange();
       }}
       className={cn(
-        "group flex cursor-default items-center gap-1 rounded-md border border-transparent p-2 outline-none select-none",
+        "group flex cursor-default items-center gap-2 rounded-md border border-transparent px-3 py-2.5 outline-none select-none",
         "data-[highlighted]:bg-accent",
         // 瞬态禁用不换装（勾选飞行期）：压掉 Radix CheckboxItem 基类的 data-disabled 半透明。
         "data-[disabled]:pointer-events-none data-[disabled]:opacity-100",
@@ -336,7 +336,9 @@ function CfgPopRowIconButton({
  *  （overlay.md「同一行的三态轮换」）；只接非连接类失败（连接类走浮层提示）。 */
 function CfgPopStateRow({ children }: { children: ReactNode }): ReactElement {
   return (
-    <div className="p-2 text-t-sm text-muted-foreground select-none">{children}</div>
+    <div className="px-3 py-2.5 text-t-sm text-muted-foreground select-none">
+      {children}
+    </div>
   );
 }
 
