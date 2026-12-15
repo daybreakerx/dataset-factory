@@ -1412,7 +1412,7 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/workdirs/{wid}/eval-batches": {
+    "/api/workdirs/{wid}/eval/config": {
         parameters: {
             query?: never;
             header?: never;
@@ -1420,78 +1420,15 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * 列出工作目录全部打分批次
-         * @description 列出工作目录全部打分批次（按序号升序，配置全文随视图携带）。
+         * 读取当前工作目录的评测配置
+         * @description 读取当前工作目录的评测配置（未配置过时返回默认配置）。
          */
-        get: operations["list_eval_api_workdirs__wid__eval_batches_get"];
-        put?: never;
+        get: operations["get_eval_config_api_workdirs__wid__eval_config_get"];
         /**
-         * 新建打分批次
-         * @description 新建打分批次（保存时全量校验：规则聚合报、引用现查）。
-         *
-         *     201 + Location 指向新打分批次。
+         * 全量保存当前工作目录的评测配置
+         * @description 全量保存当前工作目录的评测配置（有运行锁占用时返回 409）。
          */
-        post: operations["create_eval_api_workdirs__wid__eval_batches_post"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/workdirs/{wid}/eval-batches/{eN}": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /**
-         * 按序号查单个打分批次
-         * @description 按序号查单个打分批次（新建 201 的 Location 指向这里）。
-         */
-        get: operations["get_eval_detail_api_workdirs__wid__eval_batches__eN__get"];
-        put?: never;
-        post?: never;
-        /**
-         * 删除打分批次
-         * @description 删除打分批次：配置、该批次的运行记录与报告快照移入可恢复暂存。
-         *
-         *     人工打分不随删（绑素材 × 批次 × 条目 × 标注者、不绑打分批次配置）；
-         *     删前告知内容量由界面负责（列表视图即数据源）。
-         */
-        delete: operations["delete_eval_api_workdirs__wid__eval_batches__eN__delete"];
-        options?: never;
-        head?: never;
-        /**
-         * 改名称 / 描述 / 评测配置
-         * @description 改名称 / 描述 / 评测配置（配置全量替换，改了保存重跑即重算）。
-         *
-         *     配置替换先过域校验（规则＋引用）再动名称——名称与配置分两步落盘，
-         *     校验不过时名称也不会被半改。
-         */
-        patch: operations["patch_eval_api_workdirs__wid__eval_batches__eN__patch"];
-        trace?: never;
-    };
-    "/api/workdirs/{wid}/eval-batches/{eN}/manual-scores": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /**
-         * 读当前有效的人工打分
-         * @description 读当前有效的人工打分（每键最近一条；按 kind / item / annotator 过滤）。
-         */
-        get: operations["get_manual_scores_api_workdirs__wid__eval_batches__eN__manual_scores_get"];
-        /**
-         * 追加一条人工打分
-         * @description 追加一条人工打分（改分＝再提交一条，读取按每键最近一条）。
-         *
-         *     人工数据不绑打分批次配置（删打分批次不随删）；路径挂在打分批次下只是
-         *     页面作用域。低分（五档 ≤2）理由必填。
-         */
-        put: operations["put_manual_score_api_workdirs__wid__eval_batches__eN__manual_scores_put"];
+        put: operations["put_eval_config_api_workdirs__wid__eval_config_put"];
         post?: never;
         delete?: never;
         options?: never;
@@ -1499,43 +1436,19 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/workdirs/{wid}/eval-batches/{eN}/reports": {
+    "/api/workdirs/{wid}/eval/manual-scores": {
         parameters: {
             query?: never;
             header?: never;
             path?: never;
             cookie?: never;
         };
+        get?: never;
         /**
-         * 报告快照列表
-         * @description 报告快照列表（最新在前）。
+         * 写入或覆盖单条人工打分
+         * @description 写入或覆盖单条人工打分（与 AI 后台跑批并行安全）。
          */
-        get: operations["list_eval_reports_api_workdirs__wid__eval_batches__eN__reports_get"];
-        put?: never;
-        /**
-         * 从一次运行聚合报告快照
-         * @description 从一次运行聚合报告快照（缺省＝最近一次运行；重出同 run_id 即覆盖）。
-         */
-        post: operations["create_eval_report_api_workdirs__wid__eval_batches__eN__reports_post"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/workdirs/{wid}/eval-batches/{eN}/reports/{rid}": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /**
-         * 读一份报告快照全文
-         * @description 读一份报告快照全文（历史报告可回看、读数可复现）。
-         */
-        get: operations["get_eval_report_api_workdirs__wid__eval_batches__eN__reports__rid__get"];
-        put?: never;
+        put: operations["put_manual_score_api_workdirs__wid__eval_manual_scores_put"];
         post?: never;
         delete?: never;
         options?: never;
@@ -1543,7 +1456,51 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/workdirs/{wid}/eval-batches/{eN}/runs": {
+    "/api/workdirs/{wid}/eval/results": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /**
+         * 按来源清空历史评测打分记录
+         * @description 按来源清空历史评测打分记录（有运行锁占用时返回 409）。
+         */
+        delete: operations["delete_eval_results_api_workdirs__wid__eval_results_delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/workdirs/{wid}/eval/run": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * 查询当前评测运行状态
+         * @description 查询当前评测运行状态（供前端轮询；孤儿 running 状态自动自愈为 interrupted）。
+         */
+        get: operations["get_eval_run_api_workdirs__wid__eval_run_get"];
+        put?: never;
+        /**
+         * 启动 AI 裁判评测
+         * @description 启动 AI 裁判评测（后台线程执行；抢到运行锁后再返回 202，冲突即刻 409）。
+         */
+        post: operations["start_eval_run_api_workdirs__wid__eval_run_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/workdirs/{wid}/eval/run/stop": {
         parameters: {
             query?: never;
             header?: never;
@@ -1553,21 +1510,17 @@ export interface paths {
         get?: never;
         put?: never;
         /**
-         * 受理一次打分运行
-         * @description 受理一次打分运行：同步预检 + 登记注册表 + 后台线程执行，202 立即返回。
-         *
-         *     预检（批次与配置可读、裁判引用现查）在受理之前完成，把能在请求内确定的
-         *     错误同步报给客户端；跨进程的 eval 运行锁占用在后台线程抢锁时才暴露，经
-         *     SSE / current 呈现（status=failed + 一条 failed 的 run-finished 事件）。
+         * 请求停止本进程中正在进行的评测运行
+         * @description 请求停止本进程中正在进行的评测运行（跨进程占用返回 409，无运行返回 404）。
          */
-        post: operations["start_eval_run_api_workdirs__wid__eval_batches__eN__runs_post"];
+        post: operations["stop_eval_run_api_workdirs__wid__eval_run_stop_post"];
         delete?: never;
         options?: never;
         head?: never;
         patch?: never;
         trace?: never;
     };
-    "/api/workdirs/{wid}/eval-batches/{eN}/runs/current": {
+    "/api/workdirs/{wid}/eval/summary": {
         parameters: {
             query?: never;
             header?: never;
@@ -1575,72 +1528,10 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * 当前打分运行进度快照
-         * @description 当前打分运行进度快照（轮询用）；空闲时返回 200 + null（空闲轮询合法）。
+         * 实时计算并返回当前工作目录的评测汇总
+         * @description 实时计算并返回当前工作目录的评测汇总（零快照）。
          */
-        get: operations["current_eval_run_api_workdirs__wid__eval_batches__eN__runs_current_get"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/workdirs/{wid}/eval-batches/{eN}/runs/stop": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /**
-         * 请求停止当前打分运行
-         * @description 请求停止当前打分运行（协作取消：当前调用在安全点停下）。
-         */
-        post: operations["stop_eval_run_api_workdirs__wid__eval_batches__eN__runs_stop_post"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/workdirs/{wid}/eval-batches/{eN}/runs/stream": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /**
-         * SSE 业务事件流
-         * @description SSE 业务事件流：run-started → item-updated… → run-finished（终态即关流）。
-         */
-        get: operations["stream_eval_run_api_workdirs__wid__eval_batches__eN__runs_stream_get"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/workdirs/{wid}/eval-batches/{eN}/samples": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /**
-         * 最近一次运行的题单
-         * @description 最近一次运行的题单（随机抽检／定向筛查）＋人工进度（按素材主干汇总）。
-         *
-         *     没有运行过时 run_id 为 null、两份题单为空——页面据此引导先跑一次打分。
-         */
-        get: operations["get_eval_samples_api_workdirs__wid__eval_batches__eN__samples_get"];
+        get: operations["get_eval_summary_api_workdirs__wid__eval_summary_get"];
         put?: never;
         post?: never;
         delete?: never;
@@ -2212,6 +2103,101 @@ export interface components {
             files: string[];
         };
         /**
+         * CandidateSummaryView
+         * @description 单个候选批次的实时汇总指标（AI 与人工分离）。
+         */
+        CandidateSummaryView: {
+            /**
+             * Ai Dimension Avgs
+             * @description AI 维度均值（score5 为均分，binary 为通过率 0–1）
+             */
+            ai_dimension_avgs: {
+                [key: string]: number;
+            };
+            /**
+             * Ai Losses
+             * @description AI 两两对比负场
+             */
+            ai_losses: number;
+            /**
+             * Ai Overall Avg
+             * @description AI 综合均分（仅聚合 score5 维度）
+             */
+            ai_overall_avg?: number | null;
+            /**
+             * Ai Scored Items
+             * @description AI 已评素材数
+             */
+            ai_scored_items: number;
+            /**
+             * Ai Ties
+             * @description AI 两两对比平局
+             */
+            ai_ties: number;
+            /**
+             * Ai Win Rate
+             * @description AI 胜率（(胜 + 0.5×平) / 总场次）
+             */
+            ai_win_rate?: number | null;
+            /**
+             * Ai Wins
+             * @description AI 两两对比胜场
+             */
+            ai_wins: number;
+            /**
+             * Batch Name
+             * @description 候选批次显示名
+             */
+            batch_name: string;
+            /**
+             * Batch Seq
+             * @description 候选批次序号
+             */
+            batch_seq: number;
+            /**
+             * Human Dimension Avgs
+             * @description 人工维度均值（score5 为均分，binary 为通过率 0–1）
+             */
+            human_dimension_avgs: {
+                [key: string]: number;
+            };
+            /**
+             * Human Losses
+             * @description 人工两两对比负场
+             */
+            human_losses: number;
+            /**
+             * Human Overall Avg
+             * @description 人工综合均分（仅聚合 score5 维度）
+             */
+            human_overall_avg?: number | null;
+            /**
+             * Human Scored Items
+             * @description 人工已评素材数
+             */
+            human_scored_items: number;
+            /**
+             * Human Ties
+             * @description 人工两两对比平局
+             */
+            human_ties: number;
+            /**
+             * Human Win Rate
+             * @description 人工胜率（(胜 + 0.5×平) / 总场次）
+             */
+            human_win_rate?: number | null;
+            /**
+             * Human Wins
+             * @description 人工两两对比胜场
+             */
+            human_wins: number;
+            /**
+             * Total Items
+             * @description 该候选批次可评测素材总数
+             */
+            total_items: number;
+        };
+        /**
          * CleanupAccepted
          * @description 清理任务受理响应（清理改成带进度的长任务，稿条⑫）。
          */
@@ -2538,127 +2524,51 @@ export interface components {
             request_params?: components["schemas"]["EndpointRequestParams"] | null;
         };
         /**
-         * EvalBatchCreateRequest
-         * @description POST /api/workdirs/{wid}/eval-batches 的请求体：新建打分批次。
+         * EvalClearResultView
+         * @description DELETE /api/workdirs/{wid}/eval/results 的响应。
          */
-        EvalBatchCreateRequest: {
-            /** @description 评测配置（保存时全量校验） */
-            config: components["schemas"]["EvalConfigPayload"];
+        EvalClearResultView: {
             /**
-             * Description
-             * @description 说明文字
-             * @default
+             * Removed
+             * @description 实际移除的记录条数
              */
-            description: string;
+            removed: number;
             /**
-             * Name
-             * @description 显示名（可改、允许重名）
+             * Source
+             * @description 清空范围
+             * @enum {string}
              */
-            name: string;
-        };
-        /**
-         * EvalBatchUpdateRequest
-         * @description PATCH /api/workdirs/{wid}/eval-batches/{eN} 的请求体。
-         *
-         *     与打标批次「组合不可改」相反——评测配置全量可替换；name / description /
-         *     config 三者至少给一个。
-         */
-        EvalBatchUpdateRequest: {
-            /** @description 评测配置（全量替换）；缺省 = 不变 */
-            config?: components["schemas"]["EvalConfigPayload"] | null;
-            /**
-             * Description
-             * @description 说明文字；缺省 = 不变
-             */
-            description?: string | null;
-            /**
-             * Name
-             * @description 显示名；缺省 = 不变
-             */
-            name?: string | null;
-        };
-        /**
-         * EvalBatchView
-         * @description 打分批次摘要（配置全文随视图携带——评测页即改即存的数据源）。
-         */
-        EvalBatchView: {
-            /** @description 评测配置全文 */
-            config: components["schemas"]["EvalConfigPayload"];
-            /**
-             * Created At
-             * @description 创建时刻（UTC ISO 8601）
-             */
-            created_at: string;
-            /**
-             * Description
-             * @description 说明文字
-             */
-            description: string;
-            /**
-             * Id
-             * @description 打分批次标识（eN 形式，如 e1）
-             */
-            id: string;
-            /**
-             * Name
-             * @description 显示名
-             */
-            name: string;
-            /**
-             * Seq
-             * @description 序号（只增不复用，独立于打标批次的 sN 空间）
-             */
-            seq: number;
+            source: "ai" | "human" | "all";
         };
         /**
          * EvalConfigPayload
-         * @description 打分批次的评测配置（与 .dsf/eval/e<N>/config.json 同形）。
+         * @description 工作目录的评测配置（与 .dsf/eval/config.json 同形）。
          */
         EvalConfigPayload: {
             /**
-             * Benchmark
-             * @description 基准批次序号；null = 无基准（候选互比）
-             */
-            benchmark?: number | null;
-            /**
              * Candidates
-             * @description 被测批次序号清单（sN 的 N，≥1、不重复）
+             * @description 候选打标批次序号列表（sN 的 N，≥1、不重复）
+             * @default []
              */
             candidates: number[];
             /**
-             * Dataset License
-             * @description 参照许可
-             */
-            dataset_license?: string | null;
-            /**
-             * Dataset Source
-             * @description 参照来源数据集名（报告可复现层呈现）
-             */
-            dataset_source?: string | null;
-            /**
-             * Dimension Scoring
-             * @description 维度评分模式（单点 rubric 绝对分）
-             */
-            dimension_scoring: boolean;
-            /**
              * Dimensions
-             * @description 维度清单（开了维度评分才非空）；schema 由它运行时派生
+             * @description 评测维度列表（dimension / both 模式下至少 1 个）
+             * @default []
              */
             dimensions: components["schemas"]["EvalDimensionPayload"][];
-            /** @description 人工介入设置 */
-            human: components["schemas"]["EvalHumanPayload"];
             /**
-             * Judges
-             * @description 裁判策略库 ID 清单（多裁判 = 多条）
+             * Judge Strategy Id
+             * @description 裁判策略库 ID（仅 AI 跑评测时需要）
              */
-            judges: string[];
+            judge_strategy_id?: string | null;
             /**
-             * Pairwise
-             * @description 对比排名模式（pairwise 整体比）
+             * Mode
+             * @description 评测模式：dimension = 维度评分；pairwise = 两两对比；both = 两者都跑
+             * @default dimension
+             * @enum {string}
              */
-            pairwise: boolean;
-            /** @description 对比设置（开对比排名时必填） */
-            pairwise_settings?: components["schemas"]["EvalPairwisePayload"] | null;
+            mode: "dimension" | "pairwise" | "both";
         };
         /**
          * EvalDimensionPayload
@@ -2667,7 +2577,7 @@ export interface components {
         EvalDimensionPayload: {
             /**
              * Kind
-             * @description 刻度：score5 = 五档评分（1–5）；binary = 是非判断（无幻觉：有／无）
+             * @description 刻度：score5 = 五档评分（1–5）；binary = 是非判断（true/false）
              * @enum {string}
              */
             kind: "score5" | "binary";
@@ -2678,225 +2588,130 @@ export interface components {
             name: string;
         };
         /**
-         * EvalHumanPayload
-         * @description 人工介入设置：通道管「哪些题」、活动管「在这些题上做什么」。
+         * EvalItemSummaryView
+         * @description 单条可评测素材的实时摘要与打分明细。
          */
-        EvalHumanPayload: {
+        EvalItemSummaryView: {
             /**
-             * Dimension Manual
-             * @description 维度人工（随维度评分模式显隐）
+             * Ai Dimensions
+             * @description AI 维度打分（键为字符串化批次序号）
              */
-            dimension_manual: boolean;
-            /**
-             * Full
-             * @description 全量通道（与随机抽检／定向筛查互斥）
-             */
-            full: boolean;
-            /**
-             * Pairwise Manual
-             * @description 对比人工（随对比排名模式显隐）
-             */
-            pairwise_manual: boolean;
-            /**
-             * Random Count
-             * @description 随机抽检数量（绝对题数，开通道时 ≥1）
-             */
-            random_count?: number | null;
-            /**
-             * Random Enabled
-             * @description 随机抽检通道开关（量裁判准不准，出 κ／一致率）
-             */
-            random_enabled: boolean;
-            /**
-             * Targeted Count
-             * @description 定向筛查数量（绝对题数，开通道时 ≥1）
-             */
-            targeted_count?: number | null;
-            /**
-             * Targeted Enabled
-             * @description 定向筛查通道开关（捞坏条目，出查准率与 badcase 清单）
-             */
-            targeted_enabled: boolean;
-        };
-        /**
-         * EvalPairwisePayload
-         * @description 对比排名设置：双序策略、抽验比例与子采样上限。
-         */
-        EvalPairwisePayload: {
-            /**
-             * Dual Order
-             * @description 双序策略：full = 全量双序（默认）；sampled = 随机抽验双序；none = 不双序·单序随机左右
-             * @enum {string}
-             */
-            dual_order: "full" | "sampled" | "none";
-            /**
-             * Dual Order Ratio
-             * @description 随机抽验双序的比例（1–100，百分比）；仅 dual_order = sampled 时携带
-             */
-            dual_order_ratio?: number | null;
-            /**
-             * Limit
-             * @description 对比范围上限（对数）；null = 全量。纯 API 成本、控钱用
-             */
-            limit?: number | null;
-        };
-        /**
-         * EvalReportCreateRequest
-         * @description POST reports 的请求体：从哪次运行聚合报告。
-         */
-        EvalReportCreateRequest: {
-            /**
-             * Run Id
-             * @description 运行标识；缺省 = 最近一次运行
-             */
-            run_id?: string | null;
-        };
-        /**
-         * EvalReportSummaryView
-         * @description 报告快照摘要（列表行）。
-         */
-        EvalReportSummaryView: {
-            /**
-             * Generated At
-             * @description 生成时刻（UTC ISO 8601）
-             */
-            generated_at: string;
-            /**
-             * Report Id
-             * @description 报告标识（＝运行标识，一运行一报告）
-             */
-            report_id: string;
-            /**
-             * Run Id
-             * @description 运行标识
-             */
-            run_id: string;
-            /**
-             * Status
-             * @description 对应运行的状态
-             */
-            status: string | null;
-        };
-        /**
-         * EvalReportView
-         * @description 报告全文：五层结构（layers 的键 presence 按启用的评测模式，未启用为 null）。
-         */
-        EvalReportView: {
-            /**
-             * Batch
-             * @description 打分批次标识（eN）
-             */
-            batch: string;
-            /**
-             * Counters
-             * @description 运行计数
-             */
-            counters?: {
-                [key: string]: number;
-            } | null;
-            /**
-             * Generated At
-             * @description 生成时刻
-             */
-            generated_at: string;
-            /**
-             * Layers
-             * @description 五层：ranking / dimensions / trust / badcase / reproducibility
-             */
-            layers: {
-                [key: string]: unknown;
+            ai_dimensions: {
+                [key: string]: components["schemas"]["ItemDimensionScoreView"];
             };
             /**
-             * Report Id
-             * @description 报告标识
+             * Ai Pairwise
+             * @description AI 两两对比结果列表
              */
-            report_id: string;
+            ai_pairwise: components["schemas"]["ItemPairwiseScoreView"][];
             /**
-             * Run Id
-             * @description 运行标识
+             * Captions
+             * @description 各候选批次（字符串化序号）的产物文本，缺失为 null
              */
-            run_id: string;
+            captions: {
+                [key: string]: string | null;
+            };
             /**
-             * Status
-             * @description 运行状态
+             * Human Dimensions
+             * @description 人工维度打分（键为字符串化批次序号）
              */
-            status: string | null;
+            human_dimensions: {
+                [key: string]: components["schemas"]["ItemDimensionScoreView"];
+            };
+            /**
+             * Human Pairwise
+             * @description 人工两两对比结果列表
+             */
+            human_pairwise: components["schemas"]["ItemPairwiseScoreView"][];
+            /**
+             * Item
+             * @description 素材主干名
+             */
+            item: string;
+            /**
+             * Media
+             * @description 媒体类型（image / video）
+             */
+            media: string;
+            /**
+             * Name
+             * @description 素材文件名
+             */
+            name: string;
         };
         /**
-         * EvalRunAccepted
-         * @description 打分运行受理响应。
+         * EvalRunRequest
+         * @description POST /api/workdirs/{wid}/eval/run 的可选请求体。
          */
-        EvalRunAccepted: {
+        EvalRunRequest: {
             /**
-             * Run Id
-             * @description 运行标识（.dsf/eval/runs/ 下的目录名）
+             * Force
+             * @description 是否强制重跑已有 AI 记录（默认 false，按增量跳过已评条目）
+             * @default false
              */
-            run_id: string;
+            force: boolean;
         };
         /**
          * EvalRunStatusView
-         * @description 打分运行进度快照（轮询与 SSE 断线重连后的全量刷新同款数据）。
+         * @description 评测运行状态（GET /eval/run 轮询与 POST /eval/run 返回）。
          */
         EvalRunStatusView: {
             /**
-             * Batch
-             * @description 打分批次标识（eN）
+             * Done
+             * @description 已完成任务数
              */
-            batch: string;
-            /**
-             * Counters
-             * @description 计划 / 已尝试 / 成功 / 失败 / 跳过 计数
-             */
-            counters: {
-                [key: string]: number;
-            };
+            done: number;
             /**
              * Error
-             * @description 失败原因（failed 时给）
+             * @description 失败或中断说明
              */
             error?: string | null;
             /**
-             * Run Id
-             * @description 运行标识
+             * Failed
+             * @description 失败任务数
              */
-            run_id: string;
+            failed: number;
+            /**
+             * Finished At
+             * @description 结束时刻（UTC ISO 8601）
+             */
+            finished_at?: string | null;
+            /**
+             * Started At
+             * @description 开始时刻（UTC ISO 8601）
+             */
+            started_at?: string | null;
             /**
              * Status
-             * @description running / completed / interrupted / failed
+             * @description 运行状态
+             * @enum {string}
              */
-            status: string;
+            status: "idle" | "running" | "completed" | "interrupted" | "failed";
+            /**
+             * Total
+             * @description 本次计划评测任务总数
+             */
+            total: number;
         };
         /**
-         * EvalSamplesView
-         * @description 最近一次打分运行的题单与人工进度。
+         * EvalSummaryView
+         * @description 工作目录的实时评测汇总（零快照）。
          */
-        EvalSamplesView: {
+        EvalSummaryView: {
             /**
-             * Progress
-             * @description 素材主干 → {dimension, pair}：是否已有对应人工打分
+             * Candidate Summaries
+             * @description 按候选批次聚合的实时指标
              */
-            progress: {
-                [key: string]: {
-                    [key: string]: boolean;
-                };
-            };
+            candidate_summaries: components["schemas"]["CandidateSummaryView"][];
+            /** @description 当前评测配置 */
+            config: components["schemas"]["EvalConfigPayload"];
             /**
-             * Random
-             * @description 随机抽检题单（素材主干，含定向并集视图）
+             * Items
+             * @description 逐条素材明细
              */
-            random: string[];
-            /**
-             * Run Id
-             * @description 运行标识；null = 还没跑过打分
-             */
-            run_id?: string | null;
-            /**
-             * Targeted
-             * @description 定向筛查题单（items + 挑选依据 basis）
-             */
-            targeted?: {
-                [key: string]: unknown;
-            } | null;
+            items: components["schemas"]["EvalItemSummaryView"][];
+            /** @description 当前运行状态 */
+            run: components["schemas"]["EvalRunStatusView"];
         };
         /**
          * ExclusionsRequest
@@ -3254,6 +3069,29 @@ export interface components {
             size: number;
         };
         /**
+         * ItemDimensionScoreView
+         * @description 单条素材在某批次下的维度打分详情。
+         */
+        ItemDimensionScoreView: {
+            /**
+             * Reason
+             * @description 理由
+             */
+            reason: string;
+            /**
+             * Scores
+             * @description 经当前配置投影后的维度分值
+             */
+            scores: {
+                [key: string]: boolean | number;
+            };
+            /**
+             * Updated At
+             * @description 更新时刻（UTC ISO 8601）
+             */
+            updated_at: string;
+        };
+        /**
          * ItemListView
          * @description 条目视图响应（GET items）：六个分组恒在，空组给空列表。
          *
@@ -3279,6 +3117,38 @@ export interface components {
              * @description 生效的搜索词（空串 = 没过滤）
              */
             query: string;
+        };
+        /**
+         * ItemPairwiseScoreView
+         * @description 单条素材的一组两两对比结果（规范序 pair_a < pair_b）。
+         */
+        ItemPairwiseScoreView: {
+            /**
+             * Pair A
+             * @description 较小批次序号
+             */
+            pair_a: number;
+            /**
+             * Pair B
+             * @description 较大批次序号
+             */
+            pair_b: number;
+            /**
+             * Reason
+             * @description 理由
+             */
+            reason: string;
+            /**
+             * Updated At
+             * @description 更新时刻（UTC ISO 8601）
+             */
+            updated_at: string;
+            /**
+             * Winner
+             * @description 胜者
+             * @enum {string}
+             */
+            winner: "a" | "b" | "tie";
         };
         /**
          * ItemRowView
@@ -3445,115 +3315,114 @@ export interface components {
         };
         /**
          * ManualScoreRequest
-         * @description PUT manual-scores 的请求体：追加一条人工打分（按 kind 取必填组合）。
+         * @description PUT /api/workdirs/{wid}/eval/manual-scores 的请求体。
          */
         ManualScoreRequest: {
             /**
-             * A Batch
-             * @description 对比 A 侧批次序号（kind = pair 必填）
+             * Batch Seq
+             * @description 被测批次序号（kind = dimension 时必填）
              */
-            a_batch?: number | null;
-            /**
-             * Annotator
-             * @description 标注者标识（本地身份，匿名给个标识即可）
-             */
-            annotator: string;
-            /**
-             * B Batch
-             * @description 对比 B 侧批次序号（kind = pair 必填）
-             */
-            b_batch?: number | null;
-            /**
-             * Batch
-             * @description 被测批次序号（kind = dimension 必填）
-             */
-            batch?: number | null;
+            batch_seq?: number | null;
             /**
              * Item
-             * @description 素材主干
+             * @description 素材主干名
              */
             item: string;
             /**
              * Kind
-             * @description dimension = 候选 caption 的维度打分；pair = 一对候选的对比判定
+             * @description dimension = 单批次维度打分；pairwise = 两两对比判定
              * @enum {string}
              */
-            kind: "dimension" | "pair";
+            kind: "dimension" | "pairwise";
+            /**
+             * Pair A
+             * @description 对比 A 侧批次序号（kind = pairwise 时必填）
+             */
+            pair_a?: number | null;
+            /**
+             * Pair B
+             * @description 对比 B 侧批次序号（kind = pairwise 时必填）
+             */
+            pair_b?: number | null;
             /**
              * Reason
-             * @description 理由；人工低分（≤2）必填，其余选填
+             * @description 打分理由（选填）
+             * @default
              */
-            reason?: string | null;
+            reason: string;
             /**
              * Scores
-             * @description 维度名 → 分数（1–5）或「有／无」（dimension 必填）
+             * @description 维度分值映射：score5 为 1–5 整数，binary 为布尔值（kind = dimension 时必填）
              */
             scores?: {
-                [key: string]: number | string;
+                [key: string]: boolean | number;
             } | null;
             /**
              * Winner
-             * @description 判定结果 A / B / tie（pair 必填）
+             * @description 对比胜者 a / b / tie（kind = pairwise 时必填）
              */
-            winner?: string | null;
+            winner?: ("a" | "b" | "tie") | null;
         };
         /**
          * ManualScoreView
-         * @description 一条人工打分记录（追加后回读的现状）。
+         * @description 单条写入后的人工打分记录。
          */
         ManualScoreView: {
             /**
-             * A Batch
-             * @description A 侧批次序号（pair）
-             */
-            a_batch?: number | null;
-            /**
-             * Annotator
-             * @description 标注者标识
-             */
-            annotator: string;
-            /**
-             * B Batch
-             * @description B 侧批次序号（pair）
-             */
-            b_batch?: number | null;
-            /**
-             * Batch
+             * Batch Seq
              * @description 被测批次序号（dimension）
              */
-            batch?: number | null;
+            batch_seq?: number | null;
             /**
              * Item
-             * @description 素材主干
+             * @description 素材主干名
              */
             item: string;
             /**
              * Kind
-             * @description dimension / pair
+             * @description 记录类型
+             * @enum {string}
              */
-            kind: string;
+            kind: "dimension" | "pairwise";
+            /**
+             * Pair A
+             * @description 规范序较小批次号（pairwise）
+             */
+            pair_a?: number | null;
+            /**
+             * Pair B
+             * @description 规范序较大批次号（pairwise）
+             */
+            pair_b?: number | null;
             /**
              * Reason
              * @description 理由
+             * @default
              */
-            reason?: string | null;
-            /**
-             * Recorded At
-             * @description 记录时刻（UTC ISO 8601）
-             */
-            recorded_at: string;
+            reason: string;
             /**
              * Scores
-             * @description 维度分数（dimension）
+             * @description 维度分值（dimension）
              */
             scores?: {
-                [key: string]: number | string;
+                [key: string]: boolean | number;
             } | null;
             /**
-             * Winner
-             * @description 判定结果（pair）
+             * Source
+             * @description 打分来源
+             * @enum {string}
              */
-            winner?: string | null;
+            source: "ai" | "human";
+            /**
+             * Updated At
+             * @description 记录时刻（UTC ISO 8601）
+             */
+            updated_at: string;
+            /**
+             * Winner
+             * @description 规范序下的胜者（pairwise）
+             */
+            winner?: ("a" | "b" | "tie") | null;
         };
         /**
          * Problem
@@ -8419,7 +8288,7 @@ export interface operations {
             };
         };
     };
-    list_eval_api_workdirs__wid__eval_batches_get: {
+    get_eval_config_api_workdirs__wid__eval_config_get: {
         parameters: {
             query?: never;
             header?: never;
@@ -8436,7 +8305,25 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["EvalBatchView"][];
+                    "application/json": components["schemas"]["EvalConfigPayload"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
                 };
             };
             /** @description Validation Error */
@@ -8450,7 +8337,7 @@ export interface operations {
             };
         };
     };
-    create_eval_api_workdirs__wid__eval_batches_post: {
+    put_eval_config_api_workdirs__wid__eval_config_put: {
         parameters: {
             query?: never;
             header?: never;
@@ -8461,90 +8348,44 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": components["schemas"]["EvalBatchCreateRequest"];
+                "application/json": components["schemas"]["EvalConfigPayload"];
             };
         };
         responses: {
             /** @description Successful Response */
-            201: {
+            200: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["EvalBatchView"];
+                    "application/json": components["schemas"]["EvalConfigPayload"];
                 };
             };
-            /** @description 配置规则或引用不合法（problem+json: eval-config-invalid） */
+            /** @description Bad Request */
             400: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
                     "application/json": components["schemas"]["Problem"];
-                    "application/problem+json": unknown;
                 };
             };
-            /** @description wid 不存在（workdir-not-found） */
+            /** @description Not Found */
             404: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
                     "application/json": components["schemas"]["Problem"];
-                    "application/problem+json": unknown;
                 };
             };
-            /** @description 请求体缺必填字段（FastAPI 校验） */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["Problem"];
-                    "application/problem+json": unknown;
-                };
-            };
-        };
-    };
-    get_eval_detail_api_workdirs__wid__eval_batches__eN__get: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                wid: string;
-                eN: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["EvalBatchView"];
-                };
-            };
-            /** @description wid 或打分批次不存在（workdir-not-found / eval-batch-not-found） */
-            404: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["Problem"];
-                    "application/problem+json": unknown;
-                };
-            };
-            /** @description 配置文件损坏（problem+json: eval-config-corrupted） */
+            /** @description Conflict */
             409: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
                     "application/json": components["schemas"]["Problem"];
-                    "application/problem+json": unknown;
                 };
             };
             /** @description Validation Error */
@@ -8558,176 +8399,12 @@ export interface operations {
             };
         };
     };
-    delete_eval_api_workdirs__wid__eval_batches__eN__delete: {
+    put_manual_score_api_workdirs__wid__eval_manual_scores_put: {
         parameters: {
             query?: never;
             header?: never;
             path: {
                 wid: string;
-                eN: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            204: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-            /** @description wid 或打分批次不存在（workdir-not-found / eval-batch-not-found） */
-            404: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["Problem"];
-                    "application/problem+json": unknown;
-                };
-            };
-            /** @description 评测运行占用中（problem+json: eval-run-occupied） */
-            409: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["Problem"];
-                    "application/problem+json": unknown;
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    patch_eval_api_workdirs__wid__eval_batches__eN__patch: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                wid: string;
-                eN: string;
-            };
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["EvalBatchUpdateRequest"];
-            };
-        };
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["EvalBatchView"];
-                };
-            };
-            /** @description 配置规则或引用不合法（problem+json: eval-config-invalid） */
-            400: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["Problem"];
-                    "application/problem+json": unknown;
-                };
-            };
-            /** @description wid 或打分批次不存在（workdir-not-found / eval-batch-not-found） */
-            404: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["Problem"];
-                    "application/problem+json": unknown;
-                };
-            };
-            /** @description 配置文件损坏（problem+json: eval-config-corrupted） */
-            409: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["Problem"];
-                    "application/problem+json": unknown;
-                };
-            };
-            /** @description 请求体空补丁或含未声明字段（extra=forbid） */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["Problem"];
-                    "application/problem+json": unknown;
-                };
-            };
-        };
-    };
-    get_manual_scores_api_workdirs__wid__eval_batches__eN__manual_scores_get: {
-        parameters: {
-            query?: {
-                kind?: string | null;
-                item?: string | null;
-                annotator?: string | null;
-            };
-            header?: never;
-            path: {
-                wid: string;
-                eN: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ManualScoreView"][];
-                };
-            };
-            /** @description wid 或打分批次不存在（workdir-not-found / eval-batch-not-found） */
-            404: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["Problem"];
-                    "application/problem+json": unknown;
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    put_manual_score_api_workdirs__wid__eval_batches__eN__manual_scores_put: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                wid: string;
-                eN: string;
             };
             cookie?: never;
         };
@@ -8746,24 +8423,31 @@ export interface operations {
                     "application/json": components["schemas"]["ManualScoreView"];
                 };
             };
-            /** @description 打分记录规则不过（problem+json: eval-config-invalid） */
+            /** @description Bad Request */
             400: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
                     "application/json": components["schemas"]["Problem"];
-                    "application/problem+json": unknown;
                 };
             };
-            /** @description wid 或打分批次不存在（workdir-not-found / eval-batch-not-found） */
+            /** @description Not Found */
             404: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
                     "application/json": components["schemas"]["Problem"];
-                    "application/problem+json": unknown;
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
                 };
             };
             /** @description Validation Error */
@@ -8777,13 +8461,15 @@ export interface operations {
             };
         };
     };
-    list_eval_reports_api_workdirs__wid__eval_batches__eN__reports_get: {
+    delete_eval_results_api_workdirs__wid__eval_results_delete: {
         parameters: {
-            query?: never;
+            query?: {
+                /** @description 清空范围：ai / human / all */
+                source?: "ai" | "human" | "all";
+            };
             header?: never;
             path: {
                 wid: string;
-                eN: string;
             };
             cookie?: never;
         };
@@ -8795,17 +8481,34 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["EvalReportSummaryView"][];
+                    "application/json": components["schemas"]["EvalClearResultView"];
                 };
             };
-            /** @description wid 或打分批次不存在（workdir-not-found / eval-batch-not-found） */
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Not Found */
             404: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
                     "application/json": components["schemas"]["Problem"];
-                    "application/problem+json": unknown;
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
                 };
             };
             /** @description Validation Error */
@@ -8819,83 +8522,104 @@ export interface operations {
             };
         };
     };
-    create_eval_report_api_workdirs__wid__eval_batches__eN__reports_post: {
+    get_eval_run_api_workdirs__wid__eval_run_get: {
         parameters: {
             query?: never;
             header?: never;
             path: {
                 wid: string;
-                eN: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EvalRunStatusView"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    start_eval_run_api_workdirs__wid__eval_run_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                wid: string;
             };
             cookie?: never;
         };
         requestBody?: {
             content: {
-                "application/json": components["schemas"]["EvalReportCreateRequest"] | null;
+                "application/json": components["schemas"]["EvalRunRequest"] | null;
             };
         };
         responses: {
             /** @description Successful Response */
-            201: {
+            202: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["EvalReportView"];
+                    "application/json": components["schemas"]["EvalRunStatusView"];
                 };
             };
-            /** @description wid / 打分批次 / 运行不存在（workdir-not-found / eval-batch-not-found / eval-run-not-found） */
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Not Found */
             404: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
                     "application/json": components["schemas"]["Problem"];
-                    "application/problem+json": unknown;
                 };
             };
-            /** @description 运行不属于该打分批次（problem+json: eval-report-mismatch） */
-            422: {
+            /** @description Conflict */
+            409: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
                     "application/json": components["schemas"]["Problem"];
-                    "application/problem+json": unknown;
-                };
-            };
-        };
-    };
-    get_eval_report_api_workdirs__wid__eval_batches__eN__reports__rid__get: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                wid: string;
-                eN: string;
-                rid: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["EvalReportView"];
-                };
-            };
-            /** @description wid / 打分批次 / 报告不存在（workdir-not-found / eval-batch-not-found / eval-report-not-found） */
-            404: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["Problem"];
-                    "application/problem+json": unknown;
                 };
             };
             /** @description Validation Error */
@@ -8909,13 +8633,12 @@ export interface operations {
             };
         };
     };
-    start_eval_run_api_workdirs__wid__eval_batches__eN__runs_post: {
+    stop_eval_run_api_workdirs__wid__eval_run_stop_post: {
         parameters: {
             query?: never;
             header?: never;
             path: {
                 wid: string;
-                eN: string;
             };
             cookie?: never;
         };
@@ -8927,37 +8650,25 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["EvalRunAccepted"];
+                    "application/json": components["schemas"]["EvalRunStatusView"];
                 };
             };
-            /** @description 裁判引用不成立（problem+json: eval-config-invalid） */
-            400: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["Problem"];
-                    "application/problem+json": unknown;
-                };
-            };
-            /** @description wid 或打分批次不存在（workdir-not-found / eval-batch-not-found） */
+            /** @description Not Found */
             404: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
                     "application/json": components["schemas"]["Problem"];
-                    "application/problem+json": unknown;
                 };
             };
-            /** @description 该工作目录已有打分（评测）运行（problem+json: eval-run-occupied） */
+            /** @description Conflict */
             409: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
                     "application/json": components["schemas"]["Problem"];
-                    "application/problem+json": unknown;
                 };
             };
             /** @description Validation Error */
@@ -8971,13 +8682,12 @@ export interface operations {
             };
         };
     };
-    current_eval_run_api_workdirs__wid__eval_batches__eN__runs_current_get: {
+    get_eval_summary_api_workdirs__wid__eval_summary_get: {
         parameters: {
             query?: never;
             header?: never;
             path: {
                 wid: string;
-                eN: string;
             };
             cookie?: never;
         };
@@ -8989,141 +8699,25 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["EvalRunStatusView"] | null;
+                    "application/json": components["schemas"]["EvalSummaryView"];
                 };
             };
-            /** @description wid 或打分批次不存在（workdir-not-found / eval-batch-not-found） */
+            /** @description Not Found */
             404: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
                     "application/json": components["schemas"]["Problem"];
-                    "application/problem+json": unknown;
                 };
             };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    stop_eval_run_api_workdirs__wid__eval_batches__eN__runs_stop_post: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                wid: string;
-                eN: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            204: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-            /** @description 该打分批次当前没有进行中的打分运行（problem+json: eval-run-not-active） */
-            404: {
+            /** @description Conflict */
+            409: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
                     "application/json": components["schemas"]["Problem"];
-                    "application/problem+json": unknown;
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    stream_eval_run_api_workdirs__wid__eval_batches__eN__runs_stream_get: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                wid: string;
-                eN: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": unknown;
-                };
-            };
-            /** @description 该打分批次当前没有进行中的打分运行（problem+json: eval-run-not-active） */
-            404: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["Problem"];
-                    "application/problem+json": unknown;
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    get_eval_samples_api_workdirs__wid__eval_batches__eN__samples_get: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                wid: string;
-                eN: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["EvalSamplesView"];
-                };
-            };
-            /** @description wid 或打分批次不存在（workdir-not-found / eval-batch-not-found） */
-            404: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["Problem"];
-                    "application/problem+json": unknown;
                 };
             };
             /** @description Validation Error */
