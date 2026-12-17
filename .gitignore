@@ -63,6 +63,3 @@ id_rsa
 id_ed25519
 
 # 本地运行数据说明：~/.dataset_factory/ 在仓外，asset/ 已忽略
-
-# Gemini cloud sync bridge (synced via Google Drive, never commit)
-dataset-factory-sync-bridge/
