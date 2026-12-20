@@ -28,6 +28,9 @@ export function buildCli(): Command {
     .option('--static-dir <dir>', '自定义前端静态构建目录')
     .action(async (opts: { port: string; host: string; dataDir?: string; staticDir?: string }) => {
       const port = Number.parseInt(opts.port, 10)
+      if (!Number.isInteger(port) || port < 0 || port > 65535) {
+        throw new Error(`Invalid port: ${opts.port}`)
+      }
       const running = await startServer({
         host: opts.host,
         port,
@@ -37,9 +40,15 @@ export function buildCli(): Command {
       console.log(`Dataset Factory v2 running at ${running.url}`)
       console.log(`Data directory: ${running.ctx.paths.root}`)
 
+      let closing = false
       const shutdown = async () => {
-        await running.close()
-        process.exit(0)
+        if (closing) return
+        closing = true
+        try {
+          await running.close()
+        } finally {
+          process.exit(0)
+        }
       }
       process.on('SIGINT', shutdown)
       process.on('SIGTERM', shutdown)

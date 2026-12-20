@@ -37,6 +37,11 @@ const MIME_MAP: Record<string, string> = {
   '.ico': 'image/x-icon',
 }
 
+function sanitizeDownloadName(raw: string, fallback: string): string {
+  const cleaned = raw.replace(/[^\w.-]+/g, '_').replace(/^[._-]+|[._-]+$/g, '')
+  return cleaned || fallback
+}
+
 function getMime(filePath: string): string {
   return MIME_MAP[path.extname(filePath).toLowerCase()] ?? 'application/octet-stream'
 }
@@ -211,7 +216,8 @@ export function createApiRoutes(ctx: CoreContext, deps: ServerDeps = {}) {
     .get('/sessions/:id/attachments/:filename', (c) => {
       const rel = `${c.req.param('id')}/${c.req.param('filename')}`
       const abs = ctx.sessions.resolveAttachmentPath(rel)
-      if (!fs.existsSync(abs)) return c.json({ error: 'Attachment not found' }, 404)
+      if (!fs.existsSync(abs) || !fs.statSync(abs).isFile())
+        return c.json({ error: 'Attachment not found' }, 404)
       return new Response(fs.readFileSync(abs), {
         headers: {
           'Content-Type': getMime(abs),
@@ -249,6 +255,9 @@ export function createApiRoutes(ctx: CoreContext, deps: ServerDeps = {}) {
 
         const isFirstUserTurn = !session.messages.some((m) => m.role === 'user')
         const userText = body.content.trim() || '请为这张图片写一段训练描述。'
+        if (body.imageRelPath && !body.imageRelPath.startsWith(`${sessionId}/`)) {
+          return c.json({ error: 'Attachment does not belong to this session' }, 400)
+        }
         const userMsg = ctx.sessions.appendMessage({
           sessionId,
           role: 'user',
@@ -373,7 +382,8 @@ export function createApiRoutes(ctx: CoreContext, deps: ServerDeps = {}) {
       const relPath = c.req.query('path')
       if (!relPath) return c.json({ error: 'Missing path query' }, 400)
       const absPath = resolveSafeWorkspaceFile(ws.rootPath, relPath)
-      if (!fs.existsSync(absPath)) return c.json({ error: 'File not found' }, 404)
+      if (!fs.existsSync(absPath) || !fs.statSync(absPath).isFile())
+        return c.json({ error: 'File not found' }, 404)
 
       const useThumb = c.req.query('thumb') === '1'
       const target = useThumb ? await getOrCreateThumbnail(ctx.paths, absPath) : absPath
@@ -457,18 +467,32 @@ export function createApiRoutes(ctx: CoreContext, deps: ServerDeps = {}) {
     .get('/batches/:id/events', (c) => {
       const batchId = c.req.param('id')
       return streamSSE(c, async (stream) => {
-        const unsub = ctx.runner.subscribe(batchId, (evt) => {
-          void stream.writeSSE({ event: evt.type, data: JSON.stringify(evt) })
+        if (c.req.raw.signal.aborted) return
+        let closed = false
+        let unsub: (() => void) | null = null
+        let resolveWait: (() => void) | null = null
+        const cleanup = () => {
+          if (closed) return
+          closed = true
+          unsub?.()
+          unsub = null
+          resolveWait?.()
+        }
+        unsub = ctx.runner.subscribe(batchId, (evt) => {
+          if (closed) return
+          void stream.writeSSE({ event: evt.type, data: JSON.stringify(evt) }).catch(cleanup)
         })
         await stream.writeSSE({
           event: 'connected',
           data: JSON.stringify({ batchId, running: ctx.runner.isRunning(batchId) }),
         })
+        if (c.req.raw.signal.aborted) {
+          cleanup()
+          return
+        }
         await new Promise<void>((resolve) => {
-          stream.onAbort(() => {
-            unsub()
-            resolve()
-          })
+          resolveWait = resolve
+          stream.onAbort(cleanup)
         })
       })
     })
@@ -507,7 +531,7 @@ export function createApiRoutes(ctx: CoreContext, deps: ServerDeps = {}) {
         return new Response(bytes, {
           headers: {
             'Content-Type': 'application/zip',
-            'Content-Disposition': `attachment; filename="${batch.tag}.zip"`,
+            'Content-Disposition': `attachment; filename="${sanitizeDownloadName(batch.tag, batch.id)}.zip"; filename*=UTF-8''${encodeURIComponent(`${batch.tag}.zip`)}`,
           },
         })
       } finally {

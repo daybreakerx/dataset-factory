@@ -224,4 +224,34 @@ describe('Hono server HTTP/SSE API & RPC contract', () => {
     const files = unzipSync(zipBuf)
     expect(new TextDecoder().decode(files['night_01.txt'])).toBe('霓虹夜景街头人像')
   })
+
+  it('blocks static SPA prefix-collision traversal, directory reads, and header injection', async () => {
+    const staticRoot = path.join(tmpData, 'static-dist')
+    const siblingSecret = path.join(tmpData, 'static-dist-secret')
+    fs.mkdirSync(staticRoot, { recursive: true })
+    fs.mkdirSync(siblingSecret, { recursive: true })
+    fs.writeFileSync(path.join(staticRoot, 'index.html'), '<html>ok</html>')
+    fs.writeFileSync(path.join(siblingSecret, 'leak.txt'), 'TOP_SECRET')
+
+    const app = createApp(ctx, { staticDir: staticRoot })
+    const travRes = await app.request('/../static-dist-secret/leak.txt')
+    expect(await travRes.text()).not.toContain('TOP_SECRET')
+
+    const ws = ctx.workspaces.createWorkspace({ rootPath: tmpImages })
+    const dirRes = await app.request(`/api/workspaces/${ws.id}/media?path=.`)
+    expect(dirRes.status).toBe(404)
+
+    const batch = ctx.workspaces.createBatch({
+      workspaceId: ws.id,
+      name: 'Special',
+      tag: 'bad"\r\nname',
+      strategyId: 'detailed-caption',
+    })
+    const zipRes = await app.request(`/api/batches/${batch.id}/export.zip`)
+    expect(zipRes.status).toBe(200)
+    const cd = zipRes.headers.get('content-disposition') ?? ''
+    expect(cd).not.toContain('\r')
+    expect(cd).not.toContain('\n')
+    expect(cd).toContain('filename="bad_name.zip"')
+  })
 })
