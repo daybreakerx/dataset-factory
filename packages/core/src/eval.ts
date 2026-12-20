@@ -316,7 +316,13 @@ export class EvalService {
     if (!endpoint) throw new Error('尚未配置可用的评测模型端点')
 
     const apiKey = this.secrets.get(endpoint.id)
-    const targetBatchIds = config.batchIds
+    const wsBatches = this.db
+      .select()
+      .from(batches)
+      .where(eq(batches.workspaceId, workspaceId))
+      .all()
+    const wsBatchIdSet = new Set(wsBatches.map((b) => b.id))
+    const targetBatchIds = config.batchIds.filter((id) => wsBatchIdSet.has(id))
     if (targetBatchIds.length === 0) {
       return { scored: 0, skipped: 0, failed: 0 }
     }
@@ -418,7 +424,8 @@ export class EvalService {
         } catch {
           if (options?.signal?.aborted) return
           failed++
-        } finally {
+        }
+        if (!options?.signal?.aborted) {
           completed++
           options?.onProgress?.({ completed, total: tasks.length, relPath: item.relPath })
         }

@@ -69,7 +69,7 @@ export class SecretsStore {
   }
 
   listAllValues(): string[] {
-    return Object.values(readSecretsMap(this.paths.secretsFile)).filter((v) => v.length >= 6)
+    return Object.values(readSecretsMap(this.paths.secretsFile)).filter((v) => v.length >= 4)
   }
 }
 

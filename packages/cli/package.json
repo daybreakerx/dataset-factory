@@ -3,9 +3,20 @@
   "version": "2.0.0-alpha.1",
   "private": true,
   "type": "module",
+  "bin": {
+    "dsf": "./dist/index.js"
+  },
   "scripts": {
-    "build": "echo 'cli build scheduled for M2'",
-    "typecheck": "echo 'cli typecheck scheduled for M2'",
-    "test": "echo 'cli tests scheduled for M2'"
+    "build": "tsc -p tsconfig.json",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "@dataset-factory/core": "workspace:*",
+    "@dataset-factory/server": "workspace:*",
+    "commander": "^13.1.0"
+  },
+  "devDependencies": {
+    "sharp": "^0.33.5"
   }
 }
