@@ -18,7 +18,7 @@
   },
   "dependencies": {
     "@dataset-factory/core": "workspace:*",
-    "@hono/node-server": "^1.13.7",
+    "@hono/node-server": "^2.1.6",
     "@hono/zod-validator": "^0.4.3",
     "hono": "^4.6.16",
     "zod": "^3.24.1"
