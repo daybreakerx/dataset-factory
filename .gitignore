@@ -1,4 +1,5 @@
 node_modules/
+asset/
 dist/
 coverage/
 playwright-report/
