@@ -167,7 +167,11 @@ export class WorkspaceStore {
       })
       .where(and(eq(batchItems.id, itemId), eq(batchItems.batchId, batchId)))
       .run()
-    const updated = this.db.select().from(batchItems).where(eq(batchItems.id, itemId)).get()
+    const updated = this.db
+      .select()
+      .from(batchItems)
+      .where(and(eq(batchItems.id, itemId), eq(batchItems.batchId, batchId)))
+      .get()
     if (!updated) throw new Error(`Batch item not found: ${itemId}`)
     return updated
   }
@@ -189,7 +193,11 @@ export class WorkspaceStore {
       .set({ status: 'queued', error: '', caption: '', updatedAt: now })
       .where(and(eq(batchItems.id, itemId), eq(batchItems.batchId, batchId)))
       .run()
-    const updated = this.db.select().from(batchItems).where(eq(batchItems.id, itemId)).get()
+    const updated = this.db
+      .select()
+      .from(batchItems)
+      .where(and(eq(batchItems.id, itemId), eq(batchItems.batchId, batchId)))
+      .get()
     if (!updated) throw new Error(`Batch item not found: ${itemId}`)
     return updated
   }

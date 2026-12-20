@@ -6,6 +6,13 @@ import type { CoreDb } from './db/index.js'
 import { type SessionMessageRow, type SessionRow, sessionMessages, sessions } from './db/schema.js'
 import type { DataPaths } from './paths.js'
 
+const SAFE_SESSION_ID_RE = /^[a-zA-Z0-9_-]+$/
+
+function assertSafeSessionId(id: string): string {
+  if (!SAFE_SESSION_ID_RE.test(id)) throw new Error(`Invalid session id: ${id}`)
+  return id
+}
+
 export interface SessionWithMessages extends SessionRow {
   messages: SessionMessageRow[]
 }
@@ -82,7 +89,7 @@ export class SessionStore {
     const ext = path.extname(originalFilename).toLowerCase() || '.jpg'
     const safeExt = /^\.[a-z0-9]{1,8}$/.test(ext) ? ext : '.jpg'
     const filename = `${crypto.randomBytes(6).toString('hex')}${safeExt}`
-    const dir = path.join(this.paths.sessionsDir, sessionId)
+    const dir = path.join(this.paths.sessionsDir, assertSafeSessionId(sessionId))
     fs.mkdirSync(dir, { recursive: true })
     fs.writeFileSync(path.join(dir, filename), buffer)
     return `${sessionId}/${filename}`
@@ -137,7 +144,7 @@ export class SessionStore {
 
   delete(sessionId: string): boolean {
     const res = this.db.delete(sessions).where(eq(sessions.id, sessionId)).run()
-    const dir = path.join(this.paths.sessionsDir, sessionId)
+    const dir = path.join(this.paths.sessionsDir, assertSafeSessionId(sessionId))
     if (fs.existsSync(dir)) {
       fs.rmSync(dir, { recursive: true, force: true })
     }

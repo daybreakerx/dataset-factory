@@ -22,18 +22,22 @@ export interface ExportDatasetResult {
   skippedCount: number
 }
 
-function buildFlatBaseName(relPath: string, usedNames: Set<string>): string {
+function buildFlatBaseName(relPath: string, usedLower: Set<string>): string {
   const parsed = path.posix.parse(relPath)
   const dirPart = parsed.dir ? parsed.dir.replace(/\//g, '__') : ''
   const rawBase = parsed.name
-  let candidate = !usedNames.has(rawBase) ? rawBase : dirPart ? `${dirPart}__${rawBase}` : rawBase
+  let candidate = !usedLower.has(rawBase.toLowerCase())
+    ? rawBase
+    : dirPart
+      ? `${dirPart}__${rawBase}`
+      : rawBase
 
   let seq = 2
-  while (usedNames.has(candidate)) {
+  while (usedLower.has(candidate.toLowerCase())) {
     candidate = `${dirPart ? `${dirPart}__` : ''}${rawBase}_${seq}`
     seq++
   }
-  usedNames.add(candidate)
+  usedLower.add(candidate.toLowerCase())
   return candidate
 }
 
