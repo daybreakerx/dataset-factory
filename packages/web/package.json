@@ -1,0 +1,11 @@
+{
+  "name": "@dataset-factory/web",
+  "version": "2.0.0-alpha.1",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "echo 'web build scheduled for M3'",
+    "typecheck": "echo 'web typecheck scheduled for M3'",
+    "test": "echo 'web tests scheduled for M3'"
+  }
+}
