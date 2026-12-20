@@ -1,16 +1,18 @@
 import {
-  BarChart3,
   BookOpen,
-  FolderOpen,
-  Layers,
+  Check,
+  ChevronDown,
+  ClipboardCheck,
+  FileText,
+  Folder,
   Moon,
   Plus,
-  Settings,
   SlidersHorizontal,
   Sun,
+  Tags,
   Trash2,
 } from 'lucide-react'
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import {
   type BatchWithStats,
   type EndpointItem,
@@ -29,7 +31,8 @@ import { SettingsPage } from './pages/SettingsPage.js'
 import { SkillLibraryView } from './pages/SkillLibraryView.js'
 import { StrategyPage } from './pages/StrategyPage.js'
 
-type NavTab = 'strategy' | 'labeling' | 'evaluation' | 'skills' | 'settings'
+type PageKey = 'strategy' | 'labeling' | 'evaluation' | 'settings'
+type StrategySubView = 'chat' | 'skills'
 type ThemeMode = 'dark' | 'light'
 
 export function App() {
@@ -37,7 +40,9 @@ export function App() {
     const saved = window.localStorage.getItem('df-theme')
     return saved === 'light' ? 'light' : 'dark'
   })
-  const [activeTab, setActiveTab] = useState<NavTab>('strategy')
+  const [activePage, setActivePage] = useState<PageKey>('strategy')
+  const [strategyView, setStrategyView] = useState<StrategySubView>('chat')
+
   const [dataDir, setDataDir] = useState('')
   const [endpoints, setEndpoints] = useState<EndpointItem[]>([])
   const [strategies, setStrategies] = useState<StrategyItem[]>([])
@@ -51,7 +56,11 @@ export function App() {
   const [focusedSkillId, setFocusedSkillId] = useState<string | null>(null)
   const [toasts, setToasts] = useState<ToastItem[]>([])
 
-  // Inline creation forms for Workspace & Batch
+  // Sidebar workspace dropdown menu
+  const [wdMenuOpen, setWdMenuOpen] = useState(false)
+  const wdMenuRef = useRef<HTMLDivElement | null>(null)
+
+  // Modals for Workspace & Batch creation
   const [showNewWorkspace, setShowNewWorkspace] = useState(false)
   const [newWsPath, setNewWsPath] = useState('')
   const [newWsName, setNewWsName] = useState('')
@@ -64,12 +73,35 @@ export function App() {
   const [newBatchStrategyId, setNewBatchStrategyId] = useState('')
   const [creatingBatch, setCreatingBatch] = useState(false)
 
+  useEffect(() => {
+    if (!wdMenuOpen) return
+    const onClick = (e: MouseEvent) => {
+      if (wdMenuRef.current && !wdMenuRef.current.contains(e.target as Node)) {
+        setWdMenuOpen(false)
+      }
+    }
+    document.addEventListener('click', onClick)
+    return () => document.removeEventListener('click', onClick)
+  }, [wdMenuOpen])
+
+  useEffect(() => {
+    if (!showNewWorkspace && !showNewBatch) return
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        setShowNewWorkspace(false)
+        setShowNewBatch(false)
+      }
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [showNewWorkspace, showNewBatch])
+
   const pushToast = useCallback((kind: 'info' | 'ok' | 'bad', message: string) => {
     const id = Date.now() + Math.floor(Math.random() * 1000)
     setToasts((prev) => [...prev, { id, kind, message }])
     setTimeout(() => {
       setToasts((prev) => prev.filter((t) => t.id !== id))
-    }, 3600)
+    }, 2800)
   }, [])
 
   const dismissToast = useCallback((id: number) => {
@@ -167,6 +199,25 @@ export function App() {
   const activeWorkspace = workspaces.find((w) => w.id === activeWorkspaceId) ?? null
   const activeBatch = batches.find((b) => b.id === activeBatchId) ?? null
 
+  const getStrategySublabel = (st: StrategyItem) => {
+    const ep =
+      endpoints.find((e) => e.id === st.endpointId) ?? endpoints.find((e) => e.isDefault) ?? null
+    const modelPart = ep ? ep.model : '默认模型'
+    return st.skillIds.length > 0 ? `${modelPart} · ${st.skillIds.length} 技能` : modelPart
+  }
+
+  const handleGoPage = (page: PageKey) => {
+    setWdMenuOpen(false)
+    if (page === 'strategy' && activePage === 'strategy' && strategyView === 'skills') {
+      setStrategyView('chat')
+      return
+    }
+    setActivePage(page)
+    if (page === 'strategy') {
+      setStrategyView('chat')
+    }
+  }
+
   const handleCreateStrategy = async () => {
     try {
       const res = await apiClient.strategies.$post({
@@ -181,7 +232,8 @@ export function App() {
       const created = await parseJson<StrategyItem>(res)
       setStrategies((prev) => [created, ...prev])
       setActiveStrategyId(created.id)
-      setActiveTab('strategy')
+      setActivePage('strategy')
+      setStrategyView('chat')
       pushToast('ok', `已新建策略「${created.name}」`)
     } catch (err) {
       pushToast('bad', err instanceof Error ? err.message : '新建策略失败')
@@ -205,7 +257,7 @@ export function App() {
       setNewWsPath('')
       setNewWsName('')
       setShowNewWorkspace(false)
-      pushToast('ok', `已关联工作空间「${created.name}」`)
+      pushToast('ok', `已关联工作目录「${created.name}」`)
     } catch (err) {
       pushToast('bad', err instanceof Error ? err.message : '关联文件夹失败')
     } finally {
@@ -226,10 +278,10 @@ export function App() {
         setActiveWorkspaceId((cur) => (cur === deletedId ? (next[0]?.id ?? null) : cur))
         return next
       })
-      pushToast('ok', `已移除工作空间「${deleteWsTarget.name}」`)
+      pushToast('ok', `已移除工作目录「${deleteWsTarget.name}」`)
       setDeleteWsTarget(null)
     } catch (err) {
-      pushToast('bad', err instanceof Error ? err.message : '移除工作空间失败')
+      pushToast('bad', err instanceof Error ? err.message : '移除工作目录失败')
     }
   }
 
@@ -252,7 +304,7 @@ export function App() {
       setNewBatchName('')
       setNewBatchTag('')
       setShowNewBatch(false)
-      pushToast('ok', `已创建标注批次「${created.name}」`)
+      pushToast('ok', `已创建批次「${created.name}」`)
     } catch (err) {
       pushToast('bad', err instanceof Error ? err.message : '创建批次失败')
     } finally {
@@ -267,6 +319,7 @@ export function App() {
   const handleStrategyDuplicated = useCallback((copy: StrategyItem) => {
     setStrategies((prev) => [copy, ...prev])
     setActiveStrategyId(copy.id)
+    setStrategyView('chat')
   }, [])
 
   const handleStrategyDeleted = useCallback((id: string) => {
@@ -285,408 +338,273 @@ export function App() {
     })
   }, [])
 
-  const handleOpenSkill = useCallback((skillId: string) => {
-    setFocusedSkillId(skillId)
-    setActiveTab('skills')
+  const handleOpenSkill = useCallback((skillId?: string) => {
+    if (skillId) setFocusedSkillId(skillId)
+    setActivePage('strategy')
+    setStrategyView('skills')
+  }, [])
+
+  const handlePickStrategy = useCallback((id: string) => {
+    setActiveStrategyId(id)
+    setActivePage('strategy')
+    setStrategyView('chat')
+  }, [])
+
+  const handleGoToLabelingBatch = useCallback((batchId?: string) => {
+    if (batchId) setActiveBatchId(batchId)
+    setActivePage('labeling')
   }, [])
 
   return (
-    <div
-      className="app flex h-screen w-screen overflow-hidden"
-      data-theme={theme}
-      style={{ background: 'var(--bg)', color: 'var(--t1)' }}
-    >
-      {/* Unified Left Sidebar */}
-      <aside
-        className="flex w-60 shrink-0 flex-col"
-        style={{ background: 'var(--side)', borderRight: '1px solid var(--line)' }}
-      >
-        <div
-          className="flex h-13 shrink-0 items-center justify-between px-4"
-          style={{ borderBottom: '1px solid var(--line)' }}
-        >
-          <div className="flex items-center gap-2.5">
-            <BrandLogo size={22} />
-            <span className="text-[14px] font-semibold tracking-tight">Dataset Factory</span>
-          </div>
-          <button
-            type="button"
-            className="df-btn df-btn-ghost !p-1.5"
-            title="切换主题"
-            onClick={toggleTheme}
-          >
-            {theme === 'dark' ? <Sun size={15} /> : <Moon size={15} />}
-          </button>
+    <div className="app" data-theme={theme}>
+      {/* Left Sidebar (v4 layout) */}
+      <aside className="side">
+        <div className="mb-6 flex items-center gap-2.5 px-2">
+          <BrandLogo size={26} />
+          <span className="font-semibold tracking-tight">Dataset Factory</span>
         </div>
 
-        {/* Primary Stage Navigation */}
-        <nav
-          className="grid grid-cols-3 gap-1 p-2.5"
-          style={{ borderBottom: '1px solid var(--line)' }}
-        >
-          {(
-            [
-              { key: 'strategy', label: '策略', icon: SlidersHorizontal },
-              { key: 'labeling', label: '标注', icon: Layers },
-              { key: 'evaluation', label: '评估', icon: BarChart3 },
-            ] as const
-          ).map(({ key, label, icon: Icon }) => {
-            const active = activeTab === key
-            return (
-              <button
-                key={key}
-                type="button"
-                onClick={() => setActiveTab(key)}
-                className="flex flex-col items-center justify-center gap-1 rounded-lg py-2 text-xs font-medium transition-colors"
-                style={{
-                  background: active ? 'var(--acc-soft)' : 'transparent',
-                  color: active ? 'var(--acc-ink)' : 'var(--t2)',
-                }}
-              >
-                <Icon size={15} />
-                <span>{label}</span>
-              </button>
-            )
-          })}
+        {/* Primary vertical navigation */}
+        <nav className="space-y-0.5" aria-label="主导航">
+          <button
+            type="button"
+            className={`nav ${activePage === 'strategy' ? 'on' : ''}`}
+            onClick={() => handleGoPage('strategy')}
+          >
+            <FileText className="h-[17px] w-[17px] shrink-0" strokeWidth={1.8} />
+            <span>策略</span>
+          </button>
+          <button
+            type="button"
+            className={`nav ${activePage === 'labeling' ? 'on' : ''}`}
+            onClick={() => handleGoPage('labeling')}
+          >
+            <Tags className="h-[17px] w-[17px] shrink-0" strokeWidth={1.8} />
+            <span>打标</span>
+          </button>
+          <button
+            type="button"
+            className={`nav ${activePage === 'evaluation' ? 'on' : ''}`}
+            onClick={() => handleGoPage('evaluation')}
+          >
+            <ClipboardCheck className="h-[17px] w-[17px] shrink-0" strokeWidth={1.8} />
+            <span>评测</span>
+          </button>
         </nav>
 
-        {/* Contextual List */}
-        <div className="flex min-h-0 flex-1 flex-col p-2.5">
-          {activeTab === 'strategy' && (
+        {/* Contextual list */}
+        <div className="space-y-0.5">
+          {activePage === 'strategy' && (
             <>
-              <div className="mb-2 flex items-center justify-between px-1.5">
-                <span
-                  className="text-[11px] font-semibold uppercase tracking-wider"
-                  style={{ color: 'var(--t3)' }}
-                >
-                  策略列表
-                </span>
+              <div className="grp">
+                <span>我的策略</span>
                 <button
                   type="button"
-                  className="df-btn df-btn-ghost !p-1"
+                  className="hover:text-[var(--t1)]"
                   title="新建策略"
                   onClick={() => void handleCreateStrategy()}
                 >
-                  <Plus size={14} />
+                  <Plus className="h-3.5 w-3.5" />
                 </button>
               </div>
-              <div className="flex flex-1 flex-col gap-1 overflow-y-auto">
-                {strategies.map((st) => {
-                  const selected = st.id === activeStrategyId
-                  return (
-                    <button
-                      key={st.id}
-                      type="button"
-                      onClick={() => setActiveStrategyId(st.id)}
-                      className="flex flex-col items-start rounded-lg px-2.5 py-2 text-left transition-colors"
-                      style={{
-                        background: selected ? 'var(--surface)' : 'transparent',
-                        border: `1px solid ${selected ? 'var(--line-2)' : 'transparent'}`,
-                        color: selected ? 'var(--t1)' : 'var(--t2)',
-                      }}
-                    >
-                      <span className="line-clamp-1 text-[13px] font-medium">{st.name}</span>
-                      <span
-                        className="mt-0.5 line-clamp-1 text-[11px]"
-                        style={{ color: 'var(--t3)' }}
-                      >
-                        {st.description || `${st.skillIds.length} 个技能`}
-                      </span>
-                    </button>
-                  )
-                })}
-              </div>
+              {strategies.map((st) => {
+                const selected = strategyView === 'chat' && st.id === activeStrategyId
+                return (
+                  <button
+                    key={st.id}
+                    type="button"
+                    className={`sub !h-auto flex-col !items-stretch !gap-0.5 !py-1.5 ${selected ? 'on' : ''}`}
+                    onClick={() => handlePickStrategy(st.id)}
+                  >
+                    <span className="truncate text-left">{st.name}</span>
+                    <span className="muted truncate text-left text-[11.5px]">
+                      {getStrategySublabel(st)}
+                    </span>
+                  </button>
+                )
+              })}
             </>
           )}
 
-          {(activeTab === 'labeling' || activeTab === 'evaluation') && (
-            <div className="flex min-h-0 flex-1 flex-col gap-3 overflow-hidden">
-              {/* Workspace Section */}
-              <div className="flex flex-col">
-                <div className="mb-1.5 flex items-center justify-between px-1.5">
-                  <span
-                    className="text-[11px] font-semibold uppercase tracking-wider"
-                    style={{ color: 'var(--t3)' }}
-                  >
-                    工作空间
+          {activePage === 'labeling' && (
+            <>
+              <div ref={wdMenuRef} className="grp relative">
+                <button
+                  type="button"
+                  className="flex min-w-0 items-center gap-1.5 hover:text-[var(--t1)]"
+                  onClick={() => setWdMenuOpen((v) => !v)}
+                >
+                  <span className="truncate">
+                    {activeWorkspace ? activeWorkspace.name : '选择工作目录'}
                   </span>
-                  <div className="flex items-center gap-0.5">
+                  <ChevronDown className="h-3 w-3 shrink-0" />
+                </button>
+                {wdMenuOpen && (
+                  <div className="menu top-6 left-0">
+                    {workspaces.map((w) => (
+                      <button
+                        key={w.id}
+                        type="button"
+                        onClick={() => {
+                          setActiveWorkspaceId(w.id)
+                          setWdMenuOpen(false)
+                        }}
+                      >
+                        <Folder className="muted h-4 w-4 shrink-0" />
+                        <span className="flex-1 truncate">{w.name}</span>
+                        {w.id === activeWorkspaceId && (
+                          <Check className="h-3.5 w-3.5 shrink-0 text-[var(--acc-ink)]" />
+                        )}
+                      </button>
+                    ))}
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setWdMenuOpen(false)
+                        setShowNewWorkspace(true)
+                      }}
+                    >
+                      <Plus className="muted h-4 w-4 shrink-0" />
+                      <span>关联其他文件夹…</span>
+                    </button>
                     {activeWorkspace && (
                       <button
                         type="button"
-                        className="df-btn df-btn-ghost !p-1"
-                        title="移除当前工作空间"
-                        onClick={() => setDeleteWsTarget(activeWorkspace)}
+                        className="!text-[var(--bad)]"
+                        onClick={() => {
+                          setWdMenuOpen(false)
+                          setDeleteWsTarget(activeWorkspace)
+                        }}
                       >
-                        <Trash2 size={13} />
+                        <Trash2 className="h-4 w-4 shrink-0" />
+                        <span>移除当前工作目录</span>
                       </button>
                     )}
-                    <button
-                      type="button"
-                      className="df-btn df-btn-ghost !p-1"
-                      title="关联本地文件夹"
-                      onClick={() => setShowNewWorkspace((v) => !v)}
-                    >
-                      <Plus size={14} />
-                    </button>
-                  </div>
-                </div>
-
-                {showNewWorkspace && (
-                  <form
-                    onSubmit={(e) => void handleCreateWorkspace(e)}
-                    className="mb-2 flex flex-col gap-1.5 rounded-lg p-2"
-                    style={{ background: 'var(--surface)', border: '1px solid var(--line)' }}
-                  >
-                    <input
-                      className="df-input !py-1 text-xs"
-                      placeholder="本地目录绝对路径（只读）"
-                      value={newWsPath}
-                      onChange={(e) => setNewWsPath(e.target.value)}
-                      required
-                    />
-                    <input
-                      className="df-input !py-1 text-xs"
-                      placeholder="空间名称（可选）"
-                      value={newWsName}
-                      onChange={(e) => setNewWsName(e.target.value)}
-                    />
-                    <div className="flex justify-end gap-1">
-                      <button
-                        type="button"
-                        className="df-btn df-btn-ghost !px-2 !py-1 text-[11px]"
-                        onClick={() => setShowNewWorkspace(false)}
-                      >
-                        取消
-                      </button>
-                      <button
-                        type="submit"
-                        disabled={creatingWs}
-                        className="df-btn df-btn-primary !px-2 !py-1 text-[11px]"
-                      >
-                        {creatingWs ? '关联中...' : '关联'}
-                      </button>
-                    </div>
-                  </form>
-                )}
-
-                {workspaces.length === 0 ? (
-                  <div className="px-2 py-2 text-xs" style={{ color: 'var(--t3)' }}>
-                    尚未关联素材文件夹，点击右上角 + 关联。
-                  </div>
-                ) : activeTab === 'labeling' ? (
-                  <select
-                    aria-label="选择工作空间"
-                    className="df-input !py-1.5 text-xs"
-                    value={activeWorkspaceId ?? ''}
-                    onChange={(e) => setActiveWorkspaceId(e.target.value || null)}
-                  >
-                    {workspaces.map((ws) => (
-                      <option key={ws.id} value={ws.id}>
-                        {ws.name}
-                      </option>
-                    ))}
-                  </select>
-                ) : (
-                  <div className="flex flex-1 flex-col gap-1 overflow-y-auto">
-                    {workspaces.map((ws) => {
-                      const selected = ws.id === activeWorkspaceId
-                      return (
-                        <button
-                          key={ws.id}
-                          type="button"
-                          onClick={() => setActiveWorkspaceId(ws.id)}
-                          className="flex flex-col items-start rounded-lg px-2.5 py-2 text-left transition-colors"
-                          style={{
-                            background: selected ? 'var(--surface)' : 'transparent',
-                            border: `1px solid ${selected ? 'var(--line-2)' : 'transparent'}`,
-                            color: selected ? 'var(--t1)' : 'var(--t2)',
-                          }}
-                        >
-                          <div className="flex items-center gap-1.5">
-                            <FolderOpen size={13} />
-                            <span className="line-clamp-1 text-[13px] font-medium">{ws.name}</span>
-                          </div>
-                          <span
-                            className="mt-0.5 line-clamp-1 font-mono text-[10px]"
-                            style={{ color: 'var(--t3)' }}
-                          >
-                            {ws.rootPath}
-                          </span>
-                        </button>
-                      )
-                    })}
                   </div>
                 )}
               </div>
 
-              {/* Batches Section (only on Labeling tab) */}
-              {activeTab === 'labeling' && (
-                <div className="flex min-h-0 flex-1 flex-col">
-                  <div className="mb-1.5 flex items-center justify-between px-1.5">
-                    <span
-                      className="text-[11px] font-semibold uppercase tracking-wider"
-                      style={{ color: 'var(--t3)' }}
-                    >
-                      标注批次
-                    </span>
-                    <button
-                      type="button"
-                      className="df-btn df-btn-ghost !p-1"
-                      title="新建标注批次"
-                      disabled={!activeWorkspaceId}
-                      onClick={() => setShowNewBatch((v) => !v)}
-                    >
-                      <Plus size={14} />
-                    </button>
-                  </div>
+              {batches.map((b) => {
+                const valid = Math.max(0, b.stats.total - b.stats.missing)
+                const isDone = valid > 0 && b.stats.done >= valid && b.stats.failed === 0
+                const isRunning = b.status === 'running' || b.stats.running > 0
+                return (
+                  <button
+                    key={b.id}
+                    type="button"
+                    className={`sub ${b.id === activeBatchId ? 'on' : ''}`}
+                    onClick={() => setActiveBatchId(b.id)}
+                  >
+                    <span className="flex-1 truncate text-left">{b.name}</span>
+                    {isRunning ? (
+                      <span className="dot pulse" style={{ color: 'var(--run)' }} />
+                    ) : isDone ? (
+                      <Check className="muted h-3.5 w-3.5 shrink-0" />
+                    ) : null}
+                  </button>
+                )
+              })}
 
-                  {showNewBatch && activeWorkspaceId && (
-                    <form
-                      onSubmit={(e) => void handleCreateBatch(e)}
-                      className="mb-2 flex flex-col gap-1.5 rounded-lg p-2"
-                      style={{ background: 'var(--surface)', border: '1px solid var(--line)' }}
-                    >
-                      <input
-                        className="df-input !py-1 text-xs"
-                        placeholder="批次名称（如：v1-详细描述）"
-                        value={newBatchName}
-                        onChange={(e) => setNewBatchName(e.target.value)}
-                        required
-                      />
-                      <input
-                        className="df-input !py-1 text-xs"
-                        placeholder="短标签（可选，如 A/B）"
-                        value={newBatchTag}
-                        onChange={(e) => setNewBatchTag(e.target.value)}
-                      />
-                      <select
-                        aria-label="选择标注策略"
-                        className="df-input !py-1 text-xs"
-                        value={newBatchStrategyId}
-                        onChange={(e) => setNewBatchStrategyId(e.target.value)}
-                        required
-                      >
-                        {strategies.map((st) => (
-                          <option key={st.id} value={st.id}>
-                            {st.name}
-                          </option>
-                        ))}
-                      </select>
-                      <div className="flex justify-end gap-1">
-                        <button
-                          type="button"
-                          className="df-btn df-btn-ghost !px-2 !py-1 text-[11px]"
-                          onClick={() => setShowNewBatch(false)}
-                        >
-                          取消
-                        </button>
-                        <button
-                          type="submit"
-                          disabled={creatingBatch || !newBatchStrategyId}
-                          className="df-btn df-btn-primary !px-2 !py-1 text-[11px]"
-                        >
-                          {creatingBatch ? '创建中...' : '创建'}
-                        </button>
-                      </div>
-                    </form>
-                  )}
-
-                  <div className="flex flex-1 flex-col gap-1 overflow-y-auto">
-                    {batches.length === 0 ? (
-                      <div className="px-2 py-2 text-xs" style={{ color: 'var(--t3)' }}>
-                        {activeWorkspaceId
-                          ? '该空间暂无批次，点击 + 新建。'
-                          : '请先关联一个本地工作空间。'}
-                      </div>
-                    ) : (
-                      batches.map((b) => {
-                        const selected = b.id === activeBatchId
-                        const pct =
-                          b.stats.total > 0 ? Math.round((b.stats.done / b.stats.total) * 100) : 0
-                        return (
-                          <button
-                            key={b.id}
-                            type="button"
-                            onClick={() => setActiveBatchId(b.id)}
-                            className="flex flex-col items-start rounded-lg px-2.5 py-2 text-left transition-colors"
-                            style={{
-                              background: selected ? 'var(--surface)' : 'transparent',
-                              border: `1px solid ${selected ? 'var(--line-2)' : 'transparent'}`,
-                              color: selected ? 'var(--t1)' : 'var(--t2)',
-                            }}
-                          >
-                            <div className="flex w-full items-center justify-between gap-1">
-                              <span className="line-clamp-1 text-[13px] font-medium">{b.name}</span>
-                              {b.tag && (
-                                <span
-                                  className="shrink-0 rounded px-1 py-0.5 text-[10px]"
-                                  style={{
-                                    background: 'var(--acc-soft)',
-                                    color: 'var(--acc-ink)',
-                                  }}
-                                >
-                                  {b.tag}
-                                </span>
-                              )}
-                            </div>
-                            <span
-                              className="mt-0.5 text-[11px] tabular-nums"
-                              style={{ color: 'var(--t3)' }}
-                            >
-                              {b.stats.done}/{b.stats.total} ({pct}%)
-                              {b.stats.failed > 0 ? ` · ${b.stats.failed} 失败` : ''}
-                            </span>
-                          </button>
-                        )
-                      })
-                    )}
-                  </div>
-                </div>
-              )}
-            </div>
+              <button
+                type="button"
+                className="sub muted"
+                onClick={() => {
+                  if (!activeWorkspaceId) {
+                    setShowNewWorkspace(true)
+                  } else {
+                    setShowNewBatch(true)
+                  }
+                }}
+              >
+                <Plus className="h-3.5 w-3.5 shrink-0" />
+                <span>{activeWorkspaceId ? '新建批次' : '关联文件夹'}</span>
+              </button>
+            </>
           )}
 
-          {(activeTab === 'skills' || activeTab === 'settings') && (
-            <div className="px-2 py-3 text-xs leading-relaxed" style={{ color: 'var(--t3)' }}>
-              {activeTab === 'skills' && '管理跨策略复用的多文件技能文档与参考样例。'}
-              {activeTab === 'settings' && '管理 OpenAI 兼容模型端点与本地数据路径。'}
-            </div>
+          {activePage === 'evaluation' && (
+            <>
+              <div className="grp">
+                <span>工作目录</span>
+                <button
+                  type="button"
+                  className="hover:text-[var(--t1)]"
+                  title="关联本地文件夹"
+                  onClick={() => setShowNewWorkspace(true)}
+                >
+                  <Plus className="h-3.5 w-3.5" />
+                </button>
+              </div>
+              {workspaces.length === 0 ? (
+                <button
+                  type="button"
+                  className="sub muted"
+                  onClick={() => setShowNewWorkspace(true)}
+                >
+                  <Plus className="h-3.5 w-3.5 shrink-0" />
+                  <span>关联本地文件夹</span>
+                </button>
+              ) : (
+                workspaces.map((w) => (
+                  <button
+                    key={w.id}
+                    type="button"
+                    className={`sub ${w.id === activeWorkspaceId ? 'on' : ''}`}
+                    onClick={() => setActiveWorkspaceId(w.id)}
+                  >
+                    <span className="truncate">{w.name}</span>
+                  </button>
+                ))
+              )}
+            </>
           )}
         </div>
 
-        {/* Sidebar Footer */}
-        <div className="flex flex-col gap-1 p-2.5" style={{ borderTop: '1px solid var(--line)' }}>
+        <div className="min-h-6 flex-1" />
+
+        {/* Skill Library entry: docked at sidebar bottom ONLY on Strategy page (matches v4) */}
+        {activePage === 'strategy' && (
+          <div className="mb-2 border-t border-[var(--line)] pt-3">
+            <button
+              type="button"
+              className={`nav ${strategyView === 'skills' ? 'on' : ''}`}
+              onClick={() => handleOpenSkill()}
+            >
+              <BookOpen className="h-[17px] w-[17px] shrink-0" strokeWidth={1.8} />
+              <span className="flex-1 text-left">技能库</span>
+              <span className="muted tnum text-[12px]">{skills.length}</span>
+            </button>
+          </div>
+        )}
+
+        {/* Footer: Settings + Theme toggle */}
+        <div className="flex items-center gap-1">
           <button
             type="button"
-            onClick={() => setActiveTab('skills')}
-            className="flex items-center gap-2.5 rounded-lg px-2.5 py-2 text-[13px] font-medium transition-colors"
-            style={{
-              background: activeTab === 'skills' ? 'var(--acc-soft)' : 'transparent',
-              color: activeTab === 'skills' ? 'var(--acc-ink)' : 'var(--t2)',
-            }}
+            className={`nav !w-auto flex-1 ${activePage === 'settings' ? 'on' : ''}`}
+            onClick={() => handleGoPage('settings')}
           >
-            <BookOpen size={15} />
-            <span>技能库</span>
+            <SlidersHorizontal className="h-[17px] w-[17px] shrink-0" strokeWidth={1.8} />
+            <span>设置</span>
           </button>
           <button
             type="button"
-            onClick={() => setActiveTab('settings')}
-            className="flex items-center gap-2.5 rounded-lg px-2.5 py-2 text-[13px] font-medium transition-colors"
-            style={{
-              background: activeTab === 'settings' ? 'var(--acc-soft)' : 'transparent',
-              color: activeTab === 'settings' ? 'var(--acc-ink)' : 'var(--t2)',
-            }}
+            className="nav !w-9 justify-center !px-0"
+            title="切换主题"
+            onClick={toggleTheme}
           >
-            <Settings size={15} />
-            <span>设置</span>
+            {theme === 'dark' ? (
+              <Sun className="h-4 w-4" strokeWidth={1.8} />
+            ) : (
+              <Moon className="h-4 w-4" strokeWidth={1.8} />
+            )}
           </button>
         </div>
       </aside>
 
-      {/* Main Content Canvas */}
-      <main className="flex min-w-0 flex-1 flex-col overflow-hidden">
-        {activeTab === 'strategy' && (
+      {/* Main Content */}
+      <main className="min-h-0 overflow-auto">
+        {activePage === 'strategy' && strategyView === 'chat' && (
           <StrategyPage
             strategy={activeStrategy}
             endpoints={endpoints}
@@ -699,37 +617,45 @@ export function App() {
           />
         )}
 
-        {activeTab === 'labeling' && (
-          <LabelingPage
-            workspace={activeWorkspace}
-            batch={activeBatch}
-            strategies={strategies}
-            onBatchChanged={() => refreshBatches(activeWorkspaceId)}
-            onBatchDeleted={handleBatchDeleted}
-            onToast={pushToast}
-          />
-        )}
-
-        {activeTab === 'evaluation' && (
-          <EvaluationPage
-            workspace={activeWorkspace}
-            batches={batches}
-            endpoints={endpoints}
-            onToast={pushToast}
-          />
-        )}
-
-        {activeTab === 'skills' && (
+        {activePage === 'strategy' && strategyView === 'skills' && (
           <SkillLibraryView
             skills={skills}
             strategies={strategies}
             initialSkillId={focusedSkillId}
+            backStrategy={activeStrategy}
+            onBackToStrategy={() => setStrategyView('chat')}
+            onSelectStrategy={handlePickStrategy}
             onRefreshAll={refreshAll}
             onToast={pushToast}
           />
         )}
 
-        {activeTab === 'settings' && (
+        {activePage === 'labeling' && (
+          <LabelingPage
+            workspace={activeWorkspace}
+            batch={activeBatch}
+            strategies={strategies}
+            endpoints={endpoints}
+            onBatchChanged={() => refreshBatches(activeWorkspaceId)}
+            onBatchDeleted={handleBatchDeleted}
+            onOpenNewWorkspace={() => setShowNewWorkspace(true)}
+            onOpenNewBatch={() => setShowNewBatch(true)}
+            onToast={pushToast}
+          />
+        )}
+
+        {activePage === 'evaluation' && (
+          <EvaluationPage
+            workspace={activeWorkspace}
+            batches={batches}
+            endpoints={endpoints}
+            onOpenNewWorkspace={() => setShowNewWorkspace(true)}
+            onGoToLabeling={handleGoToLabelingBatch}
+            onToast={pushToast}
+          />
+        )}
+
+        {activePage === 'settings' && (
           <SettingsPage
             endpoints={endpoints}
             dataDir={dataDir}
@@ -739,15 +665,147 @@ export function App() {
         )}
       </main>
 
+      {/* Link Local Workspace Modal */}
+      {showNewWorkspace && (
+        <>
+          <button
+            type="button"
+            className="mask z-50 border-0 p-0"
+            onClick={() => setShowNewWorkspace(false)}
+            aria-label="关闭"
+          />
+          <form
+            onSubmit={(e) => void handleCreateWorkspace(e)}
+            className="modal-card"
+            aria-label="关联本地文件夹"
+          >
+            <h3 className="text-[16px] font-semibold">关联本地文件夹</h3>
+            <p className="mt-1.5 text-[13px] text-[var(--t2)]">
+              原素材文件夹严格只读引用，绝不修改或移动原始图片。
+            </p>
+            <div className="mt-5 space-y-4">
+              <div>
+                <label className="label" htmlFor="new-ws-path">
+                  文件夹绝对路径
+                </label>
+                <input
+                  id="new-ws-path"
+                  className="inp mono text-[13px]"
+                  placeholder="例如 /data/portraits 或 D:\datasets\portraits"
+                  value={newWsPath}
+                  onChange={(e) => setNewWsPath(e.target.value)}
+                  required
+                />
+              </div>
+              <div>
+                <label className="label" htmlFor="new-ws-name">
+                  显示名称（可选）
+                </label>
+                <input
+                  id="new-ws-name"
+                  className="inp"
+                  placeholder="留空则使用文件夹名称"
+                  value={newWsName}
+                  onChange={(e) => setNewWsName(e.target.value)}
+                />
+              </div>
+            </div>
+            <div className="mt-6 flex justify-end gap-2">
+              <button type="button" className="btn" onClick={() => setShowNewWorkspace(false)}>
+                取消
+              </button>
+              <button type="submit" className="btn btn-pri" disabled={creatingWs}>
+                {creatingWs ? '关联中…' : '关联'}
+              </button>
+            </div>
+          </form>
+        </>
+      )}
+
+      {/* Create Batch Modal */}
+      {showNewBatch && activeWorkspace && (
+        <>
+          <button
+            type="button"
+            className="mask z-50 border-0 p-0"
+            onClick={() => setShowNewBatch(false)}
+            aria-label="关闭"
+          />
+          <form
+            onSubmit={(e) => void handleCreateBatch(e)}
+            className="modal-card"
+            aria-label="新建打标批次"
+          >
+            <h3 className="text-[16px] font-semibold">新建打标批次</h3>
+            <p className="mt-1.5 text-[13px] text-[var(--t2)]">
+              将在「{activeWorkspace.name}」下冻结所选策略的当前快照。
+            </p>
+            <div className="mt-5 space-y-4">
+              <div>
+                <label className="label" htmlFor="new-batch-name">
+                  批次名称
+                </label>
+                <input
+                  id="new-batch-name"
+                  className="inp"
+                  placeholder="例如 夜景氛围"
+                  value={newBatchName}
+                  onChange={(e) => setNewBatchName(e.target.value)}
+                  required
+                />
+              </div>
+              <div>
+                <label className="label" htmlFor="new-batch-tag">
+                  短标签（可选）
+                </label>
+                <input
+                  id="new-batch-tag"
+                  className="inp"
+                  placeholder="用于导出文件名，如 s1 / v1"
+                  value={newBatchTag}
+                  onChange={(e) => setNewBatchTag(e.target.value)}
+                />
+              </div>
+              <div>
+                <label className="label" htmlFor="new-batch-strategy">
+                  使用策略
+                </label>
+                <select
+                  id="new-batch-strategy"
+                  className="sel"
+                  value={newBatchStrategyId}
+                  onChange={(e) => setNewBatchStrategyId(e.target.value)}
+                  required
+                >
+                  {strategies.map((st) => (
+                    <option key={st.id} value={st.id}>
+                      {st.name}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            </div>
+            <div className="mt-6 flex justify-end gap-2">
+              <button type="button" className="btn" onClick={() => setShowNewBatch(false)}>
+                取消
+              </button>
+              <button
+                type="submit"
+                className="btn btn-pri"
+                disabled={creatingBatch || !newBatchStrategyId}
+              >
+                {creatingBatch ? '创建中…' : '创建批次'}
+              </button>
+            </div>
+          </form>
+        </>
+      )}
+
       <ConfirmModal
         open={deleteWsTarget !== null}
-        title="移除工作空间"
-        description={
-          deleteWsTarget
-            ? `确定移除工作空间「${deleteWsTarget.name}」及其关联的批次与评估记录吗？不会修改或删除本地原始素材文件。`
-            : ''
-        }
-        confirmLabel="确认移除"
+        title={`移除工作目录「${deleteWsTarget?.name ?? ''}」？`}
+        description="会移除该工作目录及其关联的批次与评测记录。本地原始素材文件不会被修改或删除。此操作不可撤销。"
+        confirmLabel="移除"
         danger
         onConfirm={() => void handleDeleteWorkspace()}
         onCancel={() => setDeleteWsTarget(null)}

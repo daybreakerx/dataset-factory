@@ -1,4 +1,4 @@
-import { CheckCircle2, Folder, KeyRound, PlugZap, Plus, Star, Trash2 } from 'lucide-react'
+import { Copy, Plus, Trash2 } from 'lucide-react'
 import { useState } from 'react'
 import { type EndpointItem, apiClient, parseJson } from '../api.js'
 import { ConfirmModal } from '../components/ConfirmModal.js'
@@ -11,7 +11,6 @@ interface SettingsPageProps {
 }
 
 interface EndpointFormState {
-  id: string | null
   name: string
   baseUrl: string
   model: string
@@ -21,7 +20,6 @@ interface EndpointFormState {
 }
 
 const EMPTY_FORM: EndpointFormState = {
-  id: null,
   name: '',
   baseUrl: 'https://api.openai.com/v1',
   model: '',
@@ -36,20 +34,26 @@ export function SettingsPage({
   onRefreshEndpoints,
   onToast,
 }: SettingsPageProps) {
-  const [formOpen, setFormOpen] = useState(false)
+  const [expandedId, setExpandedId] = useState<string | null>(null)
+  const [adding, setAdding] = useState(false)
   const [form, setForm] = useState<EndpointFormState>(EMPTY_FORM)
   const [saving, setSaving] = useState(false)
   const [testingId, setTestingId] = useState<string | null>(null)
   const [deleteTarget, setDeleteTarget] = useState<EndpointItem | null>(null)
 
-  const openCreate = () => {
+  const openAdd = () => {
+    setExpandedId(null)
     setForm(EMPTY_FORM)
-    setFormOpen(true)
+    setAdding(true)
   }
 
-  const openEdit = (ep: EndpointItem) => {
+  const toggleExpand = (ep: EndpointItem) => {
+    setAdding(false)
+    if (expandedId === ep.id) {
+      setExpandedId(null)
+      return
+    }
     setForm({
-      id: ep.id,
       name: ep.name,
       baseUrl: ep.baseUrl,
       model: ep.model,
@@ -57,15 +61,17 @@ export function SettingsPage({
       concurrency: ep.concurrency,
       timeoutSec: ep.timeoutSec,
     })
-    setFormOpen(true)
+    setExpandedId(ep.id)
   }
 
-  const handleSubmit = async (e: React.FormEvent) => {
-    e.preventDefault()
-    if (!form.name.trim() || !form.baseUrl.trim() || !form.model.trim()) return
+  const handleSave = async (epId: string | null) => {
+    if (!form.name.trim() || !form.baseUrl.trim() || !form.model.trim()) {
+      onToast('bad', '请填写名称、模型 ID 和 Base URL')
+      return
+    }
     setSaving(true)
     try {
-      if (form.id) {
+      if (epId) {
         const payload: Record<string, unknown> = {
           name: form.name.trim(),
           baseUrl: form.baseUrl.trim(),
@@ -75,11 +81,12 @@ export function SettingsPage({
         }
         if (form.apiKey.trim()) payload.apiKey = form.apiKey.trim()
         const res = await apiClient.endpoints[':id'].$patch({
-          param: { id: form.id },
+          param: { id: epId },
           json: payload,
         })
         await parseJson(res)
-        onToast('ok', '已更新模型端点')
+        setExpandedId(null)
+        onToast('ok', '已保存')
       } else {
         const res = await apiClient.endpoints.$post({
           json: {
@@ -92,9 +99,9 @@ export function SettingsPage({
           },
         })
         await parseJson(res)
-        onToast('ok', '已新增模型端点')
+        setAdding(false)
+        onToast('ok', '已添加模型端点')
       }
-      setFormOpen(false)
       await onRefreshEndpoints()
     } catch (err) {
       onToast('bad', err instanceof Error ? err.message : '保存端点失败')
@@ -120,12 +127,12 @@ export function SettingsPage({
       const res = await apiClient.endpoints[':id'].test.$post({ param: { id } })
       const data = await parseJson<{ ok: boolean; latencyMs: number; message: string }>(res)
       if (data.ok) {
-        onToast('ok', `连接成功 (${data.latencyMs}ms)`)
+        onToast('ok', `连接成功 · ${data.latencyMs}ms`)
       } else {
         onToast('bad', `连接失败：${data.message}`)
       }
     } catch (err) {
-      onToast('bad', err instanceof Error ? err.message : '连通性测试失败')
+      onToast('bad', err instanceof Error ? err.message : '测试连接失败')
     } finally {
       setTestingId(null)
     }
@@ -138,6 +145,7 @@ export function SettingsPage({
     try {
       const res = await apiClient.endpoints[':id'].$delete({ param: { id: target.id } })
       await parseJson(res)
+      if (expandedId === target.id) setExpandedId(null)
       await onRefreshEndpoints()
       onToast('ok', `已删除端点「${target.name}」`)
     } catch (err) {
@@ -145,225 +153,273 @@ export function SettingsPage({
     }
   }
 
-  return (
-    <div className="h-full overflow-y-auto px-6 py-6">
-      <div className="mx-auto max-w-3xl space-y-6">
-        <div className="flex items-center justify-between">
-          <div>
-            <h1 className="text-lg font-semibold" style={{ color: 'var(--t1)' }}>
-              模型端点与本地数据
-            </h1>
-            <p className="mt-1 text-xs" style={{ color: 'var(--t3)' }}>
-              API Key 仅保存在本机 0600 权限密钥文件中，不会进入数据库或前端明文回显。
-            </p>
-          </div>
-          <button type="button" className="df-btn df-btn-primary" onClick={openCreate}>
-            <Plus size={15} />
-            新增端点
-          </button>
-        </div>
+  const handleCopyDataDir = async () => {
+    if (!dataDir) return
+    try {
+      await navigator.clipboard.writeText(dataDir)
+      onToast('ok', '已复制数据目录路径')
+    } catch {
+      onToast('bad', '复制失败')
+    }
+  }
 
-        {formOpen && (
-          <form
-            onSubmit={(e) => void handleSubmit(e)}
-            className="space-y-3.5 rounded-xl p-4"
-            style={{ background: 'var(--surface)', border: '1px solid var(--acc)' }}
-          >
-            <div className="text-sm font-medium" style={{ color: 'var(--t1)' }}>
-              {form.id ? '编辑模型端点' : '新增模型端点'}
-            </div>
-            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-              <label className="text-xs" style={{ color: 'var(--t2)' }}>
-                名称
-                <input
-                  required
-                  className="df-input mt-1"
-                  placeholder="例如 SiliconFlow"
-                  value={form.name}
-                  onChange={(e) => setForm((f) => ({ ...f, name: e.target.value }))}
-                />
-              </label>
-              <label className="text-xs" style={{ color: 'var(--t2)' }}>
-                模型 ID
-                <input
-                  required
-                  className="df-input mt-1"
-                  placeholder="例如 Qwen/Qwen2.5-VL-72B-Instruct"
-                  value={form.model}
-                  onChange={(e) => setForm((f) => ({ ...f, model: e.target.value }))}
-                />
-              </label>
-            </div>
-            <label className="block text-xs" style={{ color: 'var(--t2)' }}>
-              Base URL (OpenAI Compatible)
+  return (
+    <div className="wrap fade !max-w-[760px]">
+      <h1 className="text-[28px] font-semibold tracking-tight">设置</h1>
+
+      <div className="mt-10 flex items-baseline gap-3">
+        <h2 className="flex-1 text-[16px] font-semibold">模型端点</h2>
+        <button type="button" className="btn btn-sm" onClick={openAdd}>
+          <Plus className="h-3.5 w-3.5" />
+          <span>添加</span>
+        </button>
+      </div>
+      <div className="muted mt-1 text-[13px]">
+        打标和评测时调用的模型。密钥只保存在本机 0600 密钥文件，不会显示或写进日志。
+      </div>
+
+      <div className="mt-4 space-y-2">
+        {adding && (
+          <div className="fade rounded-xl bg-[var(--hover)] p-4">
+            <div className="mb-3 text-[13.5px] font-medium">新增模型端点</div>
+            <div className="grid grid-cols-2 gap-3">
               <input
-                required
-                type="url"
-                className="df-input mt-1"
+                className="inp"
+                placeholder="名称，如 SiliconFlow"
+                value={form.name}
+                onChange={(e) => setForm((f) => ({ ...f, name: e.target.value }))}
+              />
+              <input
+                className="inp"
+                placeholder="模型 ID，如 Qwen/Qwen2.5-VL-72B-Instruct"
+                value={form.model}
+                onChange={(e) => setForm((f) => ({ ...f, model: e.target.value }))}
+              />
+              <input
+                className="inp col-span-2"
+                placeholder="Base URL (OpenAI Compatible)"
                 value={form.baseUrl}
                 onChange={(e) => setForm((f) => ({ ...f, baseUrl: e.target.value }))}
               />
-            </label>
-            <label className="block text-xs" style={{ color: 'var(--t2)' }}>
-              API Key {form.id ? '（留空表示保持原有密钥不变）' : ''}
               <input
                 type="password"
-                className="df-input mt-1"
-                placeholder="sk-..."
+                className="inp col-span-2"
+                placeholder="API Key (sk-...)"
                 value={form.apiKey}
                 onChange={(e) => setForm((f) => ({ ...f, apiKey: e.target.value }))}
               />
-            </label>
-            <div className="grid grid-cols-2 gap-3">
-              <label className="text-xs" style={{ color: 'var(--t2)' }}>
-                并发数
+              <div>
+                <label className="label" htmlFor="add-ep-conc">
+                  并发数
+                </label>
                 <input
+                  id="add-ep-conc"
                   type="number"
                   min={1}
                   max={32}
-                  className="df-input mt-1"
+                  className="inp tnum"
                   value={form.concurrency}
                   onChange={(e) =>
                     setForm((f) => ({ ...f, concurrency: Number(e.target.value) || 1 }))
                   }
                 />
-              </label>
-              <label className="text-xs" style={{ color: 'var(--t2)' }}>
-                超时（秒）
+              </div>
+              <div>
+                <label className="label" htmlFor="add-ep-timeout">
+                  超时（秒）
+                </label>
                 <input
+                  id="add-ep-timeout"
                   type="number"
                   min={5}
                   max={600}
-                  className="df-input mt-1"
+                  className="inp tnum"
                   value={form.timeoutSec}
                   onChange={(e) =>
                     setForm((f) => ({ ...f, timeoutSec: Number(e.target.value) || 60 }))
                   }
                 />
-              </label>
+              </div>
+              <div className="col-span-2 flex justify-end gap-2 pt-1">
+                <button type="button" className="btn btn-sm" onClick={() => setAdding(false)}>
+                  取消
+                </button>
+                <button
+                  type="button"
+                  className="btn btn-pri btn-sm"
+                  disabled={saving}
+                  onClick={() => void handleSave(null)}
+                >
+                  {saving ? '保存中…' : '保存'}
+                </button>
+              </div>
             </div>
-            <div className="flex justify-end gap-2 pt-1">
-              <button type="button" className="df-btn" onClick={() => setFormOpen(false)}>
-                取消
-              </button>
-              <button type="submit" className="df-btn df-btn-primary" disabled={saving}>
-                {saving ? '保存中...' : '保存端点'}
-              </button>
-            </div>
-          </form>
+          </div>
         )}
 
-        <div className="space-y-2.5">
-          {endpoints.length === 0 && (
-            <div
-              className="rounded-xl p-6 text-center text-sm"
-              style={{
-                background: 'var(--surface)',
-                color: 'var(--t3)',
-                border: '1px solid var(--line)',
-              }}
-            >
-              尚未配置任何模型端点，请点击右上角「新增端点」。
-            </div>
-          )}
-
-          {endpoints.map((ep) => (
-            <div
-              key={ep.id}
-              className="flex flex-col justify-between gap-3 rounded-xl p-4 sm:flex-row sm:items-center"
-              style={{ background: 'var(--surface)', border: '1px solid var(--line)' }}
-            >
-              <div className="min-w-0 space-y-1">
-                <div className="flex items-center gap-2">
-                  <span className="text-sm font-semibold" style={{ color: 'var(--t1)' }}>
-                    {ep.name}
-                  </span>
-                  {ep.isDefault && (
-                    <span
-                      className="inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[11px]"
-                      style={{ background: 'var(--acc-soft)', color: 'var(--acc-ink)' }}
-                    >
-                      <CheckCircle2 size={11} />
-                      默认
-                    </span>
-                  )}
-                  <span
-                    className="inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[11px]"
-                    style={{
-                      background: ep.hasApiKey ? 'var(--ok-soft)' : 'var(--warn-soft)',
-                      color: ep.hasApiKey ? 'var(--ok)' : 'var(--warn)',
-                    }}
-                  >
-                    <KeyRound size={11} />
-                    {ep.hasApiKey ? '已配置密钥' : '无密钥'}
-                  </span>
-                </div>
-                <div className="truncate text-xs" style={{ color: 'var(--t2)' }}>
-                  {ep.model} · {ep.baseUrl}
-                </div>
-                <div className="text-[11px]" style={{ color: 'var(--t3)' }}>
-                  并发 {ep.concurrency} · 超时 {ep.timeoutSec}s
-                </div>
-              </div>
-
-              <div className="flex shrink-0 flex-wrap items-center gap-1.5">
-                <button
-                  type="button"
-                  className="df-btn !py-1 text-xs"
-                  disabled={testingId === ep.id}
-                  onClick={() => void handleTest(ep.id)}
-                >
-                  <PlugZap size={13} />
-                  {testingId === ep.id ? '测试中...' : '测试连接'}
-                </button>
-                {!ep.isDefault && (
-                  <button
-                    type="button"
-                    className="df-btn !py-1 text-xs"
-                    onClick={() => void handleSetDefault(ep.id)}
-                  >
-                    <Star size={13} />
-                    设为默认
-                  </button>
-                )}
-                <button type="button" className="df-btn !py-1 text-xs" onClick={() => openEdit(ep)}>
-                  编辑
-                </button>
-                <button
-                  type="button"
-                  className="df-btn df-btn-ghost !p-1.5"
-                  title="删除端点"
-                  onClick={() => setDeleteTarget(ep)}
-                >
-                  <Trash2 size={14} style={{ color: 'var(--bad)' }} />
-                </button>
-              </div>
-            </div>
-          ))}
-        </div>
-
-        <section
-          className="rounded-xl p-4"
-          style={{ background: 'var(--surface)', border: '1px solid var(--line)' }}
-        >
-          <div
-            className="flex items-center gap-2 text-xs font-semibold"
-            style={{ color: 'var(--t2)' }}
-          >
-            <Folder size={14} />
-            本地数据目录
+        {endpoints.length === 0 && !adding && (
+          <div className="muted rounded-xl bg-[var(--hover)] py-10 text-center text-[13.5px]">
+            还没有模型端点，点击右上角「添加」配置一个。
           </div>
-          <code className="mt-2 block break-all text-xs" style={{ color: 'var(--t1)' }}>
-            {dataDir || '加载中...'}
-          </code>
-        </section>
+        )}
+
+        {endpoints.map((ep) => {
+          const isOpen = expandedId === ep.id
+          return (
+            <div key={ep.id} className="rounded-xl bg-[var(--hover)]">
+              <div className="flex h-14 items-center gap-3 px-4">
+                <button
+                  type="button"
+                  className={`grid h-[18px] w-[18px] shrink-0 place-items-center rounded-full border-2 ${
+                    ep.isDefault ? 'border-[var(--acc)]' : 'border-[var(--line-2)]'
+                  }`}
+                  title="设为默认"
+                  onClick={() => void handleSetDefault(ep.id)}
+                >
+                  {ep.isDefault && <span className="h-2 w-2 rounded-full bg-[var(--acc)]" />}
+                </button>
+                <span className="min-w-0 flex-1 truncate">
+                  <span>{ep.name}</span>
+                  <span className="muted ml-2 text-[13px]">{ep.model}</span>
+                </span>
+                {!ep.hasApiKey && (
+                  <span className="text-[12.5px] text-[var(--warn)]">未配置密钥</span>
+                )}
+                <button
+                  type="button"
+                  className="btn btn-text btn-sm"
+                  onClick={() => toggleExpand(ep)}
+                >
+                  {isOpen ? '收起' : '编辑'}
+                </button>
+              </div>
+
+              {isOpen && (
+                <div className="fade grid grid-cols-2 gap-3 px-4 pb-4">
+                  <input
+                    className="inp"
+                    placeholder="名称"
+                    value={form.name}
+                    onChange={(e) => setForm((f) => ({ ...f, name: e.target.value }))}
+                  />
+                  <input
+                    className="inp"
+                    placeholder="模型 ID"
+                    value={form.model}
+                    onChange={(e) => setForm((f) => ({ ...f, model: e.target.value }))}
+                  />
+                  <input
+                    className="inp col-span-2"
+                    placeholder="Base URL"
+                    value={form.baseUrl}
+                    onChange={(e) => setForm((f) => ({ ...f, baseUrl: e.target.value }))}
+                  />
+                  <input
+                    type="password"
+                    className="inp col-span-2"
+                    placeholder={
+                      ep.hasApiKey ? 'API Key（已保存，留空保持不变）' : 'API Key（sk-...）'
+                    }
+                    value={form.apiKey}
+                    onChange={(e) => setForm((f) => ({ ...f, apiKey: e.target.value }))}
+                  />
+                  <div>
+                    <label className="label" htmlFor={`conc-${ep.id}`}>
+                      并发数
+                    </label>
+                    <input
+                      id={`conc-${ep.id}`}
+                      type="number"
+                      min={1}
+                      max={32}
+                      className="inp tnum"
+                      value={form.concurrency}
+                      onChange={(e) =>
+                        setForm((f) => ({ ...f, concurrency: Number(e.target.value) || 1 }))
+                      }
+                    />
+                  </div>
+                  <div>
+                    <label className="label" htmlFor={`timeout-${ep.id}`}>
+                      超时（秒）
+                    </label>
+                    <input
+                      id={`timeout-${ep.id}`}
+                      type="number"
+                      min={5}
+                      max={600}
+                      className="inp tnum"
+                      value={form.timeoutSec}
+                      onChange={(e) =>
+                        setForm((f) => ({ ...f, timeoutSec: Number(e.target.value) || 60 }))
+                      }
+                    />
+                  </div>
+                  <div className="col-span-2 flex items-center gap-2 pt-1">
+                    <button
+                      type="button"
+                      className="btn btn-text btn-sm !text-[var(--bad)]"
+                      onClick={() => setDeleteTarget(ep)}
+                    >
+                      <Trash2 className="h-3.5 w-3.5" />
+                      <span>删除</span>
+                    </button>
+                    <div className="flex-1" />
+                    <button
+                      type="button"
+                      className="btn btn-sm"
+                      disabled={testingId === ep.id}
+                      onClick={() => void handleTest(ep.id)}
+                    >
+                      {testingId === ep.id ? '测试中…' : '测试连接'}
+                    </button>
+                    <button
+                      type="button"
+                      className="btn btn-pri btn-sm"
+                      disabled={saving}
+                      onClick={() => void handleSave(ep.id)}
+                    >
+                      {saving ? '保存中…' : '保存'}
+                    </button>
+                  </div>
+                </div>
+              )}
+            </div>
+          )
+        })}
+      </div>
+
+      <div className="mt-12">
+        <h2 className="text-[16px] font-semibold">数据</h2>
+      </div>
+      <div className="mt-4 divide-y divide-[var(--line)] rounded-xl bg-[var(--hover)]">
+        <div className="flex h-14 items-center gap-3 px-4">
+          <span className="min-w-0 flex-1 truncate">
+            <span>数据目录</span>
+            <span className="muted mono ml-3 text-[13px]">{dataDir || '加载中…'}</span>
+          </span>
+          {dataDir && (
+            <button
+              type="button"
+              className="btn btn-text btn-sm"
+              onClick={() => void handleCopyDataDir()}
+            >
+              <Copy className="h-3.5 w-3.5" />
+              <span>复制路径</span>
+            </button>
+          )}
+        </div>
+      </div>
+
+      <div className="muted mt-10 text-[12.5px]">
+        技能库已整合到「策略」页侧栏底部，可直接新建与编辑。
       </div>
 
       <ConfirmModal
         open={Boolean(deleteTarget)}
-        title="删除模型端点"
-        description={`确定要删除模型端点「${deleteTarget?.name ?? ''}」及其本地密钥吗？`}
-        confirmLabel="确认删除"
+        title={`删除端点「${deleteTarget?.name ?? ''}」？`}
+        description="会同时移除本机保存的该端点密钥。此操作不可撤销。"
+        confirmLabel="删除"
         danger
         onConfirm={() => void handleDelete()}
         onCancel={() => setDeleteTarget(null)}

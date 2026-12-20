@@ -23,7 +23,7 @@ class MockEventSource {
   close() {}
 }
 
-describe('Dataset Factory v2 Web Workbench (M3 + M4)', () => {
+describe('Dataset Factory v2 Web Workbench (v4 visual alignment)', () => {
   beforeEach(() => {
     window.localStorage.clear()
     vi.stubGlobal('EventSource', MockEventSource)
@@ -247,7 +247,7 @@ describe('Dataset Factory v2 Web Workbench (M3 + M4)', () => {
     )
   })
 
-  it('navigates across Strategy, Labeling, Evaluation, Skill Library, and Settings', async () => {
+  it('navigates across Strategy, Skill Library, Labeling, Evaluation, and Settings', async () => {
     const { container } = render(<App />)
 
     await waitFor(() => {
@@ -262,29 +262,34 @@ describe('Dataset Factory v2 Web Workbench (M3 + M4)', () => {
     fireEvent.click(screen.getByTitle('切换主题'))
     expect(appDiv).toHaveAttribute('data-theme', 'light')
 
-    // Switch to Labeling tab
-    fireEvent.click(screen.getByRole('button', { name: '标注' }))
-    await waitFor(() => {
-      expect(screen.getByText('001.png')).toBeInTheDocument()
-      expect(screen.getByText('阳光下的女孩肖像，背景虚化自然。')).toBeInTheDocument()
-    })
-
-    // Switch to Evaluation tab
-    fireEvent.click(screen.getByRole('button', { name: '评估' }))
-    await waitFor(() => {
-      expect(screen.getByText(/3 分制质检评测/)).toBeInTheDocument()
-      expect(screen.getAllByText(/2\.60/).length).toBeGreaterThan(0)
-      expect(screen.getAllByText(/3 分率 100%/).length).toBeGreaterThan(0)
-    })
-
-    // Open Skill Library from sidebar bottom
+    // Open Skill Library from Strategy sidebar bottom (v4 behavior)
     fireEvent.click(screen.getByText('技能库'))
     await waitFor(() => {
       expect(screen.getByDisplayValue('# 详细描述规范')).toBeInTheDocument()
     })
 
+    // Switch to Labeling tab (Skill Library entry hidden outside Strategy page)
+    fireEvent.click(screen.getByRole('button', { name: '打标' }))
+    await waitFor(() => {
+      expect(screen.getByText('001.png')).toBeInTheDocument()
+    })
+    expect(screen.queryByText('技能库')).not.toBeInTheDocument()
+
+    // Clicking a minimalist tile opens the slide-over drawer with its caption
+    fireEvent.click(screen.getByText('001.png'))
+    await waitFor(() => {
+      expect(screen.getByDisplayValue('阳光下的女孩肖像，背景虚化自然。')).toBeInTheDocument()
+    })
+
+    // Switch to Evaluation tab
+    fireEvent.click(screen.getByRole('button', { name: '评测' }))
+    await waitFor(() => {
+      expect(screen.getAllByText(/2\.60/).length).toBeGreaterThan(0)
+      expect(screen.getAllByText(/3 分率 100%/).length).toBeGreaterThan(0)
+    })
+
     // Open Settings page and check endpoint + data directory
-    fireEvent.click(screen.getByText('设置'))
+    fireEvent.click(screen.getByRole('button', { name: '设置' }))
     await waitFor(() => {
       expect(screen.getByText('SiliconFlow')).toBeInTheDocument()
       expect(screen.getByText('/tmp/mock-home')).toBeInTheDocument()

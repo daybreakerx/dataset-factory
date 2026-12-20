@@ -1,11 +1,16 @@
 import {
+  ArrowDown,
+  ArrowUp,
+  BookOpen,
   Check,
+  ChevronDown,
   Copy,
-  ImagePlus,
-  PanelRightClose,
-  PanelRightOpen,
-  RotateCcw,
-  Send,
+  Image as ImageIcon,
+  MoreHorizontal,
+  PanelRight,
+  Paperclip,
+  Pencil,
+  Plus,
   Sparkles,
   Trash2,
   X,
@@ -22,6 +27,7 @@ import {
   parseJson,
   streamSessionChat,
 } from '../api.js'
+import { BrandLogo } from '../components/BrandLogo.js'
 import { ConfirmModal } from '../components/ConfirmModal.js'
 
 interface StrategyPageProps {
@@ -31,8 +37,14 @@ interface StrategyPageProps {
   onStrategyUpdated: (updated: StrategyItem) => void
   onStrategyDuplicated: (copy: StrategyItem) => void
   onStrategyDeleted: (id: string) => void
-  onOpenSkill: (skillId: string) => void
+  onOpenSkill: (skillId?: string) => void
   onToast: (kind: 'info' | 'ok' | 'bad', message: string) => void
+}
+
+function formatTime(iso: string): string {
+  const d = new Date(iso)
+  if (Number.isNaN(d.getTime())) return ''
+  return d.toTimeString().slice(0, 5)
 }
 
 export function StrategyPage({
@@ -49,14 +61,21 @@ export function StrategyPage({
   const [session, setSession] = useState<TrialSession | null>(null)
   const [inputText, setInputText] = useState('')
   const [pendingImagePath, setPendingImagePath] = useState<string | null>(null)
+  const [pendingImageName, setPendingImageName] = useState<string>('')
   const [uploadingImage, setUploadingImage] = useState(false)
   const [streamingText, setStreamingText] = useState<string | null>(null)
   const [sending, setSending] = useState(false)
   const [summarizingId, setSummarizingId] = useState<string | null>(null)
+  const [editingRuleId, setEditingRuleId] = useState<string | null>(null)
   const [draftRules, setDraftRules] = useState<Record<string, string>>({})
   const [deleteOpen, setDeleteOpen] = useState(false)
+  const [bodyFlash, setBodyFlash] = useState(false)
+  const [dragOver, setDragOver] = useState(false)
 
-  // Local editable strategy fields for debounced auto-save without breaking native Ctrl+Z
+  // Menus
+  const [openMenu, setOpenMenu] = useState<'model' | 'stmore' | 'addskill' | null>(null)
+
+  // Local editable strategy fields for 600ms debounced autosave + Ctrl+S without breaking native Ctrl+Z
   const [name, setName] = useState(strategy?.name ?? '')
   const [description, setDescription] = useState(strategy?.description ?? '')
   const [endpointId, setEndpointId] = useState<string | null>(strategy?.endpointId ?? null)
@@ -66,9 +85,31 @@ export function StrategyPage({
 
   const loadedStrategyIdRef = useRef<string | null>(null)
   const saveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
+  const pendingPatchRef = useRef<{
+    id: string
+    patch: {
+      name: string
+      description: string
+      endpointId: string | null
+      skillIds: string[]
+      body: string
+    }
+  } | null>(null)
   const fileInputRef = useRef<HTMLInputElement | null>(null)
   const chatEndRef = useRef<HTMLDivElement | null>(null)
+  const bodyRef = useRef<HTMLTextAreaElement | null>(null)
   const abortRef = useRef<AbortController | null>(null)
+
+  useEffect(() => {
+    if (!openMenu) return
+    const onDocClick = (e: MouseEvent) => {
+      if (!(e.target as HTMLElement).closest('.menu')) {
+        setOpenMenu(null)
+      }
+    }
+    document.addEventListener('click', onDocClick)
+    return () => document.removeEventListener('click', onDocClick)
+  }, [openMenu])
 
   const clearSaveTimer = useCallback(() => {
     if (saveTimerRef.current) {
@@ -77,14 +118,84 @@ export function StrategyPage({
     }
   }, [])
 
+  const persistStrategy = useCallback(
+    async (
+      id: string,
+      patch: {
+        name: string
+        description: string
+        endpointId: string | null
+        skillIds: string[]
+        body: string
+      },
+      silentToast = true,
+    ) => {
+      clearSaveTimer()
+      pendingPatchRef.current = null
+      if (!patch.name.trim()) {
+        if (loadedStrategyIdRef.current === id) setSaveState('idle')
+        return
+      }
+      if (loadedStrategyIdRef.current === id) setSaveState('saving')
+      try {
+        const res = await apiClient.strategies[':id'].$put({
+          param: { id },
+          json: patch,
+        })
+        const saved = await parseJson<StrategyItem>(res)
+        onStrategyUpdated(saved)
+        if (loadedStrategyIdRef.current === id) setSaveState('saved')
+        if (!silentToast) onToast('ok', '策略已保存')
+      } catch (err) {
+        if (loadedStrategyIdRef.current === id) setSaveState('idle')
+        onToast('bad', err instanceof Error ? err.message : '保存策略失败')
+      }
+    },
+    [clearSaveTimer, onStrategyUpdated, onToast],
+  )
+
+  const flushPendingSave = useCallback(() => {
+    const pending = pendingPatchRef.current
+    if (pending) {
+      void persistStrategy(pending.id, pending.patch, true)
+    }
+  }, [persistStrategy])
+
+  const scheduleAutoSave = useCallback(
+    (next: {
+      name: string
+      description: string
+      endpointId: string | null
+      skillIds: string[]
+      body: string
+    }) => {
+      if (!strategy) return
+      clearSaveTimer()
+      if (!next.name.trim()) {
+        pendingPatchRef.current = null
+        setSaveState('idle')
+        return
+      }
+      setSaveState('saving')
+      const targetId = strategy.id
+      pendingPatchRef.current = { id: targetId, patch: next }
+      saveTimerRef.current = setTimeout(() => {
+        saveTimerRef.current = null
+        void persistStrategy(targetId, next, true)
+      }, 600)
+    },
+    [strategy, clearSaveTimer, persistStrategy],
+  )
+
+  // Flush any pending save when switching strategies
   useEffect(() => {
     if (!strategy) {
-      clearSaveTimer()
+      flushPendingSave()
       loadedStrategyIdRef.current = null
       return
     }
     if (loadedStrategyIdRef.current !== strategy.id) {
-      clearSaveTimer()
+      flushPendingSave()
       loadedStrategyIdRef.current = strategy.id
       setName(strategy.name)
       setDescription(strategy.description)
@@ -93,13 +204,35 @@ export function StrategyPage({
       setBody(strategy.body)
       setSaveState('idle')
       setDraftRules({})
+      setEditingRuleId(null)
       setPendingImagePath(null)
+      setPendingImageName('')
+      setOpenMenu(null)
     }
-  }, [strategy, clearSaveTimer])
+  }, [strategy, flushPendingSave])
+
+  // Flush on unmount
+  useEffect(() => {
+    return () => {
+      flushPendingSave()
+    }
+  }, [flushPendingSave])
+
+  // Ctrl+S / Cmd+S immediate save
+  useEffect(() => {
+    if (!strategy) return
+    const onKeyDown = (e: KeyboardEvent) => {
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 's') {
+        e.preventDefault()
+        void persistStrategy(strategy.id, { name, description, endpointId, skillIds, body }, false)
+      }
+    }
+    window.addEventListener('keydown', onKeyDown)
+    return () => window.removeEventListener('keydown', onKeyDown)
+  }, [strategy, name, description, endpointId, skillIds, body, persistStrategy])
 
   const strategyId = strategy?.id ?? null
 
-  // Load trial session whenever active strategy changes
   useEffect(() => {
     if (!strategyId) {
       setSession(null)
@@ -132,95 +265,54 @@ export function StrategyPage({
     }
   }, [messageCount, streamingText])
 
-  const persistStrategy = useCallback(
-    async (
-      id: string,
-      patch: {
-        name: string
-        description: string
-        endpointId: string | null
-        skillIds: string[]
-        body: string
-      },
-    ) => {
-      clearSaveTimer()
-      if (!patch.name.trim()) {
-        if (loadedStrategyIdRef.current === id) setSaveState('idle')
-        return
-      }
-      if (loadedStrategyIdRef.current === id) setSaveState('saving')
-      try {
-        const res = await apiClient.strategies[':id'].$put({
-          param: { id },
-          json: patch,
-        })
-        const saved = await parseJson<StrategyItem>(res)
-        onStrategyUpdated(saved)
-        if (loadedStrategyIdRef.current === id) setSaveState('saved')
-      } catch (err) {
-        if (loadedStrategyIdRef.current === id) setSaveState('idle')
-        onToast('bad', err instanceof Error ? err.message : '保存策略失败')
-      }
-    },
-    [clearSaveTimer, onStrategyUpdated, onToast],
+  const defaultEndpoint = useMemo(
+    () => endpoints.find((e) => e.isDefault) ?? endpoints[0] ?? null,
+    [endpoints],
   )
-
-  const scheduleAutoSave = useCallback(
-    (next: {
-      name: string
-      description: string
-      endpointId: string | null
-      skillIds: string[]
-      body: string
-    }) => {
-      if (!strategy) return
-      clearSaveTimer()
-      if (!next.name.trim()) {
-        setSaveState('idle')
-        return
-      }
-      setSaveState('saving')
-      const targetId = strategy.id
-      saveTimerRef.current = setTimeout(() => {
-        saveTimerRef.current = null
-        void persistStrategy(targetId, next)
-      }, 600)
-    },
-    [strategy, clearSaveTimer, persistStrategy],
+  const strategyEndpoint = useMemo(
+    () => endpoints.find((e) => e.id === endpointId) ?? defaultEndpoint,
+    [endpoints, endpointId, defaultEndpoint],
   )
-
-  useEffect(() => {
-    return () => {
-      clearSaveTimer()
+  const effectiveEndpoint = useMemo(() => {
+    if (session?.overrideEndpointId) {
+      return endpoints.find((e) => e.id === session.overrideEndpointId) ?? strategyEndpoint
     }
-  }, [clearSaveTimer])
+    return strategyEndpoint
+  }, [endpoints, session?.overrideEndpointId, strategyEndpoint])
 
-  const effectiveEndpointId = session?.overrideEndpointId ?? endpointId ?? null
   const isOverridden = Boolean(
-    session?.overrideEndpointId && session.overrideEndpointId !== endpointId,
+    session?.overrideEndpointId && session.overrideEndpointId !== (endpointId ?? null),
   )
 
-  const effectiveEndpointLabel = useMemo(() => {
-    const found =
-      endpoints.find((e) => e.id === effectiveEndpointId) ?? endpoints.find((e) => e.isDefault)
-    return found ? `${found.name} · ${found.model}` : '未配置模型端点'
-  }, [endpoints, effectiveEndpointId])
+  const availableSkills = useMemo(
+    () => skills.filter((s) => !skillIds.includes(s.id)),
+    [skills, skillIds],
+  )
 
   if (!strategy) {
     return (
-      <div
-        className="flex h-full items-center justify-center p-8 text-sm"
-        style={{ color: 'var(--t3)' }}
-      >
+      <div className="muted flex h-full items-center justify-center p-8 text-sm">
         请从左侧选择或新建一个策略。
       </div>
     )
   }
 
-  const handleToggleSkill = (skillId: string) => {
-    const nextSkills = skillIds.includes(skillId)
-      ? skillIds.filter((s) => s !== skillId)
-      : [...skillIds, skillId]
+  const handleAddSkill = (skillId: string) => {
+    setOpenMenu(null)
+    if (skillIds.includes(skillId)) return
+    const nextSkills = [...skillIds, skillId]
+    setSkillIds(nextSkills)
+    void persistStrategy(strategy.id, {
+      name,
+      description,
+      endpointId,
+      skillIds: nextSkills,
+      body,
+    })
+  }
+
+  const handleRemoveSkill = (skillId: string) => {
+    const nextSkills = skillIds.filter((s) => s !== skillId)
     setSkillIds(nextSkills)
     void persistStrategy(strategy.id, {
       name,
@@ -232,14 +324,22 @@ export function StrategyPage({
   }
 
   const handleOverrideEndpoint = async (nextEpId: string | null) => {
+    setOpenMenu(null)
     if (!session) return
+    const normalized = nextEpId === endpointId ? null : nextEpId
     try {
       const res = await apiClient.sessions[':id'].endpoint.$patch({
         param: { id: session.id },
-        json: { endpointId: nextEpId },
+        json: { endpointId: normalized },
       })
       await parseJson(res)
-      setSession((prev) => (prev ? { ...prev, overrideEndpointId: nextEpId } : prev))
+      setSession((prev) => (prev ? { ...prev, overrideEndpointId: normalized } : prev))
+      if (!normalized) {
+        onToast('info', '已切回策略默认模型')
+      } else {
+        const picked = endpoints.find((e) => e.id === normalized)
+        onToast('info', `本次试标临时切换为 ${picked?.model ?? '所选模型'}，未修改策略`)
+      }
     } catch (err) {
       onToast('bad', err instanceof Error ? err.message : '切换模型失败')
     }
@@ -257,7 +357,7 @@ export function StrategyPage({
       body,
     })
     await handleOverrideEndpoint(null)
-    onToast('ok', '已将当前模型设为策略默认模型')
+    onToast('ok', '已设为策略默认模型')
   }
 
   const handleResetSession = async () => {
@@ -268,8 +368,10 @@ export function StrategyPage({
       const fresh = await parseJson<TrialSession>(res)
       setSession(fresh)
       setPendingImagePath(null)
+      setPendingImageName('')
       setDraftRules({})
-      onToast('info', '已清空试跑对话')
+      setEditingRuleId(null)
+      onToast('info', '已开始新对话')
     } catch (err) {
       onToast('bad', err instanceof Error ? err.message : '重置对话失败')
     }
@@ -287,10 +389,20 @@ export function StrategyPage({
       })
       const data = await parseJson<{ imageRelPath: string }>(res)
       setPendingImagePath(data.imageRelPath)
+      setPendingImageName(file.name)
     } catch (err) {
       onToast('bad', err instanceof Error ? err.message : '上传图片失败')
     } finally {
       setUploadingImage(false)
+    }
+  }
+
+  const handleDropImage = (e: React.DragEvent) => {
+    e.preventDefault()
+    setDragOver(false)
+    const file = e.dataTransfer.files?.[0]
+    if (file?.type.startsWith('image/')) {
+      void handleUploadFile(file)
     }
   }
 
@@ -303,6 +415,7 @@ export function StrategyPage({
     const imageToSend = pendingImagePath
     setInputText('')
     setPendingImagePath(null)
+    setPendingImageName('')
 
     const ctrl = new AbortController()
     abortRef.current = ctrl
@@ -354,10 +467,11 @@ export function StrategyPage({
     try {
       const res = await apiClient.sessions[':id']['summarize-rule'].$post({
         param: { id: session.id },
-        json: { instruction: msg.suggestedRule },
+        json: { instruction: draftRules[msg.id] ?? msg.suggestedRule },
       })
       const data = await parseJson<{ rule: string }>(res)
       setDraftRules((prev) => ({ ...prev, [msg.id]: data.rule }))
+      onToast('ok', '已提炼精简规则')
     } catch (err) {
       onToast('bad', err instanceof Error ? err.message : '提炼规则失败')
     } finally {
@@ -370,6 +484,7 @@ export function StrategyPage({
     const ruleText = (draftRules[msg.id] ?? msg.suggestedRule ?? '').trim()
     if (!ruleText) return
     clearSaveTimer()
+    pendingPatchRef.current = null
     try {
       const res = await apiClient.sessions[':id'].messages[':messageId']['apply-rule'].$post({
         param: { id: session.id, messageId: msg.id },
@@ -377,6 +492,8 @@ export function StrategyPage({
       })
       const data = await parseJson<{ strategy: StrategyItem; rule: string }>(res)
       setBody(data.strategy.body)
+      setConfigOpen(true)
+      setEditingRuleId(null)
       onStrategyUpdated(data.strategy)
       setSession((prev) =>
         prev
@@ -388,20 +505,35 @@ export function StrategyPage({
             }
           : prev,
       )
-      onToast('ok', '已追加规则到策略提示词')
+      setBodyFlash(true)
+      setTimeout(() => setBodyFlash(false), 1200)
+      if (bodyRef.current) {
+        bodyRef.current.scrollTop = bodyRef.current.scrollHeight
+      }
+      onToast('ok', '已写进策略提示词')
     } catch (err) {
       onToast('bad', err instanceof Error ? err.message : '写入策略失败')
     }
   }
 
+  const handleCopyText = async (text: string) => {
+    try {
+      await navigator.clipboard.writeText(text)
+      onToast('ok', '已复制')
+    } catch {
+      onToast('bad', '复制失败')
+    }
+  }
+
   const handleDuplicate = async () => {
+    setOpenMenu(null)
     try {
       const res = await apiClient.strategies[':id'].duplicate.$post({
         param: { id: strategy.id },
       })
       const copy = await parseJson<StrategyItem>(res)
       onStrategyDuplicated(copy)
-      onToast('ok', `已复制策略「${copy.name}」`)
+      onToast('ok', `已复制为「${copy.name}」`)
     } catch (err) {
       onToast('bad', err instanceof Error ? err.message : '复制策略失败')
     }
@@ -409,6 +541,7 @@ export function StrategyPage({
 
   const handleDelete = async () => {
     clearSaveTimer()
+    pendingPatchRef.current = null
     setDeleteOpen(false)
     try {
       const res = await apiClient.strategies[':id'].$delete({
@@ -416,211 +549,305 @@ export function StrategyPage({
       })
       await parseJson(res)
       onStrategyDeleted(strategy.id)
-      onToast('ok', '已删除策略')
+      onToast('ok', '策略已删除')
     } catch (err) {
       onToast('bad', err instanceof Error ? err.message : '删除策略失败')
     }
   }
 
-  return (
-    <div className="flex h-full min-h-0 flex-1 overflow-hidden">
-      {/* Main Trial Chat Pane */}
-      <div className="flex min-w-0 flex-1 flex-col">
-        <header
-          className="flex h-13 shrink-0 items-center justify-between gap-3 px-5"
-          style={{ borderBottom: '1px solid var(--line)' }}
-        >
-          <div className="flex min-w-0 items-center gap-3">
-            <h1 className="truncate text-[15px] font-semibold" style={{ color: 'var(--t1)' }}>
-              {name || strategy.name}
-            </h1>
-            <span
-              className="hidden rounded-full px-2.5 py-0.5 text-[11px] sm:inline-block"
-              style={{
-                background: 'var(--surface)',
-                color: 'var(--t2)',
-                border: '1px solid var(--line)',
-              }}
-            >
-              {effectiveEndpointLabel}
-            </span>
-          </div>
+  const toggleMenu = (key: 'model' | 'stmore' | 'addskill', e: React.MouseEvent) => {
+    e.stopPropagation()
+    setOpenMenu((prev) => (prev === key ? null : key))
+  }
 
-          <div className="flex items-center gap-2">
-            <select
-              aria-label="试跑临时模型"
-              className="df-select !w-auto max-w-[200px] !py-1 text-xs"
-              value={session?.overrideEndpointId ?? ''}
-              onChange={(e) => void handleOverrideEndpoint(e.target.value || null)}
+  const messages = session?.messages ?? []
+
+  return (
+    <div
+      className={`grid h-full ${configOpen ? 'grid-cols-[minmax(0,1fr)_420px]' : 'grid-cols-1'}`}
+    >
+      {/* Center Trial Chat */}
+      <div
+        className="flex min-h-0 flex-col"
+        onDragOver={(e) => {
+          e.preventDefault()
+          setDragOver(true)
+        }}
+        onDragLeave={() => setDragOver(false)}
+        onDrop={handleDropImage}
+      >
+        {/* Top bar (borderless v4 style) */}
+        <div className="flex h-14 shrink-0 items-center gap-2.5 px-6">
+          <span className="truncate font-semibold">{name || strategy.name}</span>
+
+          <div className="relative flex items-center gap-1.5">
+            <button
+              type="button"
+              className={`flex h-7 items-center gap-1.5 rounded-lg px-2.5 text-[12.5px] transition ${
+                isOverridden
+                  ? 'bg-[var(--acc-soft)] text-[var(--acc-ink)]'
+                  : 'muted hover:bg-[var(--hover)] hover:text-[var(--t1)]'
+              }`}
+              title="切换本次试标模型（不改策略默认模型）"
+              onClick={(e) => toggleMenu('model', e)}
             >
-              <option value="">策略默认模型</option>
-              {endpoints.map((ep) => (
-                <option key={ep.id} value={ep.id}>
-                  {ep.name} ({ep.model})
-                </option>
-              ))}
-            </select>
+              <span
+                className="dot"
+                style={{
+                  color: effectiveEndpoint?.hasApiKey
+                    ? 'var(--ok)'
+                    : effectiveEndpoint
+                      ? 'var(--warn)'
+                      : 'var(--bad)',
+                }}
+              />
+              <span>{effectiveEndpoint ? effectiveEndpoint.model : '未配置模型'}</span>
+              {isOverridden && <span className="text-[11px] opacity-80">· 临时对比</span>}
+              <ChevronDown className="h-3 w-3" />
+            </button>
 
             {isOverridden && (
               <>
                 <button
                   type="button"
-                  className="df-btn !py-1 text-xs"
+                  className="px-1 text-[12px] text-[var(--acc-ink)] hover:underline"
                   onClick={() => void handlePromoteEndpoint()}
                 >
                   设为默认
                 </button>
                 <button
                   type="button"
-                  className="df-btn df-btn-ghost !py-1 text-xs"
+                  className="muted px-1 text-[12px] hover:text-[var(--t1)]"
                   onClick={() => void handleOverrideEndpoint(null)}
                 >
-                  恢复默认
+                  恢复
                 </button>
               </>
             )}
 
-            <button
-              type="button"
-              className="df-btn df-btn-ghost !px-2"
-              title="清空试跑对话"
-              onClick={() => void handleResetSession()}
-            >
-              <RotateCcw size={15} />
-            </button>
-            <button
-              type="button"
-              className="df-btn df-btn-ghost !px-2"
-              title={configOpen ? '收起策略配置' : '展开策略配置'}
-              onClick={() => setConfigOpen((v) => !v)}
-            >
-              {configOpen ? <PanelRightClose size={16} /> : <PanelRightOpen size={16} />}
-            </button>
+            {openMenu === 'model' && (
+              <div className="menu top-9 left-0 min-w-[260px]">
+                <div className="muted px-2.5 py-1 text-[11.5px]">试标模型（临时切换不改策略）</div>
+                {endpoints.length === 0 ? (
+                  <div className="muted px-2.5 py-2 text-[12px]">请先在设置页添加模型端点</div>
+                ) : (
+                  endpoints.map((ep) => {
+                    const isDefaultForStrat = ep.id === strategyEndpoint?.id
+                    const isCurrent = ep.id === effectiveEndpoint?.id
+                    return (
+                      <button
+                        key={ep.id}
+                        type="button"
+                        onClick={() => void handleOverrideEndpoint(ep.id)}
+                      >
+                        <span
+                          className="dot"
+                          style={{ color: ep.hasApiKey ? 'var(--ok)' : 'var(--warn)' }}
+                        />
+                        <span className="truncate">
+                          {ep.name} · {ep.model}
+                        </span>
+                        {isDefaultForStrat ? (
+                          <span className="muted ml-auto text-[11px]">策略默认</span>
+                        ) : isCurrent ? (
+                          <Check className="ml-auto h-3.5 w-3.5 text-[var(--acc-ink)]" />
+                        ) : null}
+                      </button>
+                    )
+                  })
+                )}
+              </div>
+            )}
           </div>
-        </header>
+
+          <div className="flex-1" />
+
+          <button
+            type="button"
+            className="btn btn-text btn-sm"
+            onClick={() => void handleResetSession()}
+          >
+            <Plus className="h-3.5 w-3.5" />
+            <span>新对话</span>
+          </button>
+          <button
+            type="button"
+            className={`btn btn-text btn-sm ${configOpen ? '!bg-[var(--hover)] !text-[var(--t1)]' : ''}`}
+            onClick={() => setConfigOpen((v) => !v)}
+          >
+            <PanelRight className="h-3.5 w-3.5" />
+            <span>策略配置</span>
+          </button>
+        </div>
 
         {/* Messages Stream */}
-        <div className="flex-1 overflow-y-auto px-5 py-5">
-          <div className="mx-auto flex max-w-3xl flex-col gap-4">
-            {(!session || session.messages.length === 0) && streamingText === null && (
-              <div
-                className="rounded-xl p-6 text-center"
-                style={{ background: 'var(--surface)', border: '1px dashed var(--line-2)' }}
-              >
-                <p className="text-sm font-medium" style={{ color: 'var(--t1)' }}>
-                  上传一张样图开始试跑当前策略
-                </p>
-                <p className="mt-1.5 text-xs" style={{ color: 'var(--t3)' }}>
-                  可以在多轮对话中直接纠正模型输出，满意后一键提炼成规则写入策略提示词。
-                </p>
+        <div className="flex-1 overflow-auto">
+          <div className="mx-auto max-w-[720px] space-y-7 px-6 pb-6">
+            {messages.length === 0 && streamingText === null && (
+              <div className="pt-20 text-center">
+                <button
+                  type="button"
+                  className={`mx-auto grid aspect-[4/3] w-[260px] place-items-center rounded-2xl border border-dashed transition ${
+                    dragOver
+                      ? 'border-[var(--acc)] bg-[var(--acc-soft)] text-[var(--t1)]'
+                      : 'muted border-[var(--line-2)] hover:border-[var(--t3)] hover:text-[var(--t1)]'
+                  }`}
+                  onClick={() => fileInputRef.current?.click()}
+                >
+                  <span>
+                    <ImageIcon className="mx-auto h-7 w-7" strokeWidth={1.6} />
+                    <span className="mt-3 block text-[13.5px]">拖入或点击上传一张图片开始试标</span>
+                  </span>
+                </button>
+                <div className="muted mt-4 text-[12.5px]">
+                  对结果不满意就直接说怎么改，满意的要求可以一键写进策略的提示词
+                </div>
               </div>
             )}
 
-            {session?.messages.map((msg) => (
-              <div
-                key={msg.id}
-                className={`flex flex-col gap-2 ${msg.role === 'user' ? 'items-end' : 'items-start'}`}
-              >
-                <div
-                  className="max-w-[85%] rounded-xl px-4 py-3 text-[13.5px] leading-relaxed whitespace-pre-wrap"
-                  style={
-                    msg.role === 'user'
-                      ? {
-                          background: 'var(--acc-soft)',
-                          border: '1px solid var(--acc)',
-                          color: 'var(--t1)',
-                        }
-                      : {
-                          background: 'var(--surface)',
-                          border: '1px solid var(--line)',
-                          color: 'var(--t1)',
-                        }
-                  }
-                >
-                  {msg.imageRelPath && (
-                    <img
-                      src={getAttachmentUrl(msg.imageRelPath)}
-                      alt="试跑样图"
-                      className="mb-2.5 max-h-60 rounded-lg object-contain"
-                    />
-                  )}
-                  <div>{msg.content}</div>
-                  {msg.role === 'assistant' && (msg.modelUsed || msg.durationMs) && (
-                    <div
-                      className="mt-2 flex items-center gap-2 text-[11px]"
-                      style={{ color: 'var(--t3)' }}
-                    >
-                      {msg.modelUsed && <span>{msg.modelUsed}</span>}
-                      {msg.durationMs != null && <span>{(msg.durationMs / 1000).toFixed(2)}s</span>}
-                    </div>
-                  )}
-                </div>
-
-                {msg.role === 'assistant' && msg.suggestedRule && (
-                  <div
-                    className="w-full max-w-[85%] rounded-xl p-3"
-                    style={{ background: 'var(--raise)', border: '1px solid var(--line-2)' }}
-                  >
-                    <div className="flex items-center justify-between gap-2 text-xs">
-                      <span
-                        className="flex items-center gap-1.5 font-medium"
-                        style={{ color: 'var(--acc-ink)' }}
-                      >
-                        <Sparkles size={13} />
-                        {msg.ruleApplied ? '已沉淀为策略规则' : '可沉淀为策略规则'}
-                      </span>
-                      {!msg.ruleApplied && (
-                        <button
-                          type="button"
-                          className="df-btn df-btn-ghost !px-2 !py-0.5 text-xs"
-                          disabled={summarizingId === msg.id}
-                          onClick={() => void handleSummarizeRule(msg)}
-                        >
-                          {summarizingId === msg.id ? '提炼中...' : 'AI 精简规则'}
-                        </button>
-                      )}
-                    </div>
-                    <div className="mt-2 flex items-center gap-2">
-                      <input
-                        className="df-input !py-1.5 text-xs"
-                        value={draftRules[msg.id] ?? msg.suggestedRule}
-                        disabled={msg.ruleApplied}
-                        onChange={(e) =>
-                          setDraftRules((prev) => ({ ...prev, [msg.id]: e.target.value }))
-                        }
+            {messages.map((m) => {
+              if (m.role === 'user') {
+                return (
+                  <div key={m.id} className="fade flex flex-col items-end gap-2">
+                    {m.imageRelPath && (
+                      <img
+                        src={getAttachmentUrl(m.imageRelPath)}
+                        alt="试跑样图"
+                        className="max-h-[220px] max-w-[220px] rounded-xl object-cover"
                       />
+                    )}
+                    {m.content && <div className="bubble whitespace-pre-wrap">{m.content}</div>}
+                  </div>
+                )
+              }
+
+              const ruleText = draftRules[m.id] ?? m.suggestedRule ?? ''
+              const isEditingRule = editingRuleId === m.id
+
+              return (
+                <div key={m.id} className="fade flex gap-3">
+                  <div className="mt-0.5 shrink-0">
+                    <BrandLogo size={24} />
+                  </div>
+                  <div className="min-w-0 flex-1">
+                    <div className="text-[14.5px] leading-[1.85] whitespace-pre-wrap">
+                      {m.content}
+                    </div>
+                    <div className="-ml-2 mt-2 flex items-center gap-1">
                       <button
                         type="button"
-                        className="df-btn df-btn-primary shrink-0 !py-1.5 text-xs"
-                        disabled={msg.ruleApplied}
-                        onClick={() => void handleApplyRule(msg)}
+                        className="btn btn-text btn-sm icon"
+                        title="复制"
+                        onClick={() => void handleCopyText(m.content)}
                       >
-                        {msg.ruleApplied ? (
-                          <>
-                            <Check size={13} />
-                            已写入
-                          </>
-                        ) : (
-                          '写入策略'
-                        )}
+                        <Copy className="h-3.5 w-3.5" />
                       </button>
+                      <span className="muted tnum ml-1 text-[12px]">
+                        {[
+                          formatTime(m.createdAt),
+                          m.durationMs != null ? `${(m.durationMs / 1000).toFixed(1)}s` : '',
+                          m.modelUsed ?? '',
+                        ]
+                          .filter(Boolean)
+                          .join(' · ')}
+                      </span>
                     </div>
+
+                    {m.suggestedRule && (
+                      <div className="mt-2.5">
+                        {m.ruleApplied ? (
+                          <div className="muted flex items-center gap-1.5 text-[12.5px]">
+                            <Check className="h-3.5 w-3.5 text-[var(--ok)]" />
+                            <span>已写进策略提示词</span>
+                          </div>
+                        ) : isEditingRule ? (
+                          <div className="flex flex-wrap items-center gap-2 rounded-xl bg-[var(--hover)] p-2.5">
+                            <input
+                              className="inp !h-8 flex-1 text-[13px]"
+                              value={ruleText}
+                              onChange={(e) =>
+                                setDraftRules((prev) => ({ ...prev, [m.id]: e.target.value }))
+                              }
+                            />
+                            <button
+                              type="button"
+                              className="btn btn-text btn-sm"
+                              disabled={summarizingId === m.id}
+                              onClick={() => void handleSummarizeRule(m)}
+                            >
+                              <Sparkles className="h-3.5 w-3.5" />
+                              <span>{summarizingId === m.id ? '提炼中…' : 'AI 精简'}</span>
+                            </button>
+                            <button
+                              type="button"
+                              className="btn btn-pri btn-sm"
+                              onClick={() => void handleApplyRule(m)}
+                            >
+                              写入提示词
+                            </button>
+                            <button
+                              type="button"
+                              className="btn btn-text btn-sm icon"
+                              title="收起"
+                              onClick={() => setEditingRuleId(null)}
+                            >
+                              <X className="h-3.5 w-3.5" />
+                            </button>
+                          </div>
+                        ) : (
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            <button
+                              type="button"
+                              className="flex items-center gap-2 rounded-xl bg-[var(--acc-soft)] px-3 py-2 text-left text-[13px] transition hover:brightness-110"
+                              onClick={() => void handleApplyRule(m)}
+                            >
+                              <ArrowDown className="h-3.5 w-3.5 shrink-0 text-[var(--acc-ink)]" />
+                              <span>把「{ruleText}」写进提示词</span>
+                            </button>
+                            <button
+                              type="button"
+                              className="btn btn-text btn-sm"
+                              disabled={summarizingId === m.id}
+                              title="用 AI 精简为更清晰的约束规则"
+                              onClick={() => void handleSummarizeRule(m)}
+                            >
+                              <Sparkles className="h-3.5 w-3.5" />
+                              <span>{summarizingId === m.id ? '精简中…' : 'AI 精简'}</span>
+                            </button>
+                            <button
+                              type="button"
+                              className="btn btn-text btn-sm icon"
+                              title="编辑规则文本"
+                              onClick={() => setEditingRuleId(m.id)}
+                            >
+                              <Pencil className="h-3.5 w-3.5" />
+                            </button>
+                          </div>
+                        )}
+                      </div>
+                    )}
                   </div>
-                )}
-              </div>
-            ))}
+                </div>
+              )
+            })}
 
             {streamingText !== null && (
-              <div className="flex items-start">
-                <div
-                  className="max-w-[85%] rounded-xl px-4 py-3 text-[13.5px] leading-relaxed whitespace-pre-wrap"
-                  style={{
-                    background: 'var(--surface)',
-                    border: '1px solid var(--acc)',
-                    color: 'var(--t1)',
-                  }}
-                >
-                  {streamingText || '正在生成...'}
+              <div className="flex gap-3">
+                <div className="mt-0.5 shrink-0">
+                  <BrandLogo size={24} />
+                </div>
+                <div className="min-w-0 flex-1">
+                  {streamingText ? (
+                    <div className="text-[14.5px] leading-[1.85] whitespace-pre-wrap">
+                      {streamingText}
+                    </div>
+                  ) : (
+                    <div className="typing flex h-6 items-center gap-1">
+                      <span />
+                      <span />
+                      <span />
+                    </div>
+                  )}
                 </div>
               </div>
             )}
@@ -629,30 +856,9 @@ export function StrategyPage({
         </div>
 
         {/* Composer */}
-        <div className="shrink-0 px-5 pb-4 pt-2">
-          <div
-            className="mx-auto max-w-3xl rounded-xl p-2.5"
-            style={{ background: 'var(--surface)', border: '1px solid var(--line-2)' }}
-          >
-            {pendingImagePath && (
-              <div className="mb-2 flex items-center gap-2 px-1">
-                <img
-                  src={getAttachmentUrl(pendingImagePath)}
-                  alt="待发送样图"
-                  className="h-14 w-14 rounded-lg object-cover"
-                  style={{ border: '1px solid var(--line-2)' }}
-                />
-                <button
-                  type="button"
-                  className="df-btn df-btn-ghost !p-1"
-                  onClick={() => setPendingImagePath(null)}
-                  aria-label="移除图片"
-                >
-                  <X size={14} />
-                </button>
-              </div>
-            )}
-            <div className="flex items-end gap-2">
+        <div className="shrink-0 px-6 pb-5">
+          <div className="mx-auto max-w-[720px]">
+            <div className="rounded-2xl border border-[var(--line-2)] bg-[var(--surface)] p-2.5 transition focus-within:border-[var(--acc)] focus-within:shadow-[0_0_0_3px_var(--acc-soft)]">
               <input
                 ref={fileInputRef}
                 type="file"
@@ -664,20 +870,37 @@ export function StrategyPage({
                   e.target.value = ''
                 }}
               />
-              <button
-                type="button"
-                className="df-btn df-btn-ghost !p-2"
-                title="上传样图"
-                disabled={uploadingImage || sending}
-                onClick={() => fileInputRef.current?.click()}
-              >
-                <ImagePlus size={17} />
-              </button>
+              {pendingImagePath && (
+                <div className="mb-1.5 inline-flex items-center gap-2 rounded-lg bg-[var(--hover)] p-1.5 pr-2">
+                  <img
+                    src={getAttachmentUrl(pendingImagePath)}
+                    alt="待发送样图"
+                    className="h-9 w-9 rounded-md object-cover"
+                  />
+                  <span className="max-w-[200px] truncate text-[12px]">
+                    {pendingImageName || '已附加样图'}
+                  </span>
+                  <button
+                    type="button"
+                    className="muted hover:text-[var(--t1)]"
+                    aria-label="移除图片"
+                    onClick={() => {
+                      setPendingImagePath(null)
+                      setPendingImageName('')
+                    }}
+                  >
+                    <X className="h-3.5 w-3.5" />
+                  </button>
+                </div>
+              )}
               <textarea
                 rows={2}
-                className="w-full resize-none bg-transparent px-1 py-1.5 text-[13.5px] outline-none"
-                style={{ color: 'var(--t1)' }}
-                placeholder="输入试跑指令或纠偏反馈（Enter 发送，Shift+Enter 换行）..."
+                className="bare resize-none px-2 py-1 leading-relaxed"
+                placeholder={
+                  messages.length > 0
+                    ? '告诉模型怎么改，例如：颜色写得更具体一些'
+                    : '拖入一张图片，或描述你想试的内容'
+                }
                 value={inputText}
                 onChange={(e) => setInputText(e.target.value)}
                 onKeyDown={(e) => {
@@ -687,193 +910,241 @@ export function StrategyPage({
                   }
                 }}
               />
-              <button
-                type="button"
-                className="df-btn df-btn-primary !px-3 !py-2"
-                disabled={sending || (!inputText.trim() && !pendingImagePath)}
-                onClick={() => void handleSend()}
-              >
-                <Send size={15} />
-              </button>
+              <div className="flex items-center gap-1">
+                <button
+                  type="button"
+                  className="btn btn-text btn-sm icon"
+                  title="添加图片"
+                  disabled={uploadingImage || sending}
+                  onClick={() => fileInputRef.current?.click()}
+                >
+                  <Paperclip className="h-4 w-4" />
+                </button>
+                <span className="muted ml-1 truncate text-[12px]">
+                  策略「{name || strategy.name}」
+                  {skillIds.length > 0 ? ` · 技能 ${skillIds.join('、')}` : ''}
+                  {isOverridden && effectiveEndpoint ? ` · 临时用 ${effectiveEndpoint.model}` : ''}
+                </span>
+                <div className="flex-1" />
+                <button
+                  type="button"
+                  className="grid h-8 w-8 place-items-center rounded-xl bg-[var(--acc)] text-white transition hover:bg-[var(--acc-2)] disabled:opacity-45"
+                  aria-label="发送"
+                  disabled={sending || (!inputText.trim() && !pendingImagePath)}
+                  onClick={() => void handleSend()}
+                >
+                  <ArrowUp className="h-4 w-4" />
+                </button>
+              </div>
             </div>
           </div>
         </div>
       </div>
 
-      {/* Right Collapsible Strategy Config Panel */}
+      {/* Right Collapsible Strategy Config Panel (420px v4 style) */}
       {configOpen && (
-        <aside
-          className="flex w-[360px] shrink-0 flex-col overflow-y-auto p-4"
-          style={{ background: 'var(--side)', borderLeft: '1px solid var(--line)' }}
-        >
-          <div className="flex items-center justify-between">
-            <span
-              className="text-xs font-semibold uppercase tracking-wider"
-              style={{ color: 'var(--t3)' }}
-            >
-              策略配置
+        <aside className="flex min-h-0 flex-col border-l border-[var(--line)] bg-[var(--side)]">
+          <div className="flex h-14 shrink-0 items-center gap-1.5 px-5">
+            <span className="flex-1 text-[13px] font-medium">策略配置</span>
+            <span className="muted text-[12px]">
+              {saveState === 'saving' ? '保存中…' : '已保存'}
             </span>
-            <div className="flex items-center gap-1.5">
-              <span className="text-[11px]" style={{ color: 'var(--t3)' }}>
-                {saveState === 'saving' ? '保存中...' : saveState === 'saved' ? '已自动保存' : ''}
-              </span>
+            <div className="relative">
               <button
                 type="button"
-                className="df-btn df-btn-ghost !p-1.5"
-                title="复制策略"
-                onClick={() => void handleDuplicate()}
+                className="btn btn-text btn-sm icon"
+                title="更多操作"
+                onClick={(e) => toggleMenu('stmore', e)}
               >
-                <Copy size={14} />
+                <MoreHorizontal className="h-4 w-4" />
               </button>
-              <button
-                type="button"
-                className="df-btn df-btn-ghost !p-1.5"
-                title="删除策略"
-                onClick={() => setDeleteOpen(true)}
-              >
-                <Trash2 size={14} style={{ color: 'var(--bad)' }} />
-              </button>
+              {openMenu === 'stmore' && (
+                <div className="menu top-9 right-0">
+                  <button type="button" onClick={() => void handleDuplicate()}>
+                    <Copy className="muted h-4 w-4" />
+                    <span>复制一份策略</span>
+                  </button>
+                  <button
+                    type="button"
+                    className="!text-[var(--bad)]"
+                    onClick={() => {
+                      setOpenMenu(null)
+                      setDeleteOpen(true)
+                    }}
+                  >
+                    <Trash2 className="h-4 w-4" />
+                    <span>删除策略</span>
+                  </button>
+                </div>
+              )}
             </div>
+            <button
+              type="button"
+              className="btn btn-text btn-sm icon"
+              title="收起"
+              onClick={() => setConfigOpen(false)}
+            >
+              <X className="h-3.5 w-3.5" />
+            </button>
           </div>
 
-          <div className="mt-4 flex flex-col gap-3.5">
+          <div className="flex-1 space-y-5 overflow-auto px-5 pb-6">
             <div>
-              <label className="mb-1 block text-xs" style={{ color: 'var(--t2)' }}>
+              <label className="label" htmlFor="strat-name">
                 策略名称
-                <input
-                  className="df-input mt-1"
-                  value={name}
-                  onChange={(e) => {
-                    const nextName = e.target.value
-                    setName(nextName)
-                    scheduleAutoSave({
-                      name: nextName,
-                      description,
-                      endpointId,
-                      skillIds,
-                      body,
-                    })
-                  }}
-                />
               </label>
+              <input
+                id="strat-name"
+                className="inp"
+                value={name}
+                onChange={(e) => {
+                  const nextName = e.target.value
+                  setName(nextName)
+                  scheduleAutoSave({
+                    name: nextName,
+                    description,
+                    endpointId,
+                    skillIds,
+                    body,
+                  })
+                }}
+              />
             </div>
 
             <div>
-              <label className="mb-1 block text-xs" style={{ color: 'var(--t2)' }}>
-                简短说明
-                <input
-                  className="df-input mt-1"
-                  value={description}
-                  placeholder="用途或适用数据集风格"
-                  onChange={(e) => {
-                    const nextDesc = e.target.value
-                    setDescription(nextDesc)
-                    scheduleAutoSave({
-                      name,
-                      description: nextDesc,
-                      endpointId,
-                      skillIds,
-                      body,
-                    })
-                  }}
-                />
+              <label className="label" htmlFor="strat-desc">
+                一句话说明
               </label>
+              <input
+                id="strat-desc"
+                className="inp"
+                value={description}
+                placeholder="用途或适用数据集风格"
+                onChange={(e) => {
+                  const nextDesc = e.target.value
+                  setDescription(nextDesc)
+                  scheduleAutoSave({
+                    name,
+                    description: nextDesc,
+                    endpointId,
+                    skillIds,
+                    body,
+                  })
+                }}
+              />
             </div>
 
             <div>
-              <label className="mb-1 block text-xs" style={{ color: 'var(--t2)' }}>
-                默认模型端点
-                <select
-                  className="df-select mt-1"
-                  value={endpointId ?? ''}
-                  onChange={(e) => {
-                    const nextEp = e.target.value || null
-                    setEndpointId(nextEp)
-                    void persistStrategy(strategy.id, {
-                      name,
-                      description,
-                      endpointId: nextEp,
-                      skillIds,
-                      body,
-                    })
-                  }}
-                >
-                  <option value="">跟随全局默认端点</option>
-                  {endpoints.map((ep) => (
-                    <option key={ep.id} value={ep.id}>
-                      {ep.name} · {ep.model}
-                    </option>
-                  ))}
-                </select>
+              <label className="label" htmlFor="strat-ep">
+                默认模型
               </label>
-            </div>
-
-            <div>
-              <div
-                className="mb-1.5 flex items-center justify-between text-xs"
-                style={{ color: 'var(--t2)' }}
+              <select
+                id="strat-ep"
+                className="sel"
+                value={endpointId ?? ''}
+                onChange={(e) => {
+                  const nextEp = e.target.value || null
+                  setEndpointId(nextEp)
+                  void persistStrategy(strategy.id, {
+                    name,
+                    description,
+                    endpointId: nextEp,
+                    skillIds,
+                    body,
+                  })
+                }}
               >
-                <span>挂载技能 ({skillIds.length})</span>
+                <option value="">跟随全局默认端点</option>
+                {endpoints.map((ep) => (
+                  <option key={ep.id} value={ep.id}>
+                    {ep.name} · {ep.model}
+                    {ep.hasApiKey ? '' : '（未配置密钥）'}
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            <div>
+              <label className="label" htmlFor="strat-body">
+                提示词正文
+              </label>
+              <textarea
+                id="strat-body"
+                ref={bodyRef}
+                className={`ta min-h-[240px] text-[13.5px] ${bodyFlash ? 'flash' : ''}`}
+                value={body}
+                onChange={(e) => {
+                  const nextBody = e.target.value
+                  setBody(nextBody)
+                  scheduleAutoSave({
+                    name,
+                    description,
+                    endpointId,
+                    skillIds,
+                    body: nextBody,
+                  })
+                }}
+              />
+            </div>
+
+            <div>
+              <div className="mb-2 flex items-center">
+                <span className="label !mb-0 flex-1">引用的技能</span>
+                <button
+                  type="button"
+                  className="muted text-[12px] hover:text-[var(--t1)]"
+                  onClick={() => onOpenSkill()}
+                >
+                  管理技能库
+                </button>
               </div>
-              <div className="flex flex-wrap gap-1.5">
-                {skills.length === 0 && (
-                  <span className="text-xs" style={{ color: 'var(--t3)' }}>
-                    暂无可用技能
-                  </span>
-                )}
-                {skills.map((sk) => {
-                  const active = skillIds.includes(sk.id)
-                  return (
-                    <div
-                      key={sk.id}
-                      className="inline-flex items-center gap-1 rounded-md px-2 py-1 text-xs"
-                      style={{
-                        background: active ? 'var(--acc-soft)' : 'var(--surface)',
-                        border: `1px solid ${active ? 'var(--acc)' : 'var(--line)'}`,
-                        color: active ? 'var(--acc-ink)' : 'var(--t2)',
-                      }}
+              <div className="relative flex flex-wrap gap-2">
+                {skillIds.map((sid) => (
+                  <span key={sid} className="chip">
+                    <BookOpen className="muted h-3.5 w-3.5 shrink-0" />
+                    <button
+                      type="button"
+                      className="hover:text-[var(--t1)]"
+                      title="去技能库编辑"
+                      onClick={() => onOpenSkill(sid)}
                     >
-                      <button
-                        type="button"
-                        className="cursor-pointer border-0 bg-transparent p-0 text-left text-inherit"
-                        onClick={() => handleToggleSkill(sk.id)}
-                      >
-                        {sk.id}
+                      {sid}
+                    </button>
+                    <button
+                      type="button"
+                      className="muted hover:text-[var(--t1)]"
+                      aria-label={`移除技能 ${sid}`}
+                      onClick={() => handleRemoveSkill(sid)}
+                    >
+                      <X className="h-3 w-3" />
+                    </button>
+                  </span>
+                ))}
+                {availableSkills.length > 0 && (
+                  <button
+                    type="button"
+                    className="chip border border-dashed border-[var(--line-2)] !bg-transparent hover:text-[var(--t1)]"
+                    onClick={(e) => toggleMenu('addskill', e)}
+                  >
+                    <Plus className="h-3.5 w-3.5" />
+                    <span>添加</span>
+                  </button>
+                )}
+                {openMenu === 'addskill' && (
+                  <div className="menu top-9 left-0">
+                    {availableSkills.map((sk) => (
+                      <button key={sk.id} type="button" onClick={() => handleAddSkill(sk.id)}>
+                        <BookOpen className="muted h-4 w-4 shrink-0" />
+                        <span className="truncate">{sk.id}</span>
                       </button>
-                      <button
-                        type="button"
-                        className="ml-0.5 cursor-pointer border-0 bg-transparent p-0 text-[10px] text-inherit opacity-65 hover:opacity-100"
-                        title={`在技能库中编辑 ${sk.id}`}
-                        onClick={() => onOpenSkill(sk.id)}
-                      >
-                        ↗
-                      </button>
-                    </div>
-                  )
-                })}
+                    ))}
+                  </div>
+                )}
               </div>
             </div>
 
-            <div className="flex flex-1 flex-col">
-              <label className="mb-1 block text-xs" style={{ color: 'var(--t2)' }}>
-                系统提示词 (Markdown)
-                <textarea
-                  rows={14}
-                  className="df-textarea mt-1 text-xs"
-                  value={body}
-                  onChange={(e) => {
-                    const nextBody = e.target.value
-                    setBody(nextBody)
-                    scheduleAutoSave({
-                      name,
-                      description,
-                      endpointId,
-                      skillIds,
-                      body: nextBody,
-                    })
-                  }}
-                />
-              </label>
+            <div className="muted text-[12px] leading-relaxed">
+              修改策略会自动保存（支持 Ctrl+S 立即保存），且不会改动已有批次冻结的快照。
             </div>
           </div>
         </aside>
@@ -881,9 +1152,9 @@ export function StrategyPage({
 
       <ConfirmModal
         open={deleteOpen}
-        title="删除策略"
-        description={`确定要删除策略「${name || strategy.name}」吗？该操作无法撤销。`}
-        confirmLabel="确认删除"
+        title={`删除策略「${name || strategy.name}」？`}
+        description="已应用到批次的快照不会受影响。此操作不可撤销。"
+        confirmLabel="删除"
         danger
         onConfirm={() => void handleDelete()}
         onCancel={() => setDeleteOpen(false)}
