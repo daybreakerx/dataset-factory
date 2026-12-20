@@ -4,7 +4,8 @@ test.describe('Dataset Factory v2 Browser Smoke E2E', () => {
   test('renders main workbench shell, switches stages, and toggles theme', async ({ page }) => {
     await page.goto('/')
 
-    await expect(page.getByText('Dataset Factory')).toBeVisible()
+    const side = page.locator('aside.side')
+    await expect(side.getByText('Dataset Factory')).toBeVisible()
 
     // Toggle theme dark <-> light
     const app = page.locator('.app')
@@ -13,17 +14,17 @@ test.describe('Dataset Factory v2 Browser Smoke E2E', () => {
     await expect(app).toHaveAttribute('data-theme', 'light')
 
     // Skill Library is docked at sidebar bottom on Strategy page
-    await page.getByRole('button', { name: /技能库/ }).click()
+    await side.getByRole('button', { name: '技能库' }).click()
     await expect(page.getByText('多个策略可共用同一份写作规范。')).toBeVisible()
 
     // Navigate across primary stages
-    await page.getByRole('button', { name: '打标' }).click()
+    await side.getByRole('button', { name: '打标' }).click()
     await expect(page.getByText('还没有关联工作目录')).toBeVisible()
 
-    await page.getByRole('button', { name: '评测' }).click()
-    await expect(page.getByText('工作目录')).toBeVisible()
+    await side.getByRole('button', { name: '评测' }).click()
+    await expect(page.getByRole('heading', { level: 1, name: '评测' })).toBeVisible()
 
-    await page.getByRole('button', { name: '设置' }).click()
-    await expect(page.getByText('模型端点')).toBeVisible()
+    await side.getByRole('button', { name: '设置' }).click()
+    await expect(page.getByRole('heading', { name: '模型端点' })).toBeVisible()
   })
 })

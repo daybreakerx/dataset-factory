@@ -69,6 +69,7 @@ export function LabelingPage({
   const activeBatchIdRef = useRef<string | null>(batchId)
   const loadSeqRef = useRef(0)
   const lastSyncedItemIdRef = useRef<string | null>(null)
+  const lastSyncedCaptionRef = useRef<string | null>(null)
   activeBatchIdRef.current = batchId
 
   useEffect(() => {
@@ -104,6 +105,7 @@ export function LabelingPage({
   useEffect(() => {
     setSelectedItemId(null)
     lastSyncedItemIdRef.current = null
+    lastSyncedCaptionRef.current = null
     setItems([])
     setTab('all')
     setMoreMenuOpen(false)
@@ -246,13 +248,25 @@ export function LabelingPage({
 
   useEffect(() => {
     const nextId = selectedItem?.id ?? null
+    const nextCaption = selectedItem?.caption ?? null
     if (nextId !== lastSyncedItemIdRef.current) {
       lastSyncedItemIdRef.current = nextId
+      lastSyncedCaptionRef.current = nextCaption
       if (selectedItem) {
         setDraftCaption(selectedItem.caption)
       }
+      return
     }
-  }, [selectedItem])
+    // Same item: adopt caption updates from the server (e.g. after requeue -> done)
+    // only when the user has no unsaved local edits.
+    if (nextCaption !== lastSyncedCaptionRef.current) {
+      const wasClean = draftCaption === (lastSyncedCaptionRef.current ?? '')
+      lastSyncedCaptionRef.current = nextCaption
+      if (wasClean && nextCaption !== null) {
+        setDraftCaption(nextCaption)
+      }
+    }
+  }, [selectedItem, draftCaption])
 
   const navItem = useCallback(
     (delta: number) => {
