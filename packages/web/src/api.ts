@@ -57,6 +57,12 @@ export interface TrialSession {
   messages: SessionMessage[]
 }
 
+export function getAttachmentUrl(imageRelPath: string): string {
+  const [sessionId = '', ...rest] = imageRelPath.split('/')
+  const encodedRest = rest.map((seg) => encodeURIComponent(seg)).join('/')
+  return `/api/sessions/${encodeURIComponent(sessionId)}/attachments/${encodedRest}`
+}
+
 export async function parseJson<T>(res: Response): Promise<T> {
   const data = (await res.json().catch(() => ({}))) as T & { error?: string }
   if (!res.ok) {

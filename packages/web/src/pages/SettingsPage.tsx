@@ -198,6 +198,7 @@ export function SettingsPage({
               Base URL (OpenAI Compatible)
               <input
                 required
+                type="url"
                 className="df-input mt-1"
                 value={form.baseUrl}
                 onChange={(e) => setForm((f) => ({ ...f, baseUrl: e.target.value }))}

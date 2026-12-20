@@ -1,6 +1,7 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { App } from '../src/App.js'
+import { getAttachmentUrl } from '../src/api.js'
 
 function mockJsonResponse(body: unknown, status = 200) {
   return new Response(JSON.stringify(body), {
@@ -77,7 +78,20 @@ describe('Dataset Factory v2 Web Shell (M3)', () => {
             strategyId: 'detailed-caption',
             title: '',
             overrideEndpointId: null,
-            messages: [],
+            messages: [
+              {
+                id: 'msg_1',
+                sessionId: 'ses_1',
+                role: 'user',
+                content: '测试样图',
+                imageRelPath: 'ses_1/sample photo.png',
+                modelUsed: null,
+                durationMs: null,
+                suggestedRule: null,
+                ruleApplied: false,
+                createdAt: '2026-12-20T00:00:00Z',
+              },
+            ],
           })
         }
         return mockJsonResponse({})
@@ -89,11 +103,19 @@ describe('Dataset Factory v2 Web Shell (M3)', () => {
     vi.unstubAllGlobals()
   })
 
-  it('renders strategy workbench, switches to skill library and settings, and toggles theme', async () => {
+  it('builds safe session attachment URLs matching server routes', () => {
+    expect(getAttachmentUrl('ses_1/sample photo.png')).toBe(
+      '/api/sessions/ses_1/attachments/sample%20photo.png',
+    )
+  })
+
+  it('renders strategy workbench with attachment preview, switches to skill library and settings, and toggles theme', async () => {
     const { container } = render(<App />)
 
     await waitFor(() => {
       expect(screen.getByDisplayValue('详细自然描述')).toBeInTheDocument()
+      const img = screen.getByAltText('试跑样图') as HTMLImageElement
+      expect(img.getAttribute('src')).toBe('/api/sessions/ses_1/attachments/sample%20photo.png')
     })
 
     // Toggle theme dark -> light

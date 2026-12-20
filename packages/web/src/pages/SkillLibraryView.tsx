@@ -43,6 +43,18 @@ export function SkillLibraryView({
   const [confirmDeleteFile, setConfirmDeleteFile] = useState<string | null>(null)
 
   const saveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
+  const selectedIdRef = useRef<string | null>(selectedId)
+  const activeFileRef = useRef<string>(activeFile)
+
+  selectedIdRef.current = selectedId
+  activeFileRef.current = activeFile
+
+  const clearSaveTimer = useCallback(() => {
+    if (saveTimerRef.current) {
+      clearTimeout(saveTimerRef.current)
+      saveTimerRef.current = null
+    }
+  }, [])
 
   useEffect(() => {
     if (initialSkillId) setSelectedId(initialSkillId)
@@ -55,11 +67,18 @@ export function SkillLibraryView({
     }
   }, [skills, selectedId])
 
-  const loadDetail = useCallback(
-    async (id: string) => {
+  useEffect(() => {
+    clearSaveTimer()
+    if (!selectedId) {
+      setDetail(null)
+      return
+    }
+    let cancelled = false
+    void (async () => {
       try {
-        const res = await apiClient.skills[':id'].$get({ param: { id } })
+        const res = await apiClient.skills[':id'].$get({ param: { id: selectedId } })
         const data = await parseJson<SkillDetail>(res)
+        if (cancelled) return
         setDetail(data)
         const targetFile = data.files.includes('SKILL.md')
           ? 'SKILL.md'
@@ -68,25 +87,21 @@ export function SkillLibraryView({
         setFileContent(data.fileContents[targetFile] ?? '')
         setSaveState('idle')
       } catch (err) {
-        onToast('bad', err instanceof Error ? err.message : '加载技能失败')
+        if (!cancelled) {
+          onToast('bad', err instanceof Error ? err.message : '加载技能失败')
+        }
       }
-    },
-    [onToast],
-  )
-
-  useEffect(() => {
-    if (!selectedId) {
-      setDetail(null)
-      return
+    })()
+    return () => {
+      cancelled = true
     }
-    void loadDetail(selectedId)
-  }, [selectedId, loadDetail])
+  }, [selectedId, clearSaveTimer, onToast])
 
   useEffect(() => {
     return () => {
-      if (saveTimerRef.current) clearTimeout(saveTimerRef.current)
+      clearSaveTimer()
     }
-  }, [])
+  }, [clearSaveTimer])
 
   const referencingStrategies = useMemo(() => {
     if (!selectedId) return []
@@ -94,9 +109,10 @@ export function SkillLibraryView({
   }, [strategies, selectedId])
 
   const scheduleFileSave = (skillId: string, relPath: string, content: string) => {
-    if (saveTimerRef.current) clearTimeout(saveTimerRef.current)
+    clearSaveTimer()
     setSaveState('saving')
     saveTimerRef.current = setTimeout(() => {
+      saveTimerRef.current = null
       void (async () => {
         try {
           const res = await apiClient.skills[':id'].file.$put({
@@ -104,10 +120,14 @@ export function SkillLibraryView({
             json: { path: relPath, content },
           })
           const updated = await parseJson<SkillDetail>(res)
-          setDetail(updated)
-          setSaveState('saved')
+          if (selectedIdRef.current === skillId) {
+            setDetail(updated)
+            if (activeFileRef.current === relPath) {
+              setSaveState('saved')
+            }
+          }
         } catch (err) {
-          setSaveState('idle')
+          if (selectedIdRef.current === skillId) setSaveState('idle')
           onToast('bad', err instanceof Error ? err.message : '保存文件失败')
         }
       })()
@@ -116,6 +136,7 @@ export function SkillLibraryView({
 
   const handleSelectFile = (filePath: string) => {
     if (!detail) return
+    clearSaveTimer()
     setActiveFile(filePath)
     setFileContent(detail.fileContents[filePath] ?? '')
     setSaveState('idle')
@@ -124,6 +145,7 @@ export function SkillLibraryView({
   const handleCreateSkill = async () => {
     const clean = newSkillId.trim()
     if (!clean) return
+    clearSaveTimer()
     try {
       const res = await apiClient.skills.$post({ json: { id: clean } })
       const created = await parseJson<SkillDetail>(res)
@@ -139,6 +161,7 @@ export function SkillLibraryView({
 
   const handleRenameSkill = async () => {
     if (!selectedId || !renameValue.trim()) return
+    clearSaveTimer()
     try {
       const res = await apiClient.skills[':id'].rename.$post({
         param: { id: selectedId },
@@ -156,6 +179,7 @@ export function SkillLibraryView({
 
   const handleDeleteSkill = async () => {
     if (!selectedId) return
+    clearSaveTimer()
     setConfirmDeleteSkill(false)
     try {
       const res = await apiClient.skills[':id'].$delete({ param: { id: selectedId } })
@@ -171,6 +195,7 @@ export function SkillLibraryView({
 
   const handleAddFile = async () => {
     if (!selectedId || !newFileName.trim()) return
+    clearSaveTimer()
     const raw = newFileName.trim()
     const relPath = raw.includes('/')
       ? raw
@@ -195,6 +220,7 @@ export function SkillLibraryView({
 
   const handleDeleteFile = async () => {
     if (!selectedId || !confirmDeleteFile) return
+    clearSaveTimer()
     const target = confirmDeleteFile
     setConfirmDeleteFile(null)
     try {

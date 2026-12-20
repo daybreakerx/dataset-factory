@@ -18,6 +18,7 @@ import {
   type StrategyItem,
   type TrialSession,
   apiClient,
+  getAttachmentUrl,
   parseJson,
   streamSessionChat,
 } from '../api.js'
@@ -69,12 +70,21 @@ export function StrategyPage({
   const chatEndRef = useRef<HTMLDivElement | null>(null)
   const abortRef = useRef<AbortController | null>(null)
 
+  const clearSaveTimer = useCallback(() => {
+    if (saveTimerRef.current) {
+      clearTimeout(saveTimerRef.current)
+      saveTimerRef.current = null
+    }
+  }, [])
+
   useEffect(() => {
     if (!strategy) {
+      clearSaveTimer()
       loadedStrategyIdRef.current = null
       return
     }
     if (loadedStrategyIdRef.current !== strategy.id) {
+      clearSaveTimer()
       loadedStrategyIdRef.current = strategy.id
       setName(strategy.name)
       setDescription(strategy.description)
@@ -85,7 +95,7 @@ export function StrategyPage({
       setDraftRules({})
       setPendingImagePath(null)
     }
-  }, [strategy])
+  }, [strategy, clearSaveTimer])
 
   const strategyId = strategy?.id ?? null
 
@@ -118,7 +128,7 @@ export function StrategyPage({
   const messageCount = session?.messages.length ?? 0
   useEffect(() => {
     if (messageCount > 0 || streamingText !== null) {
-      chatEndRef.current?.scrollIntoView({ behavior: 'smooth' })
+      chatEndRef.current?.scrollIntoView?.({ behavior: 'smooth' })
     }
   }, [messageCount, streamingText])
 
@@ -133,8 +143,12 @@ export function StrategyPage({
         body: string
       },
     ) => {
-      if (!patch.name.trim()) return
-      setSaveState('saving')
+      clearSaveTimer()
+      if (!patch.name.trim()) {
+        if (loadedStrategyIdRef.current === id) setSaveState('idle')
+        return
+      }
+      if (loadedStrategyIdRef.current === id) setSaveState('saving')
       try {
         const res = await apiClient.strategies[':id'].$put({
           param: { id },
@@ -142,13 +156,13 @@ export function StrategyPage({
         })
         const saved = await parseJson<StrategyItem>(res)
         onStrategyUpdated(saved)
-        setSaveState('saved')
+        if (loadedStrategyIdRef.current === id) setSaveState('saved')
       } catch (err) {
-        setSaveState('idle')
+        if (loadedStrategyIdRef.current === id) setSaveState('idle')
         onToast('bad', err instanceof Error ? err.message : '保存策略失败')
       }
     },
-    [onStrategyUpdated, onToast],
+    [clearSaveTimer, onStrategyUpdated, onToast],
   )
 
   const scheduleAutoSave = useCallback(
@@ -160,21 +174,26 @@ export function StrategyPage({
       body: string
     }) => {
       if (!strategy) return
-      if (saveTimerRef.current) clearTimeout(saveTimerRef.current)
+      clearSaveTimer()
+      if (!next.name.trim()) {
+        setSaveState('idle')
+        return
+      }
       setSaveState('saving')
       const targetId = strategy.id
       saveTimerRef.current = setTimeout(() => {
+        saveTimerRef.current = null
         void persistStrategy(targetId, next)
       }, 600)
     },
-    [strategy, persistStrategy],
+    [strategy, clearSaveTimer, persistStrategy],
   )
 
   useEffect(() => {
     return () => {
-      if (saveTimerRef.current) clearTimeout(saveTimerRef.current)
+      clearSaveTimer()
     }
-  }, [])
+  }, [clearSaveTimer])
 
   const effectiveEndpointId = session?.overrideEndpointId ?? endpointId ?? null
   const isOverridden = Boolean(
@@ -298,16 +317,20 @@ export function StrategyPage({
         },
         {
           onUser: (msg) => {
+            if (ctrl.signal.aborted) return
             setSession((prev) => (prev ? { ...prev, messages: [...prev.messages, msg] } : prev))
           },
           onDelta: (chunk) => {
+            if (ctrl.signal.aborted) return
             setStreamingText((prev) => (prev ?? '') + chunk)
           },
           onDone: (msg) => {
+            if (ctrl.signal.aborted) return
             setStreamingText(null)
             setSession((prev) => (prev ? { ...prev, messages: [...prev.messages, msg] } : prev))
           },
           onError: (errorMsg) => {
+            if (ctrl.signal.aborted) return
             setStreamingText(null)
             onToast('bad', errorMsg)
           },
@@ -318,8 +341,8 @@ export function StrategyPage({
       if ((err as Error).name !== 'AbortError') {
         onToast('bad', err instanceof Error ? err.message : '发送失败')
       }
-      setStreamingText(null)
     } finally {
+      setStreamingText(null)
       setSending(false)
       abortRef.current = null
     }
@@ -346,6 +369,7 @@ export function StrategyPage({
     if (!session) return
     const ruleText = (draftRules[msg.id] ?? msg.suggestedRule ?? '').trim()
     if (!ruleText) return
+    clearSaveTimer()
     try {
       const res = await apiClient.sessions[':id'].messages[':messageId']['apply-rule'].$post({
         param: { id: session.id, messageId: msg.id },
@@ -384,6 +408,7 @@ export function StrategyPage({
   }
 
   const handleDelete = async () => {
+    clearSaveTimer()
     setDeleteOpen(false)
     try {
       const res = await apiClient.strategies[':id'].$delete({
@@ -514,7 +539,7 @@ export function StrategyPage({
                 >
                   {msg.imageRelPath && (
                     <img
-                      src={`/api/sessions/${msg.imageRelPath}`}
+                      src={getAttachmentUrl(msg.imageRelPath)}
                       alt="试跑样图"
                       className="mb-2.5 max-h-60 rounded-lg object-contain"
                     />
@@ -612,7 +637,7 @@ export function StrategyPage({
             {pendingImagePath && (
               <div className="mb-2 flex items-center gap-2 px-1">
                 <img
-                  src={`/api/sessions/${pendingImagePath}`}
+                  src={getAttachmentUrl(pendingImagePath)}
                   alt="待发送样图"
                   className="h-14 w-14 rounded-lg object-cover"
                   style={{ border: '1px solid var(--line-2)' }}
@@ -810,14 +835,14 @@ export function StrategyPage({
                     >
                       <button
                         type="button"
-                        className="cursor-pointer bg-transparent p-0 text-left text-inherit border-0"
+                        className="cursor-pointer border-0 bg-transparent p-0 text-left text-inherit"
                         onClick={() => handleToggleSkill(sk.id)}
                       >
                         {sk.id}
                       </button>
                       <button
                         type="button"
-                        className="ml-0.5 cursor-pointer bg-transparent p-0 text-[10px] opacity-65 hover:opacity-100 border-0 text-inherit"
+                        className="ml-0.5 cursor-pointer border-0 bg-transparent p-0 text-[10px] text-inherit opacity-65 hover:opacity-100"
                         title={`在技能库中编辑 ${sk.id}`}
                         onClick={() => onOpenSkill(sk.id)}
                       >
