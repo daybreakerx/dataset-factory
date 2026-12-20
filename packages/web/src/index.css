@@ -1,0 +1,167 @@
+@import "tailwindcss";
+
+:root,
+[data-theme="dark"] {
+  --bg: #0d0e11;
+  --side: #0d0e11;
+  --surface: #16171b;
+  --raise: #1a1b20;
+  --line: #212329;
+  --line-2: #2c2f36;
+  --t1: #ececef;
+  --t2: #a9acb5;
+  --t3: #6f737d;
+  --acc: #7b6dff;
+  --acc-2: #8f83ff;
+  --acc-soft: rgba(123, 109, 255, 0.15);
+  --acc-ink: #b4acff;
+  --bad: #f2645f;
+  --bad-soft: rgba(242, 100, 95, 0.14);
+  --ok: #3ccb8c;
+  --ok-soft: rgba(60, 203, 140, 0.14);
+  --run: #4ea3ff;
+  --run-soft: rgba(78, 163, 255, 0.14);
+  --warn: #f0b44c;
+  --warn-soft: rgba(240, 180, 76, 0.14);
+}
+
+[data-theme="light"] {
+  --bg: #ffffff;
+  --side: #f6f7f9;
+  --surface: #f7f8fa;
+  --raise: #ffffff;
+  --line: #e6e8ec;
+  --line-2: #d4d8e0;
+  --t1: #16181d;
+  --t2: #525763;
+  --t3: #8a909e;
+  --acc: #5b4dff;
+  --acc-2: #4b3df0;
+  --acc-soft: rgba(91, 77, 255, 0.1);
+  --acc-ink: #4b3df0;
+  --bad: #d9413d;
+  --bad-soft: rgba(217, 65, 61, 0.1);
+  --ok: #1d9a63;
+  --ok-soft: rgba(29, 154, 99, 0.1);
+  --run: #2176d9;
+  --run-soft: rgba(33, 118, 217, 0.1);
+  --warn: #b77b16;
+  --warn-soft: rgba(183, 123, 22, 0.12);
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html,
+body,
+#root {
+  height: 100%;
+  margin: 0;
+  padding: 0;
+  background: var(--bg);
+  color: var(--t1);
+  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Hiragino Sans GB",
+    "Microsoft YaHei", sans-serif;
+  -webkit-font-smoothing: antialiased;
+}
+
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+::-webkit-scrollbar-thumb {
+  background: var(--line-2);
+  border-radius: 999px;
+}
+
+.df-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  padding: 6px 12px;
+  border-radius: 8px;
+  font-size: 13px;
+  font-weight: 500;
+  border: 1px solid var(--line-2);
+  background: var(--surface);
+  color: var(--t1);
+  cursor: pointer;
+  transition: background 120ms ease, border-color 120ms ease, opacity 120ms ease;
+}
+
+.df-btn:hover:not(:disabled) {
+  background: var(--raise);
+  border-color: var(--t3);
+}
+
+.df-btn:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.df-btn-primary {
+  background: var(--acc);
+  border-color: var(--acc);
+  color: #ffffff;
+}
+
+.df-btn-primary:hover:not(:disabled) {
+  background: var(--acc-2);
+  border-color: var(--acc-2);
+}
+
+.df-btn-ghost {
+  background: transparent;
+  border-color: transparent;
+  color: var(--t2);
+}
+
+.df-btn-ghost:hover:not(:disabled) {
+  background: var(--surface);
+  color: var(--t1);
+  border-color: transparent;
+}
+
+.df-btn-danger {
+  background: var(--bad-soft);
+  border-color: transparent;
+  color: var(--bad);
+}
+
+.df-btn-danger:hover:not(:disabled) {
+  background: var(--bad);
+  color: #ffffff;
+}
+
+.df-input,
+.df-select,
+.df-textarea {
+  width: 100%;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  color: var(--t1);
+  font-size: 13px;
+  padding: 7px 10px;
+  outline: none;
+  transition: border-color 120ms ease;
+}
+
+.df-input:focus,
+.df-select:focus,
+.df-textarea:focus {
+  border-color: var(--acc);
+}
+
+.df-textarea {
+  resize: vertical;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  line-height: 1.55;
+}

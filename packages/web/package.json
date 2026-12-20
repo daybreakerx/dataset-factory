@@ -4,8 +4,27 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "build": "echo 'web build scheduled for M3'",
-    "typecheck": "echo 'web typecheck scheduled for M3'",
-    "test": "echo 'web tests scheduled for M3'"
+    "dev": "vite",
+    "build": "vite build",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "@dataset-factory/server": "workspace:*",
+    "hono": "^4.6.16",
+    "lucide-react": "^0.469.0",
+    "react": "^19.0.0",
+    "react-dom": "^19.0.0"
+  },
+  "devDependencies": {
+    "@tailwindcss/vite": "^4.0.0",
+    "@testing-library/jest-dom": "^6.6.3",
+    "@testing-library/react": "^16.2.0",
+    "@types/react": "^19.0.1",
+    "@types/react-dom": "^19.0.1",
+    "@vitejs/plugin-react": "^4.3.4",
+    "jsdom": "^25.0.1",
+    "tailwindcss": "^4.0.0",
+    "vite": "^6.0.11"
   }
 }
