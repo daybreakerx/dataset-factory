@@ -50,7 +50,7 @@ importers:
         version: 0.8.4
       openai:
         specifier: ^4.77.3
-        version: 4.104.0(ws@8.23.4)(zod@3.25.76)
+        version: 4.104.0(ws@8.23.4)(zod@4.6.6)
       sharp:
         specifier: ^0.33.5
         version: 0.33.5
@@ -58,8 +58,8 @@ importers:
         specifier: ^2.7.0
         version: 2.9.1
       zod:
-        specifier: ^3.24.1
-        version: 3.25.76
+        specifier: ^4.6.6
+        version: 4.6.6
     devDependencies:
       '@types/better-sqlite3':
         specifier: ^7.6.12
@@ -75,13 +75,13 @@ importers:
         version: 1.19.20(hono@4.13.27)
       '@hono/zod-validator':
         specifier: ^0.4.3
-        version: 0.4.3(hono@4.13.27)(zod@3.25.76)
+        version: 0.4.3(hono@4.13.27)(zod@4.6.6)
       hono:
         specifier: ^4.6.16
         version: 4.13.27
       zod:
-        specifier: ^3.24.1
-        version: 3.25.76
+        specifier: ^4.6.6
+        version: 4.6.6
     devDependencies:
       fflate:
         specifier: ^0.8.2
@@ -2121,8 +2121,8 @@ packages:
     engines: {node: '>= 14.6'}
     hasBin: true
 
-  zod@3.25.76:
-    resolution: {integrity: sha512-gzUt/qt81nXsFGKIFcC3YnfEAx5NkunCfnDlvuBSSFS02bcXu4Lmea0AFIUwbLWxWPx3d9p8S5QoaujKcNQxcQ==}
+  zod@4.6.6:
+    resolution: {integrity: sha512-4UmzQUF5fxvfcYHlbjBmejU+w+hbDnWFx4aS8kBx7nPBHcO2SqPbpAG8snbdg+Xse4pRefR98hgjFgIMCI/UhA==}
 
 snapshots:
 
@@ -2470,10 +2470,10 @@ snapshots:
     dependencies:
       hono: 4.13.27
 
-  '@hono/zod-validator@0.4.3(hono@4.13.27)(zod@3.25.76)':
+  '@hono/zod-validator@0.4.3(hono@4.13.27)(zod@4.6.6)':
     dependencies:
       hono: 4.13.27
-      zod: 3.25.76
+      zod: 4.6.6
 
   '@img/sharp-darwin-arm64@0.33.5':
     optionalDependencies:
@@ -3366,7 +3366,7 @@ snapshots:
     dependencies:
       wrappy: 1.0.2
 
-  openai@4.104.0(ws@8.23.4)(zod@3.25.76):
+  openai@4.104.0(ws@8.23.4)(zod@4.6.6):
     dependencies:
       '@types/node': 18.19.130
       '@types/node-fetch': 2.6.13
@@ -3377,7 +3377,7 @@ snapshots:
       node-fetch: 2.7.0
     optionalDependencies:
       ws: 8.23.4
-      zod: 3.25.76
+      zod: 4.6.6
     transitivePeerDependencies:
       - encoding
 
@@ -3775,4 +3775,4 @@ snapshots:
 
   yaml@2.9.1: {}
 
-  zod@3.25.76: {}
+  zod@4.6.6: {}
