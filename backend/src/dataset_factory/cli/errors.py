@@ -16,7 +16,6 @@ from ..eval import EvalError
 from ..export import ExportError
 from ..labeling import LabelingError
 from ..llm import ConfigError, LLMError
-from ..prompts import PromptError
 from ..runs.errors import RunError
 from ..sessions import SessionError
 from ..skills import SkillError
@@ -33,7 +32,6 @@ DOMAIN_ERRORS = (
     StrategyError,
     WorkdirError,
     LabelingError,
-    PromptError,
     SkillError,
     SessionError,
     ConfigError,

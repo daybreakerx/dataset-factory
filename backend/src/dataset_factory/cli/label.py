@@ -3,10 +3,9 @@
 两个命令走同一打标核心（LabelingEngine），与 Web 端能力对等；``dsf label`` 首次调用返回
 会话 id，之后带 ``--session`` 续接即带历史的迭代改写。端点语境（ADR 2026-09-30
 「全局当前使用退役」）：缺省用「当前使用策略」（``dsf strategy use`` 设置）的完整组合
-（端点 + 基础提示词 + 启用 Skill），``--endpoint`` / ``-p`` / ``-s`` 显式给出时单次覆盖
-（不写回策略——组合的持久变更走 strategy edit / rebind）；``--endpoint`` 缺省沿用会话
-设置的口径只对续接轮的提示词 / Skill 成立，端点每轮都显式解析（与 Web 逐轮携带对等）。
-新建会话盖「发起时的当前策略」归属章（覆盖组合记在会话设置，归属章不断言组合）。
+（端点 + 内嵌基础提示词 + 启用 Skill），``--endpoint`` / ``--prompt-body`` / ``--prompt-file`` /
+``-s`` 显式给出时单次覆盖（不写回策略——组合的持久变更走 strategy edit / rebind）；
+``--endpoint`` 每轮都显式解析（与 Web 逐轮携带对等）。
 """
 
 from __future__ import annotations
@@ -28,7 +27,6 @@ from ..llm import (
     has_config,
     read_config,
 )
-from ..prompts import PromptNotFoundError, prompt_id_by_display_name, read_prompt
 from ..sessions import SessionError, latest_session_id_for
 from ..skills import SkillNotFoundError, get_skill, skill_id_by_display_name
 from ..strategies import LibraryStrategy
@@ -40,25 +38,18 @@ from .strategy import resolve_current_strategy
 _AT_SYNTAX = re.compile(r"^@(\S+)\s*(.*)$")
 
 
-def _prompt_ref(ref: str) -> str:
-    """--prompt 的引用（ID 或唯一显示名）→ 提示词 ID。
-
-    解析不到走用户错误通道（退出码 1 + stderr 可操作提示），与 CLI 其余错误口径一致。
-    """
-    try:
-        return read_prompt(ref).id
-    except PromptNotFoundError:
-        pass
-    resolved = prompt_id_by_display_name(ref)
-    if resolved is None:
-        typer.secho(
-            f"错误：提示词 {ref!r} 不存在（或显示名重名不唯一）；"
-            "用 dsf prompt list 查看 ID 与现有提示词。",
-            fg=typer.colors.RED,
-            err=True,
-        )
-        raise typer.Exit(1)
-    return resolved
+def _read_prompt_body(prompt_body: str | None, prompt_file: Path | None) -> str | None:
+    """解析 `--prompt-body` / `--prompt-file`（两者互斥）。"""
+    if prompt_body is not None and prompt_file is not None:
+        raise typer.BadParameter("--prompt-body 与 --prompt-file 不能同时使用。")
+    if prompt_file is not None:
+        try:
+            return prompt_file.read_text(encoding="utf-8")
+        except OSError as exc:
+            raise typer.BadParameter(
+                f"无法读取提示词文件 {prompt_file}：{exc.strerror or exc}"
+            ) from exc
+    return prompt_body
 
 
 def _skill_ref(ref: str) -> str:
@@ -137,12 +128,19 @@ def label(
             "--message", "-m", help="打标指令（纯图轮可省，任务说明在基础提示词里）"
         ),
     ] = "",
-    prompt_ref: Annotated[
+    prompt_body: Annotated[
         str | None,
         typer.Option(
-            "--prompt",
+            "--prompt-body",
             "-p",
-            help="基础提示词（ID 或唯一显示名）；缺省取当前策略，续接沿用会话设置",
+            help="基础提示词正文；缺省取当前策略，续接沿用会话设置",
+        ),
+    ] = None,
+    prompt_file: Annotated[
+        Path | None,
+        typer.Option(
+            "--prompt-file",
+            help="从文件读取基础提示词正文（与 --prompt-body 互斥）",
         ),
     ] = None,
     skill_refs: Annotated[
@@ -186,19 +184,19 @@ def label(
     """单发打标：发图片或视频 + 指令，输出 caption；带 --session 续接即迭代改写。"""
     if image is not None and video is not None:
         raise typer.BadParameter("图片与视频只能带一个（--image 与 --video 互斥）。")
+    explicit_prompt = _read_prompt_body(prompt_body, prompt_file)
     strategy = resolve_current_strategy()
-    engine = build_engine(_endpoint_for(endpoint_ref, strategy))
+    resolved_endpoint = _endpoint_for(endpoint_ref, strategy)
+    engine = build_engine(resolved_endpoint)
     video_bytes = video.read_bytes() if video is not None else None
     video_mime = (
         VIDEO_MIME_BY_SUFFIX.get(video.suffix.lower(), "video/mp4")
         if video is not None
         else "video/mp4"
     )
-    # 新建会话时的缺省组合来自当前使用策略（显式参数单次覆盖）；续接时 None =
-    # 沿用会话设置。归属章 = 发起时的当前策略（覆盖不写回策略，章不断言组合）。
     default_prompt = (
-        strategy.prompt_id
-        if strategy is not None and session_id is None and prompt_ref is None
+        strategy.prompt_body
+        if strategy is not None and session_id is None and explicit_prompt is None
         else None
     )
     default_skills = (
@@ -208,7 +206,7 @@ def label(
     )
     result = engine.label(
         session_id=session_id,
-        prompt_id=_prompt_ref(prompt_ref) if prompt_ref else default_prompt,
+        prompt_body=explicit_prompt if explicit_prompt is not None else default_prompt,
         skill_ids=[_skill_ref(item) for item in (skill_refs or [])]
         if skill_refs
         else default_skills,
@@ -220,11 +218,16 @@ def label(
         video_fps=video_fps,
         video_max_frames=video_max_frames,
         strategy_id=strategy.id if strategy is not None else None,
+        endpoint_id=resolved_endpoint,
     )
     if as_json:
         typer.echo(
             json.dumps(
-                {"session_id": result.session_id, "caption": result.caption},
+                {
+                    "session_id": result.session_id,
+                    "caption": result.caption,
+                    "model": result.model,
+                },
                 ensure_ascii=False,
             )
         )
@@ -246,12 +249,19 @@ def chat(
             help="端点配置（ID 或唯一显示名）；缺省用当前使用策略的端点，显式给出即单次覆盖",
         ),
     ] = None,
-    prompt_ref: Annotated[
+    prompt_body: Annotated[
         str | None,
         typer.Option(
-            "--prompt",
+            "--prompt-body",
             "-p",
-            help="基础提示词（ID 或唯一显示名）；缺省取当前策略，恢复沿用会话设置",
+            help="基础提示词正文；缺省取当前策略，恢复沿用会话设置",
+        ),
+    ] = None,
+    prompt_file: Annotated[
+        Path | None,
+        typer.Option(
+            "--prompt-file",
+            help="从文件读取基础提示词正文（与 --prompt-body 互斥）",
         ),
     ] = None,
     skill_refs: Annotated[
@@ -284,14 +294,12 @@ def chat(
     ] = None,
 ) -> None:
     """终端多轮打标：交互输入指令（附图 / 附视频用 `@文件路径 指令`），Ctrl+D / Ctrl+C 退出。"""
+    explicit_prompt = _read_prompt_body(prompt_body, prompt_file)
     strategy = resolve_current_strategy()
-    engine = build_engine(_endpoint_for(endpoint_ref, strategy))
-    # 归属章只盖「发起时的当前策略」（新建会话那轮由引擎盖章，续接轮被引擎忽略——
-    # 归属跟随既有会话不随轮次漂移）；无当前策略（全显式调用的外部 agent 场景）= 无归属。
+    resolved_endpoint = _endpoint_for(endpoint_ref, strategy)
+    engine = build_engine(resolved_endpoint)
     chapter = strategy.id if strategy is not None else None
     if session_id is None:
-        # 缺省恢复当前策略最近一次 CLI 会话（cli 来源不被 Web 滚动删除顶掉）；
-        # 没有当前策略或桶里还没有会话 → 新建。
         session_id = (
             latest_session_id_for(strategy.id, source="cli") if strategy else None
         )
@@ -303,8 +311,10 @@ def chat(
         )
         for item in snapshot.messages[-6:]:
             _print_history_line(item.role, item.text, item.attachment)
+        raw_prompt = (snapshot.settings.prompt_body or "").strip()
+        preview = raw_prompt.splitlines()[0][:60] if raw_prompt else "（空）"
         typer.secho(
-            f"当前基础提示词 ID: {snapshot.settings.prompt_id or '（未设置，首轮需 -p 指定）'}",
+            f"当前基础提示词: {preview}",
             fg=typer.colors.YELLOW,
         )
     typer.echo("输入指令开始（附图 / 附视频：@文件路径 指令；退出：Ctrl+D / Ctrl+C）")
@@ -317,11 +327,9 @@ def chat(
         attachment, instruction = _parse_chat_line(line)
         if not instruction and attachment is None and not line.strip():
             continue
-        # 新建会话那轮（session_id 还是 None）的缺省组合来自当前策略；恢复 / 续接轮
-        # None = 沿用会话设置（首轮落定后 prompt_ref / skill_refs 已被置 None）。
         default_prompt = (
-            strategy.prompt_id
-            if strategy is not None and session_id is None and prompt_ref is None
+            strategy.prompt_body
+            if strategy is not None and session_id is None and explicit_prompt is None
             else None
         )
         default_skills = (
@@ -333,7 +341,11 @@ def chat(
             if attachment is not None and attachment.suffix.lower() in VIDEO_EXTENSIONS:
                 result = engine.label(
                     session_id=session_id,
-                    prompt_id=_prompt_ref(prompt_ref) if prompt_ref else default_prompt,
+                    prompt_body=(
+                        explicit_prompt
+                        if explicit_prompt is not None
+                        else default_prompt
+                    ),
                     skill_ids=[_skill_ref(item) for item in (skill_refs or [])]
                     if skill_refs
                     else default_skills,
@@ -346,23 +358,29 @@ def chat(
                     video_fps=video_fps,
                     video_max_frames=video_max_frames,
                     strategy_id=chapter,
+                    endpoint_id=resolved_endpoint,
                 )
             else:
                 result = engine.label(
                     session_id=session_id,
-                    prompt_id=_prompt_ref(prompt_ref) if prompt_ref else default_prompt,
+                    prompt_body=(
+                        explicit_prompt
+                        if explicit_prompt is not None
+                        else default_prompt
+                    ),
                     skill_ids=[_skill_ref(item) for item in (skill_refs or [])]
                     if skill_refs
                     else default_skills,
                     instruction=instruction,
                     image=attachment,
                     strategy_id=chapter,
+                    endpoint_id=resolved_endpoint,
                 )
         except DOMAIN_ERRORS as exc:
             _report_turn_failure(exc)
             continue
         session_id = result.session_id
-        prompt_ref = None  # 首轮落定后由会话设置携带，不再重复传
+        explicit_prompt = None  # 首轮落定后由会话设置携带，不再重复传
         skill_refs = None
         typer.echo(result.caption)
 
@@ -387,12 +405,7 @@ def _parse_chat_line(line: str) -> tuple[Path | None, str]:
 
 
 def _read_chat_video(attachment: Path) -> bytes:
-    """读 @ 附带的视频文件字节（视频扩展名判定以 llm 层 VIDEO_EXTENSIONS 为准）。
-
-    视频字节必须在入口层读好交给引擎（引擎只收字节）；读不出来是用户错（路径不存在 /
-    无权限），翻译成与「附件源不是文件」同域同口径的 SessionError，走 chat 的逐轮容错
-    ——报错后继续下一轮，会话历史还在盘上，不整场退出。
-    """
+    """读 @ 附带的视频文件字节（视频扩展名判定以 llm 层 VIDEO_EXTENSIONS 为准）。"""
     try:
         return attachment.read_bytes()
     except OSError as exc:

@@ -11,6 +11,8 @@ from typing import Literal, cast
 
 from .._clock import now_iso
 from .._fs import atomic_write_text
+from ..strategies import BatchNotFoundError
+from ..strategies.batches import get_batch
 from ..workdir.locks import (
     RunLock,
     RunOccupiedError,
@@ -41,6 +43,7 @@ __all__ = [
     "DimensionScoreRecord",
     "EvalRunStatus",
     "EvalStore",
+    "ItemReviewRecord",
     "PairwiseScoreRecord",
     "ScoreRecord",
     "ScoreSource",
@@ -49,6 +52,7 @@ __all__ = [
     "clear_eval_results",
     "read_eval_config",
     "read_eval_run_status",
+    "record_item_review",
     "record_manual_score",
     "save_eval_config",
 ]
@@ -139,6 +143,58 @@ class PairwiseScoreRecord:
 
 
 ScoreRecord = DimensionScoreRecord | PairwiseScoreRecord
+
+
+@dataclass(frozen=True)
+class ItemReviewRecord:
+    """单条素材的复查状态、采用版本与备注（落盘 .dsf/eval/reviews.json）。"""
+
+    item: str
+    reviewed: bool = False
+    adopted_seq: int | None = None
+    note: str = ""
+    updated_at: str = ""
+
+    def to_json(self) -> dict[str, object]:
+        """序列化为 JSON 字典。"""
+        return {
+            "reviewed": self.reviewed,
+            "adopted_seq": self.adopted_seq,
+            "note": self.note,
+            "updated_at": self.updated_at,
+        }
+
+    @classmethod
+    def from_json(cls, item: str, data: object) -> ItemReviewRecord:
+        """从 JSON 对象反序列化；结构损坏抛 EvalDataCorruptedError。"""
+        if not isinstance(data, dict):
+            raise EvalDataCorruptedError(f"评测复查记录（{item}）格式损坏。")
+        raw = cast("dict[str, object]", data)
+        reviewed = raw.get("reviewed", False)
+        adopted_seq = raw.get("adopted_seq")
+        note = raw.get("note", "")
+        updated_at = raw.get("updated_at", "")
+        if (
+            not isinstance(reviewed, bool)
+            or (
+                adopted_seq is not None
+                and (
+                    isinstance(adopted_seq, bool)
+                    or not isinstance(adopted_seq, int)
+                    or adopted_seq < 1
+                )
+            )
+            or not isinstance(note, str)
+            or not isinstance(updated_at, str)
+        ):
+            raise EvalDataCorruptedError(f"评测复查记录（{item}）字段损坏。")
+        return cls(
+            item=item,
+            reviewed=reviewed,
+            adopted_seq=adopted_seq,
+            note=note,
+            updated_at=updated_at,
+        )
 
 
 @dataclass(frozen=True)
@@ -331,6 +387,11 @@ class EvalStore:
         """`.dsf/eval/run.json` 路径。"""
         return self._eval_dir / "run.json"
 
+    @property
+    def reviews_file(self) -> Path:
+        """`.dsf/eval/reviews.json` 路径。"""
+        return self._eval_dir / "reviews.json"
+
     def acquire_run_lock(self, *, operation: str = "eval-run") -> RunLock:
         """非阻塞获取 `.dsf/eval/run.lock`；被占用时抛 EvalRunOccupiedError。"""
         self._ensure_ready()
@@ -479,6 +540,43 @@ class EvalStore:
                 pair_map[record.key()] = record
         return dim_map, pair_map
 
+    def read_reviews(self) -> dict[str, ItemReviewRecord]:
+        """读取 .dsf/eval/reviews.json；文件不存在返回空字典。"""
+        if not self.reviews_file.exists():
+            return {}
+        try:
+            parsed: object = json.loads(self.reviews_file.read_text(encoding="utf-8"))
+        except (UnicodeDecodeError, OSError, json.JSONDecodeError) as exc:
+            raise EvalDataCorruptedError(
+                f"评测复查记录文件损坏或无法读取（{self.reviews_file}）。"
+            ) from exc
+        if not isinstance(parsed, dict):
+            raise EvalDataCorruptedError(
+                "评测复查记录文件（reviews.json）顶层应为对象。"
+            )
+        result: dict[str, ItemReviewRecord] = {}
+        for item_key, value in cast("dict[object, object]", parsed).items():
+            if not isinstance(item_key, str) or not item_key.strip():
+                raise EvalDataCorruptedError("评测复查记录存在非法素材键名。")
+            result[item_key] = ItemReviewRecord.from_json(item_key, value)
+        return result
+
+    def write_review(self, record: ItemReviewRecord) -> ItemReviewRecord:
+        """在短时状态锁内原子更新单条素材的复查记录。"""
+        lock = StateLock(self._eval_dir, directory_identity=self._ensure_ready())
+        lock.acquire()
+        try:
+            reviews = self.read_reviews()
+            reviews[record.item] = record
+            payload = {k: v.to_json() for k, v in sorted(reviews.items())}
+            atomic_write_text(
+                self.reviews_file,
+                json.dumps(payload, ensure_ascii=False, indent=2),
+            )
+            return record
+        finally:
+            lock.release()
+
     def clear_scores(self, source: Literal["ai", "human", "all"] = "all") -> int:
         """清空指定来源的评测记录；运行中禁止清空（抛 EvalRunOccupiedError）。"""
         run_lock = self.acquire_run_lock(operation="eval-clear")
@@ -525,6 +623,8 @@ class EvalStore:
                     self.scores_file.unlink()
                 if source in ("ai", "all") and self.run_file.exists():
                     self.run_file.unlink()
+                if source in ("human", "all") and self.reviews_file.exists():
+                    self.reviews_file.unlink()
                 return removed
             finally:
                 lock.release()
@@ -645,3 +745,53 @@ def record_manual_score(
     )
     store.append_score(pair_record)
     return pair_record
+
+
+def record_item_review(
+    workdir: Path,
+    *,
+    item: str,
+    reviewed: bool | None = None,
+    adopted_seq: int | None = None,
+    clear_adopted: bool = False,
+    note: str | None = None,
+) -> ItemReviewRecord:
+    """更新单条素材的复查状态、采用版本或备注（支持增量局部更新，与 AI 评测并行安全）。"""
+    clean_item = item.strip()
+    if not clean_item:
+        raise EvalConfigError("素材条目名（item）不能为空。")
+    if adopted_seq is not None:
+        if isinstance(adopted_seq, bool) or adopted_seq < 1:
+            raise EvalConfigError("采用批次序号须为正整数。")
+        try:
+            get_batch(workdir, adopted_seq)
+        except BatchNotFoundError as exc:
+            raise EvalConfigError(
+                f"采用批次 s{adopted_seq} 在当前工作目录中不存在。"
+            ) from exc
+    store = EvalStore(workdir, ensure_dir=True)
+    existing = store.read_reviews().get(clean_item)
+    next_reviewed = (
+        reviewed
+        if reviewed is not None
+        else (existing.reviewed if existing is not None else False)
+    )
+    if clear_adopted:
+        next_adopted: int | None = None
+    elif adopted_seq is not None:
+        next_adopted = adopted_seq
+    else:
+        next_adopted = existing.adopted_seq if existing is not None else None
+    next_note = (
+        note.strip()
+        if note is not None
+        else (existing.note if existing is not None else "")
+    )
+    record = ItemReviewRecord(
+        item=clean_item,
+        reviewed=next_reviewed,
+        adopted_seq=next_adopted,
+        note=next_note,
+        updated_at=now_iso(),
+    )
+    return store.write_review(record)

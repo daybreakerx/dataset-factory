@@ -95,8 +95,9 @@ export function EvalConfigDialog({
       judge_strategy_id: judgeStrategyId.trim() ? judgeStrategyId.trim() : null,
       mode,
       dimensions: dimensions.map((d) => ({ name: d.name, kind: d.kind })),
+      low_score_threshold: config.low_score_threshold ?? 3.5,
     }),
-    [candidates, judgeStrategyId, mode, dimensions],
+    [candidates, judgeStrategyId, mode, dimensions, config.low_score_threshold],
   );
 
   const isDirty = useMemo(

@@ -27,7 +27,7 @@ export interface PendingMedia {
 /** 界面里的消息 = 后端历史消息 + 渲染用稳定 id + 新增消息才有的 meta。 */
 export interface ChatMessage extends HistoryMessageView {
   id: number;
-  model?: string;
+  model?: string | null;
   durationSeconds?: number;
   /** 本轮思考耗时秒数（V7：思考开关的仪表盘；本地计时，仅新消息有）。 */
   reasoningSeconds?: number;

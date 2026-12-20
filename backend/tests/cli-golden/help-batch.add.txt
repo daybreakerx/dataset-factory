@@ -3,7 +3,7 @@
 
  Usage: root batch add [OPTIONS] {path}
 
- 从库复制策略或从零配置新批次；脚本须显式给出名称、端点与提示词。
+ 从库复制策略或从零配置新批次；脚本须显式给出名称、端点与提示词正文。
 
 ┌─ Arguments ──────────────────────────────────────────────────────────────────────────────────────────────────────────┐
 │ *    path      <path>  [required]                                                                                    │
@@ -13,7 +13,8 @@
 │ --name                <str>                                                                                          │
 │ --desc                <str>                                                                                          │
 │ --endpoint            <str>                                                                                          │
-│ --prompt              <str>                                                                                          │
+│ --prompt-body         <str>   基础提示词正文（与 --prompt-file 互斥）                                                │
+│ --prompt-file         <path>  从文本文件读取基础提示词正文                                                           │
 │ --skill               <str>                                                                                          │
-│ --help                       Show this message and exit.                                                             │
+│ --help                        Show this message and exit.                                                            │
 └──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────┘

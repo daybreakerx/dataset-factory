@@ -68,7 +68,7 @@
             "description": "显示名；library 缺省沿用库策略名，scratch 必填",
             "title": "Name"
           },
-          "prompt_id": {
+          "prompt_body": {
             "anyOf": [
               {
                 "type": "string"
@@ -77,8 +77,8 @@
                 "type": "null"
               }
             ],
-            "description": "基础提示词 ID（scratch 必填）",
-            "title": "Prompt Id"
+            "description": "基础提示词正文（scratch 必填）",
+            "title": "Prompt Body"
           },
           "skill_ids": {
             "anyOf": [
@@ -1203,6 +1203,14 @@
             "description": "裁判策略库 ID（仅 AI 跑评测时需要）",
             "title": "Judge Strategy Id"
           },
+          "low_score_threshold": {
+            "default": 3.5,
+            "description": "低分线阈值（1.0–5.0，默认 3.5；低于此分的素材进入待复查列表）",
+            "maximum": 5.0,
+            "minimum": 1.0,
+            "title": "Low Score Threshold",
+            "type": "number"
+          },
           "mode": {
             "default": "dimension",
             "description": "评测模式：dimension = 维度评分；pairwise = 两两对比；both = 两者都跑",
@@ -1247,6 +1255,18 @@
       "EvalItemSummaryView": {
         "description": "单条可评测素材的实时摘要与打分明细。",
         "properties": {
+          "adopted_seq": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "人工采用的候选批次序号；未指定为 null",
+            "title": "Adopted Seq"
+          },
           "ai_dimensions": {
             "additionalProperties": {
               "$ref": "#/components/schemas/ItemDimensionScoreView"
@@ -1299,6 +1319,12 @@
             "title": "Item",
             "type": "string"
           },
+          "low_score": {
+            "default": false,
+            "description": "是否触发低分线或未通过是非维度",
+            "title": "Low Score",
+            "type": "boolean"
+          },
           "media": {
             "description": "媒体类型（image / video）",
             "title": "Media",
@@ -1308,6 +1334,18 @@
             "description": "素材文件名",
             "title": "Name",
             "type": "string"
+          },
+          "note": {
+            "default": "",
+            "description": "人工复查备注",
+            "title": "Note",
+            "type": "string"
+          },
+          "reviewed": {
+            "default": false,
+            "description": "是否已人工复查",
+            "title": "Reviewed",
+            "type": "boolean"
           }
         },
         "required": [
@@ -1416,6 +1454,12 @@
       "EvalSummaryView": {
         "description": "工作目录的实时评测汇总（零快照）。",
         "properties": {
+          "adopted_count": {
+            "default": 0,
+            "description": "已指定采用版本的素材条数",
+            "title": "Adopted Count",
+            "type": "integer"
+          },
           "candidate_summaries": {
             "description": "按候选批次聚合的实时指标",
             "items": {
@@ -1435,6 +1479,24 @@
             },
             "title": "Items",
             "type": "array"
+          },
+          "low_score_count": {
+            "default": 0,
+            "description": "低分素材条数",
+            "title": "Low Score Count",
+            "type": "integer"
+          },
+          "pending_review_count": {
+            "default": 0,
+            "description": "低分且未复查素材条数",
+            "title": "Pending Review Count",
+            "type": "integer"
+          },
+          "reviewed_count": {
+            "default": 0,
+            "description": "已复查素材条数",
+            "title": "Reviewed Count",
+            "type": "integer"
           },
           "run": {
             "$ref": "#/components/schemas/EvalRunStatusView",
@@ -1755,6 +1817,18 @@
             ],
             "description": "本轮整轮耗时毫秒（恢复历史后仍可显示；缺省 null）",
             "title": "Elapsed Ms"
+          },
+          "model": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "本条助手消息实际使用的模型名（试标临时换模型对比用）",
+            "title": "Model"
           },
           "partial": {
             "default": false,
@@ -2177,6 +2251,110 @@
         "title": "ItemPairwiseScoreView",
         "type": "object"
       },
+      "ItemReviewRequest": {
+        "additionalProperties": false,
+        "description": "PUT /api/workdirs/{wid}/eval/reviews 的请求体：更新单条素材复查状态、采用版本与备注。",
+        "properties": {
+          "adopted_seq": {
+            "anyOf": [
+              {
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "采用的候选批次序号；省略保持不变",
+            "title": "Adopted Seq"
+          },
+          "clear_adopted": {
+            "default": false,
+            "description": "True 时清除已采用批次（优先级高于 adopted_seq）",
+            "title": "Clear Adopted",
+            "type": "boolean"
+          },
+          "item": {
+            "description": "素材主干名",
+            "title": "Item",
+            "type": "string"
+          },
+          "note": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "复查备注；省略保持不变",
+            "title": "Note"
+          },
+          "reviewed": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "是否标记已复查；省略保持不变",
+            "title": "Reviewed"
+          }
+        },
+        "required": [
+          "item"
+        ],
+        "title": "ItemReviewRequest",
+        "type": "object"
+      },
+      "ItemReviewView": {
+        "description": "单条素材的复查持久化记录。",
+        "properties": {
+          "adopted_seq": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "采用的候选批次序号",
+            "title": "Adopted Seq"
+          },
+          "item": {
+            "description": "素材主干名",
+            "title": "Item",
+            "type": "string"
+          },
+          "note": {
+            "default": "",
+            "description": "复查备注",
+            "title": "Note",
+            "type": "string"
+          },
+          "reviewed": {
+            "description": "是否已复查",
+            "title": "Reviewed",
+            "type": "boolean"
+          },
+          "updated_at": {
+            "description": "最后更新时刻（UTC ISO 8601）",
+            "title": "Updated At",
+            "type": "string"
+          }
+        },
+        "required": [
+          "item",
+          "reviewed",
+          "updated_at"
+        ],
+        "title": "ItemReviewView",
+        "type": "object"
+      },
       "ItemRowView": {
         "description": "左列的一行——六分组共用一个行形状，用不上的字段为 null。\n\n共用一个形状是为了界面不必为每个分组各写一套解析；字段按行类别分工：\n未完成行带 attempt / reason_code / message，缺失行带 source / recoverable，\n未导入行带 reason / size / limit。",
         "properties": {
@@ -2331,12 +2509,19 @@
         "type": "object"
       },
       "LabelRequest": {
-        "description": "POST /api/label 的请求体。",
+        "description": "POST /api/label 与 POST /api/label/stream 的请求体。",
         "properties": {
           "endpoint_id": {
-            "description": "本轮使用的端点配置 ID（请求显式携带端点——ADR 2026-09-30「全局当前使用退役」；缺失由请求校验直接判 422）",
-            "title": "Endpoint Id",
-            "type": "string"
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "本轮临时覆盖的端点配置 ID（不改策略配置）；缺省时从 strategy_id 对应策略读取",
+            "title": "Endpoint Id"
           },
           "image_base64": {
             "anyOf": [
@@ -2362,7 +2547,7 @@
             "title": "Instruction",
             "type": "string"
           },
-          "prompt_id": {
+          "prompt_body": {
             "anyOf": [
               {
                 "type": "string"
@@ -2371,8 +2556,8 @@
                 "type": "null"
               }
             ],
-            "description": "基础提示词 ID；续接时缺省沿用会话设置",
-            "title": "Prompt Id"
+            "description": "实时提示词正文；缺省时优先从 strategy_id 读取，续接时沿用会话设置",
+            "title": "Prompt Body"
           },
           "session_id": {
             "anyOf": [
@@ -2398,7 +2583,7 @@
                 "type": "null"
               }
             ],
-            "description": "启用的 skill ID 清单；缺省沿用会话设置",
+            "description": "启用的 skill ID 清单；缺省沿用策略或会话设置",
             "title": "Skill Ids"
           },
           "strategy_id": {
@@ -2448,9 +2633,6 @@
             "type": "string"
           }
         },
-        "required": [
-          "endpoint_id"
-        ],
         "title": "LabelRequest",
         "type": "object"
       },
@@ -2460,6 +2642,18 @@
           "caption": {
             "title": "Caption",
             "type": "string"
+          },
+          "model": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "本轮实际调用的模型名",
+            "title": "Model"
           },
           "session_id": {
             "title": "Session Id",
@@ -2733,147 +2927,6 @@
           "detail"
         ],
         "title": "Problem",
-        "type": "object"
-      },
-      "PromptCreated": {
-        "description": "POST /api/prompts 的响应体（服务端分配 ID）。",
-        "properties": {
-          "body_chars": {
-            "description": "注入正文字符数（提示词全文，即打标请求的注入量）",
-            "title": "Body Chars",
-            "type": "integer"
-          },
-          "description": {
-            "title": "Description",
-            "type": "string"
-          },
-          "id": {
-            "description": "提示词 ID（内部稳定身份，不随改名变化）",
-            "title": "Id",
-            "type": "string"
-          },
-          "name": {
-            "description": "显示名（可改、允许重名）",
-            "title": "Name",
-            "type": "string"
-          }
-        },
-        "required": [
-          "id",
-          "name",
-          "description",
-          "body_chars"
-        ],
-        "title": "PromptCreated",
-        "type": "object"
-      },
-      "PromptFull": {
-        "description": "提示词全文。",
-        "properties": {
-          "body": {
-            "title": "Body",
-            "type": "string"
-          },
-          "body_chars": {
-            "description": "注入正文字符数（提示词全文，即打标请求的注入量）",
-            "title": "Body Chars",
-            "type": "integer"
-          },
-          "description": {
-            "title": "Description",
-            "type": "string"
-          },
-          "id": {
-            "description": "提示词 ID（内部稳定身份，不随改名变化）",
-            "title": "Id",
-            "type": "string"
-          },
-          "name": {
-            "description": "显示名（可改、允许重名）",
-            "title": "Name",
-            "type": "string"
-          }
-        },
-        "required": [
-          "id",
-          "name",
-          "description",
-          "body_chars",
-          "body"
-        ],
-        "title": "PromptFull",
-        "type": "object"
-      },
-      "PromptInfo": {
-        "description": "提示词条目（列表项）。",
-        "properties": {
-          "body_chars": {
-            "description": "注入正文字符数（提示词全文，即打标请求的注入量）",
-            "title": "Body Chars",
-            "type": "integer"
-          },
-          "description": {
-            "title": "Description",
-            "type": "string"
-          },
-          "id": {
-            "description": "提示词 ID（内部稳定身份，不随改名变化）",
-            "title": "Id",
-            "type": "string"
-          },
-          "name": {
-            "description": "显示名（可改、允许重名）",
-            "title": "Name",
-            "type": "string"
-          }
-        },
-        "required": [
-          "id",
-          "name",
-          "description",
-          "body_chars"
-        ],
-        "title": "PromptInfo",
-        "type": "object"
-      },
-      "PromptRenameRequest": {
-        "description": "POST /api/prompts/{id}/rename 的请求体。",
-        "properties": {
-          "new_name": {
-            "description": "新显示名（可改、允许重名）",
-            "title": "New Name",
-            "type": "string"
-          }
-        },
-        "required": [
-          "new_name"
-        ],
-        "title": "PromptRenameRequest",
-        "type": "object"
-      },
-      "PromptSaveRequest": {
-        "description": "POST /api/prompts 与 PUT /api/prompts/{id} 的请求体。",
-        "properties": {
-          "body": {
-            "title": "Body",
-            "type": "string"
-          },
-          "description": {
-            "default": "",
-            "title": "Description",
-            "type": "string"
-          },
-          "name": {
-            "default": "",
-            "description": "显示名；缺省 = 沿用现有显示名",
-            "title": "Name",
-            "type": "string"
-          }
-        },
-        "required": [
-          "body"
-        ],
-        "title": "PromptSaveRequest",
         "type": "object"
       },
       "ReimportRequest": {
@@ -3516,9 +3569,9 @@
         "type": "object"
       },
       "SettingsView": {
-        "description": "会话当前设置（引用存各资产的稳定 ID）。",
+        "description": "会话当前设置。",
         "properties": {
-          "prompt_id": {
+          "endpoint_id": {
             "anyOf": [
               {
                 "type": "string"
@@ -3527,7 +3580,19 @@
                 "type": "null"
               }
             ],
-            "title": "Prompt Id"
+            "description": "会话记录的当前/临时端点配置 ID",
+            "title": "Endpoint Id"
+          },
+          "prompt_body": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Prompt Body"
           },
           "skill_ids": {
             "items": {
@@ -3538,10 +3603,36 @@
           }
         },
         "required": [
-          "prompt_id",
           "skill_ids"
         ],
         "title": "SettingsView",
+        "type": "object"
+      },
+      "SkillCreateRequest": {
+        "description": "POST /api/skills 的请求体：新建空白技能包。",
+        "properties": {
+          "body": {
+            "default": "",
+            "description": "SKILL.md 初始正文（可空）",
+            "title": "Body",
+            "type": "string"
+          },
+          "description": {
+            "default": "",
+            "description": "技能说明（可空）",
+            "title": "Description",
+            "type": "string"
+          },
+          "name": {
+            "description": "技能显示名（非空，允许重名）",
+            "title": "Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name"
+        ],
+        "title": "SkillCreateRequest",
         "type": "object"
       },
       "SkillFileContent": {
@@ -3957,7 +4048,7 @@
         "type": "object"
       },
       "StrategyRebindRequest": {
-        "description": "POST /api/strategies/{id}/rebind 的请求体：缺失引用的「重新指定」。\n\n只更新提供的引用位，其余保持不变——对置灰策略来说，健康的引用没有理由\n被 UI 一起重交一遍。至少提供一个字段。",
+        "description": "POST /api/strategies/{id}/rebind 的请求体：缺失引用的「重新指定」。",
         "properties": {
           "endpoint_id": {
             "anyOf": [
@@ -3970,18 +4061,6 @@
             ],
             "description": "新的端点配置 ID；缺省 = 不变",
             "title": "Endpoint Id"
-          },
-          "prompt_id": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "新的基础提示词 ID；缺省 = 不变",
-            "title": "Prompt Id"
           },
           "skill_ids": {
             "anyOf": [
@@ -4054,9 +4133,10 @@
             "title": "Name",
             "type": "string"
           },
-          "prompt_id": {
-            "description": "基础提示词 ID（必须已存在）",
-            "title": "Prompt Id",
+          "prompt_body": {
+            "default": "",
+            "description": "内嵌基础提示词正文",
+            "title": "Prompt Body",
             "type": "string"
           },
           "skill_ids": {
@@ -4070,14 +4150,13 @@
         },
         "required": [
           "name",
-          "endpoint_id",
-          "prompt_id"
+          "endpoint_id"
         ],
         "title": "StrategySaveRequest",
         "type": "object"
       },
       "StrategyView": {
-        "description": "库策略条目——列表 / 详情 / 创建 / 更新的响应体。\n\navailable = 引用健康度（现查）：任一引用（端点配置 / 提示词 / Skill）已不存在\n则为 False，missing_refs 给出缺失清单（界面置灰、禁止应用、走重新指定）。\n引用一律存各资产的稳定 ID（2026-09-23 ID 化；显示名由前端从各资产列表现查），\n同时携带保存时刻的引用名快照——缺失位的兜底展示（资产已删时名字无处现查）。",
+        "description": "库策略条目——列表 / 详情 / 创建 / 更新的响应体。",
         "properties": {
           "available": {
             "description": "引用健康度：全部引用现存在才可用",
@@ -4085,7 +4164,7 @@
             "type": "boolean"
           },
           "body_chars": {
-            "description": "注入正文字符数（基础提示词正文 + 引用的启用 Skill 注入全文；引用缺失或停用按 0 计），供列表展示字数",
+            "description": "注入正文字符数（内嵌提示词正文 + 引用的启用 Skill 注入全文）",
             "title": "Body Chars",
             "type": "integer"
           },
@@ -4096,7 +4175,7 @@
           },
           "damaged": {
             "default": false,
-            "description": "库策略文件损坏标记：True = 条目由损坏文件降级而来，仅 id / name（文件名去 .json）有意义，available 恒 False、引用与字数无意义",
+            "description": "库策略文件损坏标记：True = 条目由损坏文件降级而来",
             "title": "Damaged",
             "type": "boolean"
           },
@@ -4112,7 +4191,7 @@
           },
           "endpoint_name": {
             "default": "",
-            "description": "引用名快照：保存时刻的端点显示名（引用缺失时兜底展示；健康时以现查为准，旧文件为空串）",
+            "description": "引用名快照：保存时刻的端点显示名（引用缺失时兜底展示；健康时以现查为准）",
             "title": "Endpoint Name",
             "type": "string"
           },
@@ -4134,15 +4213,10 @@
             "title": "Name",
             "type": "string"
           },
-          "prompt_id": {
-            "description": "基础提示词 ID 引用",
-            "title": "Prompt Id",
-            "type": "string"
-          },
-          "prompt_name": {
+          "prompt_body": {
             "default": "",
-            "description": "引用名快照：保存时刻的基础提示词显示名（同上）",
-            "title": "Prompt Name",
+            "description": "内嵌基础提示词正文",
+            "title": "Prompt Body",
             "type": "string"
           },
           "skill_ids": {
@@ -4154,7 +4228,7 @@
             "type": "array"
           },
           "skill_names": {
-            "description": "引用名快照：保存时刻的各 Skill 显示名（与 skill_ids 同序；同上）",
+            "description": "引用名快照：保存时刻的各 Skill 显示名（与 skill_ids 同序）",
             "items": {
               "type": "string"
             },
@@ -4172,7 +4246,6 @@
           "name",
           "description",
           "endpoint_id",
-          "prompt_id",
           "skill_ids",
           "available",
           "missing_refs",
@@ -4181,6 +4254,85 @@
           "updated_at"
         ],
         "title": "StrategyView",
+        "type": "object"
+      },
+      "SummarizeRuleRequest": {
+        "description": "POST /api/label/summarize-rule 的请求体：将对话修改指令提炼为单条规则。",
+        "properties": {
+          "current_prompt": {
+            "default": "",
+            "description": "当前策略提示词正文（用于去重与风格对齐）",
+            "title": "Current Prompt",
+            "type": "string"
+          },
+          "endpoint_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "可选端点配置 ID 覆盖（优先于 strategy_id）",
+            "title": "Endpoint Id"
+          },
+          "instruction": {
+            "description": "用户在试标对话中提出的修改要求",
+            "minLength": 1,
+            "title": "Instruction",
+            "type": "string"
+          },
+          "session_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "可选会话 ID（附带最近对话上下文）",
+            "title": "Session Id"
+          },
+          "strategy_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "当前策略 ID（缺省 endpoint_id 时从策略解析端点）",
+            "title": "Strategy Id"
+          }
+        },
+        "required": [
+          "instruction"
+        ],
+        "title": "SummarizeRuleRequest",
+        "type": "object"
+      },
+      "SummarizeRuleResponse": {
+        "description": "POST /api/label/summarize-rule 的响应体。",
+        "properties": {
+          "model": {
+            "description": "执行规则提炼的模型名",
+            "title": "Model",
+            "type": "string"
+          },
+          "rule": {
+            "description": "提炼后的单条简洁规则，可直接追加到提示词正文",
+            "title": "Rule",
+            "type": "string"
+          }
+        },
+        "required": [
+          "rule",
+          "model"
+        ],
+        "title": "SummarizeRuleResponse",
         "type": "object"
       },
       "ValidationError": {
@@ -5132,7 +5284,7 @@
     },
     "/api/label": {
       "post": {
-        "description": "跑一轮打标（带 session_id 即续接迭代改写；端点由请求显式携带）。",
+        "description": "跑一轮打标（支持按 strategy_id 继承默认配置，并允许临时覆盖 endpoint_id）。",
         "operationId": "label_api_label_post",
         "requestBody": {
           "content": {
@@ -5164,7 +5316,7 @@
               },
               "application/problem+json": {}
             },
-            "description": "输入不合法（图片 / 视频不合法或互斥、提示词未选、空轮、端点配置缺失）"
+            "description": "输入不合法（图片 / 视频不合法或互斥、提示词未提供、空轮、端点配置缺失）"
           },
           "404": {
             "content": {
@@ -5175,7 +5327,7 @@
               },
               "application/problem+json": {}
             },
-            "description": "会话 / 提示词 / 端点配置不存在"
+            "description": "会话 / 策略 / 端点配置不存在"
           },
           "422": {
             "content": {
@@ -5259,7 +5411,7 @@
               },
               "application/problem+json": {}
             },
-            "description": "会话 / 提示词 / 端点配置不存在"
+            "description": "会话 / 策略 / 端点配置不存在"
           },
           "422": {
             "content": {
@@ -5278,138 +5430,26 @@
         ]
       }
     },
-    "/api/prompts": {
-      "get": {
-        "description": "列出全部提示词。",
-        "operationId": "list_all_api_prompts_get",
+    "/api/label/summarize-rule": {
+      "post": {
+        "description": "将试标对话中的用户修改要求提炼为一条简洁规则，供追加到策略提示词正文。",
+        "operationId": "summarize_rule_api_label_summarize_rule_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SummarizeRuleRequest"
+              }
+            }
+          },
+          "required": true
+        },
         "responses": {
           "200": {
             "content": {
               "application/json": {
                 "schema": {
-                  "items": {
-                    "$ref": "#/components/schemas/PromptInfo"
-                  },
-                  "title": "Response List All Api Prompts Get",
-                  "type": "array"
-                }
-              }
-            },
-            "description": "Successful Response"
-          }
-        },
-        "summary": "列出全部提示词",
-        "tags": [
-          "提示词库"
-        ]
-      },
-      "post": {
-        "description": "新建一条提示词（服务端分配 ID）。",
-        "operationId": "create_api_prompts_post",
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/PromptSaveRequest"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "201": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/PromptCreated"
-                }
-              }
-            },
-            "description": "Successful Response"
-          },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            },
-            "description": "Validation Error"
-          }
-        },
-        "summary": "新建一条提示词",
-        "tags": [
-          "提示词库"
-        ]
-      }
-    },
-    "/api/prompts/{pid}": {
-      "delete": {
-        "description": "删除提示词。",
-        "operationId": "remove_api_prompts__pid__delete",
-        "parameters": [
-          {
-            "in": "path",
-            "name": "pid",
-            "required": true,
-            "schema": {
-              "title": "Pid",
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "204": {
-            "description": "Successful Response"
-          },
-          "404": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              },
-              "application/problem+json": {}
-            },
-            "description": "提示词不存在"
-          },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            },
-            "description": "Validation Error"
-          }
-        },
-        "summary": "删除提示词",
-        "tags": [
-          "提示词库"
-        ]
-      },
-      "get": {
-        "description": "读某条提示词全文。",
-        "operationId": "get_one_api_prompts__pid__get",
-        "parameters": [
-          {
-            "in": "path",
-            "name": "pid",
-            "required": true,
-            "schema": {
-              "title": "Pid",
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/PromptFull"
+                  "$ref": "#/components/schemas/SummarizeRuleResponse"
                 }
               }
             },
@@ -5424,7 +5464,7 @@
               },
               "application/problem+json": {}
             },
-            "description": "提示词文件损坏（格式非法）"
+            "description": "修改要求为空或未指定模型端点"
           },
           "404": {
             "content": {
@@ -5435,7 +5475,7 @@
               },
               "application/problem+json": {}
             },
-            "description": "提示词不存在"
+            "description": "策略 / 会话 / 端点配置不存在"
           },
           "422": {
             "content": {
@@ -5446,156 +5486,22 @@
               }
             },
             "description": "Validation Error"
+          },
+          "502": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              },
+              "application/problem+json": {}
+            },
+            "description": "模型端点调用失败"
           }
         },
-        "summary": "读某条提示词全文",
+        "summary": "将试标对话中的用户修改要求提炼为一条简洁规则",
         "tags": [
-          "提示词库"
-        ]
-      },
-      "put": {
-        "description": "覆盖保存提示词全文（旧版进 _history 滚动备份；显示名一并更新）。",
-        "operationId": "save_api_prompts__pid__put",
-        "parameters": [
-          {
-            "in": "path",
-            "name": "pid",
-            "required": true,
-            "schema": {
-              "title": "Pid",
-              "type": "string"
-            }
-          }
-        ],
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/PromptSaveRequest"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "204": {
-            "description": "Successful Response"
-          },
-          "400": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              },
-              "application/problem+json": {}
-            },
-            "description": "显示名不合法"
-          },
-          "404": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              },
-              "application/problem+json": {}
-            },
-            "description": "提示词不存在"
-          },
-          "413": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              },
-              "application/problem+json": {}
-            },
-            "description": "提示词超出 32k 字符护栏"
-          },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            },
-            "description": "Validation Error"
-          }
-        },
-        "summary": "覆盖保存提示词全文",
-        "tags": [
-          "提示词库"
-        ]
-      }
-    },
-    "/api/prompts/{pid}/rename": {
-      "post": {
-        "description": "改显示名（只写 frontmatter 的 name 字段；引用存 ID、不受影响）。",
-        "operationId": "rename_api_prompts__pid__rename_post",
-        "parameters": [
-          {
-            "in": "path",
-            "name": "pid",
-            "required": true,
-            "schema": {
-              "title": "Pid",
-              "type": "string"
-            }
-          }
-        ],
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/PromptRenameRequest"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "204": {
-            "description": "Successful Response"
-          },
-          "400": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              },
-              "application/problem+json": {}
-            },
-            "description": "新名称不合法"
-          },
-          "404": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              },
-              "application/problem+json": {}
-            },
-            "description": "要改名的提示词不存在"
-          },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            },
-            "description": "Validation Error"
-          }
-        },
-        "summary": "改显示名",
-        "tags": [
-          "提示词库"
+          "打标与会话"
         ]
       }
     },
@@ -5733,7 +5639,7 @@
     },
     "/api/sessions/latest": {
       "get": {
-        "description": "最新会话快照（重启恢复入口）；一个会话都没有时 404。\n\n带 ``strategy_id`` 查询时按归属桶取最新（会话归属 v3：每策略各自的最近会话），\n该桶为空同样 404；不带时为全局最新（存量认领垫层用）。",
+        "description": "最新会话快照（重启恢复入口）；一个会话都没有时 404。",
         "operationId": "latest_session_api_sessions_latest_get",
         "parameters": [
           {
@@ -5904,7 +5810,7 @@
     },
     "/api/sessions/{session_id}/attachments/{name}": {
       "get": {
-        "description": "取会话附件的文件字节（B5，2026-09-21 审计）：历史缩略图不再依赖内存 dataURL。\n\n安全口径与素材域的 /asset 同源：附件名经 sessions 域的单段安全名校验（路径穿越\n与非法字符在数据域拦下），只读、越界即 404。\n\nContent-Type 显式按扩展名给：``FileResponse`` 缺省靠 mimetypes 猜，\n猜不中的扩展名回落 octet-stream 会令 ``<video>``（历史封面 / 大图预览）拒播；\n映射与素材域 /asset 同一份（MIME 单一事实源在 llm.messages）。",
+        "description": "取会话附件的文件字节。",
         "operationId": "session_attachment_api_sessions__session_id__attachments__name__get",
         "parameters": [
           {
@@ -5971,7 +5877,7 @@
     },
     "/api/sessions/{session_id}/strategy": {
       "post": {
-        "description": "改挂会话归属（v3）：保存新策略时把当前草稿会话从 ``__new__`` 挂到新 id。",
+        "description": "改挂会话归属：保存新策略时把当前草稿会话从 ``__new__`` 挂到新 id。",
         "operationId": "assign_session_strategy_api_sessions__session_id__strategy_post",
         "parameters": [
           {
@@ -6065,6 +5971,57 @@
           }
         },
         "summary": "列出全部 skill",
+        "tags": [
+          "Skill 库"
+        ]
+      },
+      "post": {
+        "description": "新建空白技能包（生成 SKILL.md，默认启用）。",
+        "operationId": "create_one_api_skills_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SkillCreateRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SkillInfo"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              },
+              "application/problem+json": {}
+            },
+            "description": "技能名或格式不合法"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "新建空白技能包",
         "tags": [
           "Skill 库"
         ]
@@ -6372,6 +6329,71 @@
       }
     },
     "/api/skills/{sid}/files/{path}": {
+      "delete": {
+        "description": "删除技能包内的参考文件（禁止删除 SKILL.md）。",
+        "operationId": "delete_package_file_api_skills__sid__files__path__delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "sid",
+            "required": true,
+            "schema": {
+              "title": "Sid",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "path",
+            "required": true,
+            "schema": {
+              "title": "Path",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              },
+              "application/problem+json": {}
+            },
+            "description": "路径不合法或禁止删除 SKILL.md"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              },
+              "application/problem+json": {}
+            },
+            "description": "skill 或参考文件不存在"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "删除技能包内的参考文件",
+        "tags": [
+          "Skill 库"
+        ]
+      },
       "get": {
         "description": "读技能包内一个可预览文件的文本内容（UTF-8；仅 SKILL.md 与 references/ 开放）。",
         "operationId": "read_package_file_api_skills__sid__files__path__get",
@@ -9913,6 +9935,89 @@
           }
         },
         "summary": "按来源清空历史评测打分记录",
+        "tags": [
+          "评测"
+        ]
+      }
+    },
+    "/api/workdirs/{wid}/eval/reviews": {
+      "put": {
+        "description": "写入或更新单条素材的复查状态、采用批次与备注。",
+        "operationId": "put_item_review_api_workdirs__wid__eval_reviews_put",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "wid",
+            "required": true,
+            "schema": {
+              "title": "Wid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ItemReviewRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ItemReviewView"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "写入或更新单条素材的复查状态、采用批次与备注",
         "tags": [
           "评测"
         ]

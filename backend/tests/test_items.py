@@ -13,7 +13,6 @@ import pytest
 
 from dataset_factory.llm import StreamDelta, create_config
 from dataset_factory.llm.errors import LLMBadRequestError
-from dataset_factory.prompts import Prompt, save_prompt
 from dataset_factory.runs import (
     GROUP_DONE,
     GROUP_FAILED,
@@ -74,7 +73,6 @@ def workdir(tmp_path: Path) -> Path:
 def batch(temp_data_root: Path, workdir: Path) -> Path:
     """预置完整环境：端点 + 提示词 + 三张已登记素材（两图一视频）+ 批次 s1。"""
     create_config("main", "https://api.example.com/v1", "test-model", api_key=None)
-    save_prompt(Prompt(name="详细描述", description="d", body="你是打标助手。"))
     source = workdir.parent / "source"
     source.mkdir()
     (source / "cat_001.jpg").write_bytes(b"image-bytes-1")
@@ -86,7 +84,7 @@ def batch(temp_data_root: Path, workdir: Path) -> Path:
         name="一号批",
         description="",
         endpoint_id="main",
-        prompt_id="详细描述",
+        prompt_body="你是打标助手。",
         skill_ids=[],
     )
     return workdir
@@ -262,7 +260,7 @@ def test_other_batch_records_do_not_leak(batch: Path) -> None:
         name="二号批",
         description="",
         endpoint_id="main",
-        prompt_id="详细描述",
+        prompt_body="你是打标助手。",
         skill_ids=[],
     )
     _write_run(batch, _RUN_OLD, 2, [_failed("cat_001", "network")])
@@ -280,7 +278,7 @@ def test_second_batch_view_is_independent(batch: Path) -> None:
         name="二号批",
         description="",
         endpoint_id="main",
-        prompt_id="详细描述",
+        prompt_body="你是打标助手。",
         skill_ids=[],
     )
     (batch / product_filename(1, "cat_001")).write_text(
@@ -335,7 +333,7 @@ def test_missing_asset_applies_to_every_batch(batch: Path) -> None:
         name="二号批",
         description="",
         endpoint_id="main",
-        prompt_id="详细描述",
+        prompt_body="你是打标助手。",
         skill_ids=[],
     )
     (batch / "clip_001.mp4").unlink()
@@ -373,7 +371,7 @@ def test_other_batch_retry_entries_are_ignored(batch: Path) -> None:
         name="二号批",
         description="",
         endpoint_id="main",
-        prompt_id="详细描述",
+        prompt_body="你是打标助手。",
         skill_ids=[],
     )
     _put_retry_list(

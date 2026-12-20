@@ -43,8 +43,7 @@ function StrategyRefs({
     endpoints.find((item) => item.id === entry.endpoint_id)?.name ??
     (entry.endpoint_name || entry.endpoint_id);
   const promptName =
-    prompts.find((item) => item.id === entry.prompt_id)?.name ??
-    (entry.prompt_name || entry.prompt_id);
+    prompts.find((item) => item.id === entry.id)?.name ?? `${entry.body_chars} 字`;
   const skillNames = entry.skill_ids.map(
     (sid, index) =>
       skills.find((item) => item.id === sid)?.name ??

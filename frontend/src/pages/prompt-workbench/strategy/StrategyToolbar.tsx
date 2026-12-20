@@ -25,7 +25,7 @@ import {
 import { StrategyMenu } from "./strategy-menu";
 import { type Strategy, useStrategies } from "./use-strategies";
 
-type References = Pick<Strategy, "endpoint_id" | "prompt_id" | "skill_ids">;
+type References = Pick<Strategy, "endpoint_id" | "prompt_body" | "skill_ids">;
 
 export function StrategyToolbar({
   references,
@@ -86,7 +86,7 @@ export function StrategyToolbar({
   const [draftSwitchTarget, setDraftSwitchTarget] = useState<Strategy | null>(null);
   const [bindings, setBindings] = useState<References>({
     endpoint_id: "",
-    prompt_id: "",
+    prompt_body: "",
     skill_ids: [],
   });
   const mounted = useRef(true);
@@ -133,7 +133,7 @@ export function StrategyToolbar({
             name,
             description,
             endpoint_id: selected.endpoint_id,
-            prompt_id: selected.prompt_id,
+            prompt_body: selected.prompt_body,
             skill_ids: selected.skill_ids,
           },
     );
@@ -223,7 +223,7 @@ export function StrategyToolbar({
       nm === sel.name &&
       ds === sel.description &&
       refs.endpoint_id === sel.endpoint_id &&
-      refs.prompt_id === sel.prompt_id &&
+      refs.prompt_body === sel.prompt_body &&
       JSON.stringify(refs.skill_ids) === JSON.stringify(sel.skill_ids)
     );
   };
@@ -238,7 +238,7 @@ export function StrategyToolbar({
     //（策略真值还没灌进对话列选择器），此时发一次空引用 update 会撞后端 require_refs_exist
     // 400「端点配置「」不存在；基础提示词「」不存在」——冷启即闪一条假红、下一次正确保存自愈。
     // 库策略本就要求端点＋提示词都在，空引用永非合法保存态，跳过零副作用（与草稿弹窗 :392 同尺）。
-    if (!refs.endpoint_id || !refs.prompt_id) return;
+    if (!refs.endpoint_id || !refs.prompt_body) return;
     if (sameAsSelected(nm.trim(), ds, refs)) return;
     try {
       const entry = await api.updateStrategy(sel.id, {
@@ -318,7 +318,7 @@ export function StrategyToolbar({
       // 不预选悬空值，确认钮在两选择器都选到现存资产前禁用；Skill 勾选沿用现值。
       setBindings({
         endpoint_id: "",
-        prompt_id: "",
+        prompt_body: "",
         skill_ids: entry.skill_ids,
       });
       setRepair(entry);
@@ -436,7 +436,7 @@ export function StrategyToolbar({
       setDraftSwitchError("请填写策略名称");
       return;
     }
-    if (!references.prompt_id || !references.endpoint_id) {
+    if (!references.prompt_body || !references.endpoint_id) {
       setDraftSwitchError("请先选择端点和提示词");
       return;
     }
@@ -611,7 +611,7 @@ export function StrategyToolbar({
                   label={
                     name.trim() === ""
                       ? "请填写策略名称"
-                      : !references.prompt_id || !references.endpoint_id
+                      : !references.prompt_body || !references.endpoint_id
                         ? "请先选择端点和提示词"
                         : ""
                   }
@@ -619,7 +619,7 @@ export function StrategyToolbar({
                   <Button
                     size="sm"
                     disabled={
-                      !name.trim() || !references.prompt_id || !references.endpoint_id
+                      !name.trim() || !references.prompt_body || !references.endpoint_id
                     }
                     aria-disabled={busy || undefined}
                     className={busy ? "pointer-events-none" : undefined}
@@ -711,7 +711,7 @@ export function StrategyToolbar({
         }}
         confirm={{
           label: "重新指定",
-          disabled: !bindings.endpoint_id || !bindings.prompt_id,
+          disabled: !bindings.endpoint_id || !bindings.prompt_body,
           onClick: () =>
             void operate(async () => {
               if (!repair) return;
@@ -747,9 +747,9 @@ export function StrategyToolbar({
         <div className="grid gap-2 text-t-sm">
           提示词
           <Select
-            value={bindings.prompt_id}
+            value={bindings.prompt_body}
             disabled={busy}
-            onValueChange={(value) => setBindings({ ...bindings, prompt_id: value })}
+            onValueChange={(value) => setBindings({ ...bindings, prompt_body: value })}
           >
             <SelectTrigger aria-label="重新指定提示词" className="h-(--h-lg)">
               <SelectValue placeholder="选择提示词" />

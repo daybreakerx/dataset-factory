@@ -1,5 +1,5 @@
 /**
- * 评测域 API 客户端（工作目录直挂 .dsf/eval/ 的 8 个极简端点）。
+ * 评测域 API 客户端（工作目录直挂 .dsf/eval/）。
  */
 
 import type { components } from "../api-types.gen";
@@ -11,6 +11,8 @@ export type EvalRunRequest = components["schemas"]["EvalRunRequest"];
 export type EvalRunStatusView = components["schemas"]["EvalRunStatusView"];
 export type ManualScoreRequest = components["schemas"]["ManualScoreRequest"];
 export type ManualScoreView = components["schemas"]["ManualScoreView"];
+export type ItemReviewRequest = components["schemas"]["ItemReviewRequest"];
+export type ItemReviewView = components["schemas"]["ItemReviewView"];
 export type CandidateSummaryView = components["schemas"]["CandidateSummaryView"];
 export type ItemDimensionScoreView = components["schemas"]["ItemDimensionScoreView"];
 export type ItemPairwiseScoreView = components["schemas"]["ItemPairwiseScoreView"];
@@ -41,6 +43,9 @@ export const evalApi = {
 
   putManualScore: (wid: string, payload: ManualScoreRequest) =>
     request<ManualScoreView>("PUT", `${evalBase(wid)}/manual-scores`, payload),
+
+  putItemReview: (wid: string, payload: ItemReviewRequest) =>
+    request<ItemReviewView>("PUT", `${evalBase(wid)}/reviews`, payload),
 
   clearEvalResults: (wid: string, source: "ai" | "human" | "all" = "all") =>
     request<EvalClearResultView>(

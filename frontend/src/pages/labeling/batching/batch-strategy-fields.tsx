@@ -75,7 +75,10 @@ export function BatchStrategyFields({
     : { value: source?.endpoint_id ?? "", name: source?.endpoint_name ?? "" };
   const shownPrompt = scratch
     ? undefined
-    : { value: source?.prompt_id ?? "", name: source?.prompt_name ?? "" };
+    : {
+        value: source?.prompt_body ?? "",
+        name: source ? `${source.body_chars} 字` : "",
+      };
   const shownSkillIds = scratch ? selectedSkills : (source?.skill_ids ?? []);
   const readOnly = !scratch;
   return (
@@ -108,7 +111,7 @@ export function BatchStrategyFields({
             desc: entry.available
               ? [
                   entry.endpoint_name,
-                  entry.prompt_name,
+                  `${entry.body_chars} 字`,
                   `Skill ${entry.skill_ids.length}`,
                 ].join(" ｜ ")
               : "不可应用 · 点击重新指定",

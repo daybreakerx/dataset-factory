@@ -31,6 +31,7 @@ from ..eval import (
     clear_eval_results,
     read_eval_config,
     read_eval_run_status,
+    record_item_review,
     record_manual_score,
     save_eval_config,
     summarize_eval,
@@ -48,6 +49,8 @@ from .schemas import (
     EvalSummaryView,
     ItemDimensionScoreView,
     ItemPairwiseScoreView,
+    ItemReviewRequest,
+    ItemReviewView,
     ManualScoreRequest,
     ManualScoreView,
     Problem,
@@ -67,6 +70,7 @@ def _config_to_payload(config: EvalConfig) -> EvalConfigPayload:
         dimensions=[
             EvalDimensionPayload(name=d.name, kind=d.kind) for d in config.dimensions
         ],
+        low_score_threshold=config.low_score_threshold,
     )
 
 
@@ -79,6 +83,7 @@ def _config_from_payload(payload: EvalConfigPayload) -> EvalConfig:
         dimensions=[
             DimensionSpec(name=d.name, kind=d.kind) for d in payload.dimensions
         ],
+        low_score_threshold=payload.low_score_threshold,
     )
 
 
@@ -145,9 +150,17 @@ def _summary_to_view(summary: EvalSummary) -> EvalSummaryView:
                     )
                     for p in row.human_pairwise
                 ],
+                reviewed=row.reviewed,
+                adopted_seq=row.adopted_seq,
+                note=row.note,
+                low_score=row.low_score,
             )
             for row in summary.items
         ],
+        reviewed_count=summary.reviewed_count,
+        low_score_count=summary.low_score_count,
+        pending_review_count=summary.pending_review_count,
+        adopted_count=summary.adopted_count,
     )
 
 
@@ -352,6 +365,35 @@ def put_manual_score(wid: str, body: ManualScoreRequest) -> ManualScoreView:
         reason=body.reason,
     )
     return _record_to_view(saved)
+
+
+@eval_router.put(
+    "/reviews",
+    response_model=ItemReviewView,
+    responses={
+        400: {"model": Problem},
+        404: {"model": Problem},
+        409: {"model": Problem},
+    },
+)
+def put_item_review(wid: str, body: ItemReviewRequest) -> ItemReviewView:
+    """写入或更新单条素材的复查状态、采用批次与备注。"""
+    workdir = workdir_root(wid)
+    saved = record_item_review(
+        workdir,
+        item=body.item,
+        reviewed=body.reviewed,
+        adopted_seq=body.adopted_seq,
+        clear_adopted=body.clear_adopted,
+        note=body.note,
+    )
+    return ItemReviewView(
+        item=saved.item,
+        reviewed=saved.reviewed,
+        adopted_seq=saved.adopted_seq,
+        note=saved.note,
+        updated_at=saved.updated_at,
+    )
 
 
 @eval_router.delete(

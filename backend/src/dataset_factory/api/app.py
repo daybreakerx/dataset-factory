@@ -42,15 +42,6 @@ from ..llm import (
     LLMError,
     UnsupportedImageError,
 )
-from ..prompts import (
-    PromptError,
-    PromptExistsError,
-    PromptNameError,
-    PromptNotFoundError,
-    PromptParseError,
-    PromptTooLargeError,
-    seed_builtin_presets,
-)
 from ..runs import (
     BatchInactiveError,
     BenchmarkBatchError,
@@ -81,6 +72,7 @@ from ..strategies import (
     StrategyNameError,
     StrategyNotFoundError,
     StrategyRefsError,
+    seed_builtin_strategies,
 )
 from ..tasks import TaskManager, TaskNotFoundError
 from ..workdir import (
@@ -104,7 +96,6 @@ from . import (
     routes_filesystem,
     routes_items,
     routes_labeling,
-    routes_prompts,
     routes_runs,
     routes_service,
     routes_skills,
@@ -163,7 +154,6 @@ def create_app(frontend_dir: Path | None = None) -> FastAPI:
     app.state.eval_run_registry = {}
     app.state.eval_run_registry_guard = threading.Lock()
     app.include_router(routes_labeling.router)
-    app.include_router(routes_prompts.router)
     app.include_router(routes_skills.router)
     app.include_router(routes_endpoints.router)
     app.include_router(routes_service.router)
@@ -236,8 +226,8 @@ def _short_title(line: str) -> str:
 
 @asynccontextmanager
 async def _lifespan(app: FastAPI):
-    """应用启动钩子：播种产品内置预置提示词 + 清扫已完成（cleaned）的维护记录。"""
-    seed_builtin_presets()
+    """应用启动钩子：自动迁移旧数据、播种内置默认策略 + 清扫已完成（cleaned）的维护记录。"""
+    seed_builtin_strategies()
     swept = sweep_cleaned_maintenance_records()
     if swept:
         logger.info("已清扫 %d 条已完成的维护记录（workdir-maintenance）。", swept)
@@ -361,13 +351,6 @@ _PROBLEM_RULES: tuple[_ProblemRule, ...] = (
     # 会话域基类兜底（数据损坏等）：500 档；路由内另有状态码不同的就地翻译（见各路由），
     # Starlette 按 MRO 就近匹配，子类命中自身规则、基类兜底到这里。
     _ProblemRule(SessionError, 500, "session-error", "会话数据异常"),
-    # —— 提示词库域 ——
-    _ProblemRule(PromptNameError, 400, "prompt-name-invalid", "提示词名不合法"),
-    _ProblemRule(PromptParseError, 400, "prompt-parse-error", "提示词文件损坏"),
-    _ProblemRule(PromptNotFoundError, 404, "prompt-not-found", "提示词不存在"),
-    _ProblemRule(PromptExistsError, 409, "prompt-exists", "提示词已存在"),
-    _ProblemRule(PromptTooLargeError, 413, "prompt-too-large", "提示词超出大小上限"),
-    _ProblemRule(PromptError, 500, "prompt-error", "提示词数据异常"),
     # —— 技能包域 ——
     _ProblemRule(SkillNameError, 400, "skill-name-invalid", "技能名不合法"),
     _ProblemRule(SkillFormatError, 400, "skill-format-invalid", "技能包格式不合法"),

@@ -573,7 +573,7 @@ export function PromptWorkbench({
         <StrategyToolbar
           references={{
             endpoint_id: selectedEndpoint?.id ?? "",
-            prompt_id: selectedId,
+            prompt_body: draftBody,
             skill_ids: skillIds,
           }}
           prompts={prompts}
@@ -595,15 +595,20 @@ export function PromptWorkbench({
             const request = ++promptRequestRef.current;
             setStrategyBusy(true);
             try {
-              const full = await api.getPrompt(strategy.prompt_id);
               if (request !== promptRequestRef.current)
                 throw new Error("当前编辑状态已改变，请重新选择策略");
               restoredPromptRef.current = true;
-              setSelectedId(full.id);
-              setDraftName(full.name);
-              setDraftDescription(full.description);
-              setDraftBody(full.body);
-              setSavedPrompt(full);
+              const synth = {
+                id: strategy.id,
+                name: strategy.name,
+                description: strategy.description,
+                body: strategy.prompt_body,
+              };
+              setSelectedId(synth.id);
+              setDraftName(synth.name);
+              setDraftDescription(synth.description);
+              setDraftBody(synth.body);
+              setSavedPrompt(synth);
               setIsNewDraft(false);
               applySkillIds(strategy.skill_ids);
               // 选策略随跳：chip 锚到该策略冻结的端点（页内选中，无激活调用）。

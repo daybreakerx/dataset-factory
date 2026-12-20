@@ -30,7 +30,6 @@ from dataset_factory.llm.errors import (
     LLMConnectionError,
     LLMRateLimitError,
 )
-from dataset_factory.prompts import Prompt, save_prompt
 from dataset_factory.runs import (
     BatchInactiveError,
     BatchRunner,
@@ -85,7 +84,6 @@ def workdir(tmp_path: Path) -> Path:
 def batch(temp_data_root: Path, workdir: Path) -> Path:
     """预置完整可跑批环境：端点 + 提示词 + 两张已登记素材 + 一个批次，返回工作目录。"""
     create_config("main", "https://api.example.com/v1", "test-model", api_key=None)
-    save_prompt(Prompt(name="详细描述", description="d", body=_PROMPT_BODY))
     source = workdir.parent / "source"
     source.mkdir()
     (source / "cat_001.jpg").write_bytes(b"image-bytes-1")
@@ -96,7 +94,7 @@ def batch(temp_data_root: Path, workdir: Path) -> Path:
         name="一号批",
         description="",
         endpoint_id="main",
-        prompt_id="详细描述",
+        prompt_body=_PROMPT_BODY,
         skill_ids=[],
     )
     return workdir
@@ -354,7 +352,7 @@ def test_anchor_is_per_batch_not_global(batch: Path) -> None:
         name="二号批",
         description="",
         endpoint_id="main",
-        prompt_id="详细描述",
+        prompt_body=_PROMPT_BODY,
         skill_ids=[],
     )
     runner_s2_first = _runner(batch, ScriptedCompleter(), seq=2)

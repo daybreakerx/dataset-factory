@@ -1,6 +1,7 @@
 """工作目录直挂的极简评测核心域（.dsf/eval/）。"""
 
 from .config import (
+    DEFAULT_LOW_SCORE_THRESHOLD,
     KIND_BINARY,
     KIND_SCORE5,
     MODE_BOTH,
@@ -44,6 +45,7 @@ from .store import (
     DimensionScoreRecord,
     EvalRunStatus,
     EvalStore,
+    ItemReviewRecord,
     PairwiseScoreRecord,
     ScoreRecord,
     ScoreSource,
@@ -52,6 +54,7 @@ from .store import (
     clear_eval_results,
     read_eval_config,
     read_eval_run_status,
+    record_item_review,
     record_manual_score,
     save_eval_config,
 )
@@ -65,6 +68,7 @@ from .summary import (
 )
 
 __all__ = [
+    "DEFAULT_LOW_SCORE_THRESHOLD",
     "KIND_BINARY",
     "KIND_SCORE5",
     "MODE_BOTH",
@@ -97,6 +101,7 @@ __all__ = [
     "EvalSummary",
     "ItemDimensionScore",
     "ItemPairwiseScore",
+    "ItemReviewRecord",
     "JudgeCaller",
     "PairwiseScoreRecord",
     "PairwiseVerdict",
@@ -114,6 +119,7 @@ __all__ = [
     "parse_pairwise_output",
     "read_eval_config",
     "read_eval_run_status",
+    "record_item_review",
     "record_manual_score",
     "save_eval_config",
     "summarize_eval",

@@ -181,9 +181,11 @@ class EvalRunner:
             )
         snapshot = build_snapshot(
             strategy.endpoint_id,
-            strategy.prompt_id,
+            strategy.prompt_body,
             strategy.skill_ids,
             built_at=now_iso(),
+            prompt_id=strategy.id,
+            prompt_name=strategy.name,
             source={"strategy_id": judge_id},
         ).to_json()
         prompt_obj = snapshot.get("prompt")

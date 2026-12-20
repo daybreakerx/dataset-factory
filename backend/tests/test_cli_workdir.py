@@ -70,7 +70,7 @@ def test_noninteractive_blank_batch_name_is_rejected(tmp_path: Path) -> None:
             "   ",
             "--endpoint",
             "main",
-            "--prompt",
+            "--prompt-body",
             "详细描述",
         ],
     )

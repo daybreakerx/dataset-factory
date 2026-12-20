@@ -1,4 +1,4 @@
-"""评测命令入口：工作目录直挂 .dsf/eval/ 的 6 个子命令。
+"""评测命令入口：工作目录直挂 .dsf/eval/ 的 7 个子命令。
 
 命令清单：
 - ``config``：查看或写入评测配置（``--json``）。
@@ -6,6 +6,7 @@
 - ``status``：查看当前评测运行状态。
 - ``summary``：实时计算评测汇总（默认紧凑表格，``--json`` 输出完整结构化 JSON）。
 - ``score``：录入或覆盖一条人工打分（维度打分或两两对比）。
+- ``review``：记录或更新单条素材的复查状态、采用版本与备注。
 - ``reset``：清空评测打分结果（``--source ai|human|all``，危险操作需确认或 ``--yes``）。
 """
 
@@ -28,6 +29,7 @@ from ..eval import (
     clear_eval_results,
     read_eval_config,
     read_eval_run_status,
+    record_item_review,
     record_manual_score,
     save_eval_config,
     summarize_eval,
@@ -232,6 +234,33 @@ def score_cmd(
             winner=winner,
             reason=reason,
         )
+    print_result(saved.to_json())
+
+
+@app.command("review")
+@handle_domain_errors
+def review_cmd(
+    path: Path,
+    item: Annotated[str, typer.Option("--item", help="素材主干名")],
+    reviewed: Annotated[
+        bool,
+        typer.Option("--reviewed/--unreviewed", help="是否标记为已复查"),
+    ] = True,
+    adopt: Annotated[
+        int | None,
+        typer.Option("--adopt", help="采用哪个批次的 caption（批次序号）"),
+    ] = None,
+    note: Annotated[str, typer.Option("--note", help="复查备注（选填）")] = "",
+) -> None:
+    """记录或更新单条素材的复查状态、采用版本与备注。"""
+    root = _resolve_root(path)
+    saved = record_item_review(
+        root,
+        item=item,
+        reviewed=reviewed,
+        adopted_seq=adopt,
+        note=note,
+    )
     print_result(saved.to_json())
 
 

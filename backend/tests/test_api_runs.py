@@ -25,7 +25,6 @@ from starlette.types import Message, Scope
 from dataset_factory.api import create_app
 from dataset_factory.api import routes_runs as routes_runs_module
 from dataset_factory.llm import StreamDelta, create_config
-from dataset_factory.prompts import Prompt, save_prompt
 from dataset_factory.runs import (
     BatchRunner,
     RunEvent,
@@ -73,7 +72,6 @@ class GatedCompleter:
 def batch_env(temp_data_root: Path, tmp_path: Path) -> tuple[Path, str]:
     """预置可跑批环境：端点 + 提示词 + 两张已登记素材 + 一个批次；返回 (工作目录, wid)。"""
     create_config("main", "https://api.example.com/v1", "test-model", api_key=None)
-    save_prompt(Prompt(name="详细描述", description="d", body="你是打标助手。"))
     workdir = tmp_path / "photos"
     workdir.mkdir()
     source = tmp_path / "source"
@@ -86,7 +84,7 @@ def batch_env(temp_data_root: Path, tmp_path: Path) -> tuple[Path, str]:
         name="一号批",
         description="",
         endpoint_id="main",
-        prompt_id="详细描述",
+        prompt_body="你是打标助手。",
         skill_ids=[],
     )
     entry = WorkdirRegistry.register(workdir, title="")
@@ -336,7 +334,7 @@ def test_current_run_rejects_wrong_batch(
         name="二号批",
         description="",
         endpoint_id="main",
-        prompt_id="详细描述",
+        prompt_body="你是打标助手。",
         skill_ids=[],
     )
     gates = _gates(1)
@@ -889,7 +887,7 @@ def test_clear_retry_list_only_clears_this_batch(
         name="二号批",
         description="",
         endpoint_id="main",
-        prompt_id="详细描述",
+        prompt_body="你是打标助手。",
         skill_ids=[],
     )
     _mark_done(workdir, "cat_001")
@@ -950,7 +948,7 @@ def test_delete_batch_clears_its_retry_records(
         name="二号批",
         description="",
         endpoint_id="main",
-        prompt_id="详细描述",
+        prompt_body="你是打标助手。",
         skill_ids=[],
     )
     _mark_done(workdir, "cat_001")

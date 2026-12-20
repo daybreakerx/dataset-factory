@@ -64,13 +64,7 @@ export function RepointStrategyDialog({
               ? strategy.endpoint_id
               : ""),
         );
-        setPrompt(
-          (value) =>
-            value ||
-            (promptItems.some((entry) => entry.id === strategy.prompt_id)
-              ? strategy.prompt_id
-              : ""),
-        );
+        setPrompt((value) => value || strategy.prompt_body || "");
         setSelected(
           strategy.skill_ids.filter((sid) =>
             skillItems.some((entry) => entry.id === sid),
@@ -120,7 +114,6 @@ export function RepointStrategyDialog({
     try {
       const updated = await api.rebindStrategy(strategy.id, {
         endpoint_id: endpoint,
-        prompt_id: prompt,
         skill_ids: selected,
       });
       onRepointed(updated);

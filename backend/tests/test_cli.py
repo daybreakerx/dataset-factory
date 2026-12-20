@@ -39,7 +39,6 @@ from dataset_factory.llm import (
     delete_config,
     list_configs,
 )
-from dataset_factory.prompts import Prompt, read_prompt, save_prompt
 from dataset_factory.sessions import (
     create_session,
     list_sessions,
@@ -86,11 +85,6 @@ def fake_engine(monkeypatch: pytest.MonkeyPatch) -> FakeCompleter:
     return completer
 
 
-def _save_prompt(name: str, body: str) -> None:
-    """往提示词库存一条测试提示词。"""
-    save_prompt(Prompt(name=name, description="测试提示词", body=body))
-
-
 def _seed_strategy(with_skill: bool = False) -> str:
     """造「当前使用策略」的完整语境（端点 e-test + 提示词 h3 + 可选 Skill）。
 
@@ -102,12 +96,11 @@ def _seed_strategy(with_skill: bool = False) -> str:
         create_config(
             "e-test", "https://api.example.com/v1", "test-model", api_key=None
         )
-    _save_prompt("h3", "你是打标助手。")
     skill_ids = [import_skill(_SKILL_PACK).skill.id] if with_skill else []
     return create_strategy(
         name="当前策略",
         endpoint_id="e-test",
-        prompt_id=read_prompt("h3").id,
+        prompt_body="你是打标助手。",
         skill_ids=skill_ids,
     ).id
 
@@ -135,10 +128,8 @@ def test_label_outputs_caption_and_session_hint(
     temp_data_root: Path, fake_engine: FakeCompleter
 ) -> None:
     """首轮 label：stdout 只有 caption（供外部 agent 解析），stderr 提示会话 id 续接。"""
-    _save_prompt("h3", "你是打标助手。")
-
     result = runner.invoke(
-        app, ["label", "--endpoint", "e-test", "-p", "h3", "-m", "打标"]
+        app, ["label", "--endpoint", "e-test", "-p", "你是打标助手。", "-m", "打标"]
     )
 
     assert result.exit_code == 0
@@ -149,16 +140,28 @@ def test_label_outputs_caption_and_session_hint(
 
 def test_label_json_mode(temp_data_root: Path, fake_engine: FakeCompleter) -> None:
     """--json：stdout 输出 {session_id, caption} 结构化 JSON。"""
-    _save_prompt("h3", "你是打标助手。")
-
     result = runner.invoke(
-        app, ["label", "--endpoint", "e-test", "-p", "h3", "-m", "打标", "--json"]
+        app,
+        [
+            "label",
+            "--endpoint",
+            "e-test",
+            "-p",
+            "你是打标助手。",
+            "-m",
+            "打标",
+            "--json",
+        ],
     )
 
     assert result.exit_code == 0
     payload = json.loads(result.stdout)
     (session_id,) = list_sessions()
-    assert payload == {"session_id": session_id, "caption": "打标结果"}
+    assert payload == {
+        "session_id": session_id,
+        "caption": "打标结果",
+        "model": "test-model",
+    }
 
 
 def test_label_resume_iterates_with_history(
@@ -166,7 +169,6 @@ def test_label_resume_iterates_with_history(
 ) -> None:
     """带 --session 续接：第二轮携带第一轮历史（迭代改写）。"""
     create_config("e-test", "https://api.example.com/v1", "test-model", api_key=None)
-    _save_prompt("h3", "你是打标助手。")
     completer = FakeCompleter(replies=["第一轮", "第二轮"])
     from dataset_factory.labeling import LabelingEngine
 
@@ -175,7 +177,7 @@ def test_label_resume_iterates_with_history(
 
     monkeypatch.setattr(label_module, "build_engine", fake_build)
     first = runner.invoke(
-        app, ["label", "--endpoint", "e-test", "-p", "h3", "-m", "描述图"]
+        app, ["label", "--endpoint", "e-test", "-p", "你是打标助手。", "-m", "描述图"]
     )
     assert first.exit_code == 0
     assert first.stdout == "第一轮\n"
@@ -206,7 +208,6 @@ def test_label_with_image_and_skill(
     temp_data_root: Path, tmp_path: Path, fake_engine: FakeCompleter
 ) -> None:
     """label 带图与 skill：CLI 参数正确传到引擎（user 消息含图片块与 skill 包裹文本）。"""
-    _save_prompt("h3", "你是打标助手。")
     skill_name = import_skill(_SKILL_PACK).skill.name
     image = tmp_path / "cat.jpg"
     image.write_bytes(b"png!")
@@ -241,7 +242,6 @@ def test_label_with_video_passes_frame_params(
     temp_data_root: Path, tmp_path: Path, fake_engine: FakeCompleter
 ) -> None:
     """label 带视频：视频块与抽帧参数按 CLI 选项传到引擎。"""
-    _save_prompt("h3", "你是打标助手。")
     video = tmp_path / "clip.mp4"
     video.write_bytes(b"mp4!")
 
@@ -276,7 +276,6 @@ def test_label_image_and_video_together_is_usage_error(
     temp_data_root: Path, tmp_path: Path, fake_engine: FakeCompleter
 ) -> None:
     """同时给 --image 与 --video：退出码 2（用法错误）、不调模型。"""
-    _save_prompt("h3", "你是打标助手。")
     image = tmp_path / "cat.jpg"
     image.write_bytes(b"png!")
     video = tmp_path / "clip.mp4"
@@ -304,25 +303,13 @@ def test_label_image_and_video_together_is_usage_error(
     assert fake_engine.calls == []
 
 
-def test_label_missing_prompt_exits_user_error(
-    temp_data_root: Path, fake_engine: FakeCompleter
-) -> None:
-    """基础提示词不存在：退出码 1、stderr 给可操作错误。"""
-    result = runner.invoke(
-        app, ["label", "--endpoint", "e-test", "-p", "不存在", "-m", "打标"]
-    )
-
-    assert result.exit_code == 1
-    assert "不存在" in result.stderr
-
-
 def test_label_empty_turn_exits_user_error(
     temp_data_root: Path, fake_engine: FakeCompleter
 ) -> None:
     """无指令无图：退出码 1（EmptyTurnError 的可操作消息）。"""
-    _save_prompt("h3", "你是打标助手。")
-
-    result = runner.invoke(app, ["label", "--endpoint", "e-test", "-p", "h3"])
+    result = runner.invoke(
+        app, ["label", "--endpoint", "e-test", "-p", "你是打标助手。"]
+    )
 
     assert result.exit_code == 1
     assert "内容" in result.stderr
@@ -332,9 +319,7 @@ def test_label_without_endpoint_or_strategy_exits_user_error(
     temp_data_root: Path, fake_engine: FakeCompleter
 ) -> None:
     """label 不带 --endpoint 且未设当前使用策略：用户错误退 1，给可操作提示。"""
-    _save_prompt("h3", "你是打标助手。")
-
-    result = runner.invoke(app, ["label", "-p", "h3", "-m", "打标"])
+    result = runner.invoke(app, ["label", "-p", "你是打标助手。", "-m", "打标"])
 
     assert result.exit_code == 1
     assert "未设置当前使用策略" in result.stderr
@@ -362,7 +347,7 @@ def test_label_defaults_to_current_strategy_combination(
     session_id = cast("str", json.loads(result.output)["session_id"])
     assert read_strategy_id(session_id) == strategy_id
     assert read_session_source(session_id) == "cli"
-    assert _last_settings(session_id)["prompt"] == read_prompt("h3").id
+    assert _last_settings(session_id)["prompt_body"] == "你是打标助手。"
 
 
 def test_label_defaults_include_strategy_skills(
@@ -386,27 +371,26 @@ def test_label_explicit_flags_override_strategy_but_keep_chapter(
     """显式 -p / --endpoint 单次覆盖：组合用显式值、归属章仍是当前策略（章不断言组合）。"""
     strategy_id = _seed_strategy()
     assert runner.invoke(app, ["strategy", "use", strategy_id]).exit_code == 0
-    _save_prompt("另一条", "另一套正文。")
 
     result = runner.invoke(
         app,
-        ["label", "--endpoint", "e-test", "-p", "另一条", "-m", "打标", "--json"],
+        ["label", "--endpoint", "e-test", "-p", "另一套正文。", "-m", "打标", "--json"],
     )
 
     assert result.exit_code == 0
     session_id = cast("str", json.loads(result.output)["session_id"])
     assert read_strategy_id(session_id) == strategy_id
-    assert _last_settings(session_id)["prompt"] == read_prompt("另一条").id
+    assert _last_settings(session_id)["prompt_body"] == "另一套正文。"
 
 
 def test_chat_rounds_and_exit_on_eof(
     temp_data_root: Path, fake_engine: FakeCompleter
 ) -> None:
     """chat 新会话：两轮交互后 EOF 干净退出（exit 0），回复打印到 stdout。"""
-    _save_prompt("h3", "你是打标助手。")
-
     result = runner.invoke(
-        app, ["chat", "--endpoint", "e-test", "-p", "h3"], input="第一轮\n第二轮\n"
+        app,
+        ["chat", "--endpoint", "e-test", "-p", "你是打标助手。"],
+        input="第一轮\n第二轮\n",
     )
 
     assert result.exit_code == 0
@@ -440,13 +424,12 @@ def test_chat_at_image_syntax(
     temp_data_root: Path, tmp_path: Path, fake_engine: FakeCompleter
 ) -> None:
     """chat 的 @图片路径 语法：输入行解析出图片 + 指令。"""
-    _save_prompt("h3", "你是打标助手。")
     image = tmp_path / "cat.jpg"
     image.write_bytes(b"png!")
 
     result = runner.invoke(
         app,
-        ["chat", "--endpoint", "e-test", "-p", "h3"],
+        ["chat", "--endpoint", "e-test", "-p", "你是打标助手。"],
         input=f"@{image} 描述这张图\n",
     )
 
@@ -460,12 +443,11 @@ def test_chat_at_image_syntax(
 
 def test_chat_with_skill_flag(temp_data_root: Path, fake_engine: FakeCompleter) -> None:
     """chat 带 --skill：首轮注入 skill 全文，之后由会话设置携带、后续轮继续注入。"""
-    _save_prompt("h3", "你是打标助手。")
     skill_name = import_skill(_SKILL_PACK).skill.name
 
     result = runner.invoke(
         app,
-        ["chat", "--endpoint", "e-test", "-p", "h3", "-s", skill_name],
+        ["chat", "--endpoint", "e-test", "-p", "你是打标助手。", "-s", skill_name],
         input="第一轮\n第二轮\n",
     )
 
@@ -483,13 +465,12 @@ def test_chat_at_video_syntax(
     temp_data_root: Path, tmp_path: Path, fake_engine: FakeCompleter
 ) -> None:
     """chat 的 @ 语法发视频：按扩展名识别为视频块，抽帧参数取默认值。"""
-    _save_prompt("h3", "你是打标助手。")
     video = tmp_path / "clip.mp4"
     video.write_bytes(b"mp4!")
 
     result = runner.invoke(
         app,
-        ["chat", "--endpoint", "e-test", "-p", "h3"],
+        ["chat", "--endpoint", "e-test", "-p", "你是打标助手。"],
         input=f"@{video} 描述这段视频\n",
     )
 
@@ -508,7 +489,6 @@ def test_chat_at_video_with_frame_options(
     temp_data_root: Path, tmp_path: Path, fake_engine: FakeCompleter
 ) -> None:
     """chat 的 --video-fps / --video-max-frames 随 @ 视频传到引擎（.mov 扩展名同样识别）。"""
-    _save_prompt("h3", "你是打标助手。")
     video = tmp_path / "clip.mov"
     video.write_bytes(b"mov!")
 
@@ -541,11 +521,9 @@ def test_chat_at_video_missing_file_keeps_session_alive(
     temp_data_root: Path, fake_engine: FakeCompleter
 ) -> None:
     """@ 视频路径读不出来：报可操作错误后继续会话（逐轮容错），下一轮照常。"""
-    _save_prompt("h3", "你是打标助手。")
-
     result = runner.invoke(
         app,
-        ["chat", "--endpoint", "e-test", "-p", "h3"],
+        ["chat", "--endpoint", "e-test", "-p", "你是打标助手。"],
         input="@不存在的视频.mp4 描述\n第二轮\n",
     )
 
@@ -683,61 +661,6 @@ def test_config_remove_roundtrip(temp_data_root: Path) -> None:
 
     assert remove_beta.exit_code == 0
     assert [line.split(" ")[0] for line in listing.output.splitlines()] == ["alpha"]
-
-
-def test_prompt_lifecycle(temp_data_root: Path, tmp_path: Path) -> None:
-    """prompt save（--file）/ list / show / rm 全生命周期。"""
-    body_file = tmp_path / "body.md"
-    body_file.write_text("你是打标助手。", encoding="utf-8")
-
-    save = runner.invoke(
-        app, ["prompt", "save", "h3", "-d", "视频打标", "-f", str(body_file)]
-    )
-    listing = runner.invoke(app, ["prompt", "list"])
-    show = runner.invoke(app, ["prompt", "show", "h3"])
-    remove = runner.invoke(app, ["prompt", "rm", "h3", "-y"])
-    after = runner.invoke(app, ["prompt", "list"])
-
-    assert save.exit_code == 0
-    assert listing.exit_code == 0
-    assert "h3" in listing.output
-    assert "视频打标" in listing.output
-    assert show.exit_code == 0
-    assert "你是打标助手。" in show.output
-    assert remove.exit_code == 0
-    assert after.exit_code == 0
-    # prompt 子命令会播种内置预置：删光自建条目后库里仍有内置的「详细描述」。
-    assert "h3" not in after.output
-    assert "详细描述" in after.output
-
-
-def test_prompt_rename_roundtrip(temp_data_root: Path) -> None:
-    """prompt rename：改名后 list / show 跟新名、旧名消失。"""
-    _save_prompt("old", "你是打标助手。")
-
-    renamed = runner.invoke(app, ["prompt", "rename", "old", "new"])
-    listing = runner.invoke(app, ["prompt", "list"])
-    show = runner.invoke(app, ["prompt", "show", "new"])
-
-    assert renamed.exit_code == 0
-    assert "new" in listing.output
-    assert "old\t" not in listing.output
-    assert show.exit_code == 0
-    assert "你是打标助手。" in show.output
-
-
-def test_prompt_rm_without_yes_outside_terminal_exits_usage_error(
-    temp_data_root: Path,
-) -> None:
-    """prompt rm 在非终端环境不给 -y：按用法错误退 2 并点名 --yes，提示词仍在。"""
-    _save_prompt("h3", "你是打标助手。")
-
-    result = runner.invoke(app, ["prompt", "rm", "h3"])
-
-    assert result.exit_code == 2
-    assert "--yes" in result.stderr
-    listing = runner.invoke(app, ["prompt", "list"])
-    assert "h3" in listing.output
 
 
 def test_config_remove_without_yes_outside_terminal_exits_usage_error(
@@ -1144,8 +1067,9 @@ def test_session_list_and_show(
     temp_data_root: Path, fake_engine: FakeCompleter
 ) -> None:
     """session list / show：label 一轮后可列出、回放对话历史。"""
-    _save_prompt("h3", "你是打标助手。")
-    runner.invoke(app, ["label", "--endpoint", "e-test", "-p", "h3", "-m", "描述图"])
+    runner.invoke(
+        app, ["label", "--endpoint", "e-test", "-p", "你是打标助手。", "-m", "描述图"]
+    )
     (session_id,) = list_sessions()
 
     listing = runner.invoke(app, ["session", "list"])
@@ -1162,8 +1086,9 @@ def test_session_list_defaults_to_cli_source(
     temp_data_root: Path, fake_engine: FakeCompleter
 ) -> None:
     """session list 默认只列 cli 来源；--source web / all 按口径过滤。"""
-    _save_prompt("h3", "你是打标助手。")
-    runner.invoke(app, ["label", "--endpoint", "e-test", "-p", "h3", "-m", "描述图"])
+    runner.invoke(
+        app, ["label", "--endpoint", "e-test", "-p", "你是打标助手。", "-m", "描述图"]
+    )
     web_id = create_session(source="web")
     cli_only_id = create_session(source="cli")
 
@@ -1186,8 +1111,9 @@ def test_session_remove_requires_confirmation_then_deletes(
     temp_data_root: Path, fake_engine: FakeCompleter
 ) -> None:
     """session remove：非交互缺 --yes 按用法错误退 2；--yes 删除后列表不再含它。"""
-    _save_prompt("h3", "你是打标助手。")
-    runner.invoke(app, ["label", "--endpoint", "e-test", "-p", "h3", "-m", "描述图"])
+    runner.invoke(
+        app, ["label", "--endpoint", "e-test", "-p", "你是打标助手。", "-m", "描述图"]
+    )
     (session_id,) = list_sessions()
 
     refused = runner.invoke(app, ["session", "remove", session_id])
@@ -1239,7 +1165,17 @@ def test_stale_pointer_warns_but_does_not_block_explicit_call(
     (temp_data_root / "strategies" / f"{strategy_id}.json").unlink()
 
     result = runner.invoke(
-        app, ["label", "--endpoint", "e-test", "-p", "h3", "-m", "打标", "--json"]
+        app,
+        [
+            "label",
+            "--endpoint",
+            "e-test",
+            "-p",
+            "你是打标助手。",
+            "-m",
+            "打标",
+            "--json",
+        ],
     )
 
     assert result.exit_code == 0
@@ -1279,10 +1215,19 @@ def test_label_unknown_skill_exits_user_error(
     temp_data_root: Path, fake_engine: FakeCompleter
 ) -> None:
     """勾选不存在的 skill：退出码 1、stderr 给可操作错误（不静默吞掉）。"""
-    _save_prompt("h3", "你是打标助手。")
-
     result = runner.invoke(
-        app, ["label", "--endpoint", "e-test", "-p", "h3", "-s", "不存在", "-m", "描述"]
+        app,
+        [
+            "label",
+            "--endpoint",
+            "e-test",
+            "-p",
+            "你是打标助手。",
+            "-s",
+            "不存在",
+            "-m",
+            "描述",
+        ],
     )
 
     assert result.exit_code == 1
@@ -1296,7 +1241,6 @@ def test_chat_turn_failure_keeps_session_alive(
     from dataset_factory.labeling import LabelingEngine
 
     create_config("e-test", "https://api.example.com/v1", "test-model", api_key=None)
-    _save_prompt("h3", "你是打标助手。")
     completer = _FlakyCompleter()
 
     def fake_build(endpoint_ref: str) -> LabelingEngine:
@@ -1305,7 +1249,9 @@ def test_chat_turn_failure_keeps_session_alive(
     monkeypatch.setattr(label_module, "build_engine", fake_build)
 
     result = runner.invoke(
-        app, ["chat", "--endpoint", "e-test", "-p", "h3"], input="第一轮\n第二轮\n"
+        app,
+        ["chat", "--endpoint", "e-test", "-p", "你是打标助手。"],
+        input="第一轮\n第二轮\n",
     )
 
     assert result.exit_code == 0

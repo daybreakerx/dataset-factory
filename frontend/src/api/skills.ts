@@ -7,6 +7,7 @@ import type { components } from "../api-types.gen";
 import { request } from "./client";
 
 export type SkillInfo = components["schemas"]["SkillInfo"];
+export type SkillCreateRequest = components["schemas"]["SkillCreateRequest"];
 export type SkillImportResponse = components["schemas"]["SkillImportResponse"];
 export type SkillRenameRequest = components["schemas"]["SkillRenameRequest"];
 export type SkillFilesResponse = components["schemas"]["SkillFilesResponse"];
@@ -16,6 +17,10 @@ export type SkillFileContent = components["schemas"]["SkillFileContent"];
 export const skillsApi = {
   /** 列出 skill（含启用状态）。 */
   listSkills: () => request<SkillInfo[]>("GET", "/api/skills"),
+
+  /** 直接新建一个空/自定义技能包（自动生成 SKILL.md 骨架）。 */
+  createSkill: (payload: SkillCreateRequest) =>
+    request<SkillInfo>("POST", "/api/skills", payload),
 
   /** 从本机路径导入 skill（服务端可访问的路径；目录整包或单个 SKILL.md 文件均可）。 */
   importSkill: (path: string) =>
@@ -67,7 +72,7 @@ export const skillsApi = {
         .join("/")}`,
     ),
 
-  /** 保存技能文本，原始内容用于检测并发修改。 */
+  /** 保存技能文本（或当 original_content="" 时在 references/ 下新建参考文件）。 */
   saveSkillFile: (
     sid: string,
     path: string,
@@ -77,5 +82,12 @@ export const skillsApi = {
       "PUT",
       `/api/skills/${encodeURIComponent(sid)}/files/${path.split("/").map(encodeURIComponent).join("/")}`,
       payload,
+    ),
+
+  /** 删除技能包内的参考文件（禁止删除主入口 SKILL.md）。 */
+  deleteSkillFile: (sid: string, path: string) =>
+    request<void>(
+      "DELETE",
+      `/api/skills/${encodeURIComponent(sid)}/files/${path.split("/").map(encodeURIComponent).join("/")}`,
     ),
 };

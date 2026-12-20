@@ -4,11 +4,17 @@
 
 import type { components } from "../api-types.gen";
 
-import { ApiError, extractDetail } from "./client";
+import { ApiError, extractDetail, request } from "./client";
 
 export type LabelRequest = components["schemas"]["LabelRequest"];
+export type SummarizeRuleRequest = components["schemas"]["SummarizeRuleRequest"];
+export type SummarizeRuleResponse = components["schemas"]["SummarizeRuleResponse"];
 
 export const labelApi = {
+  /** 将试标对话中的修改要求提炼为一条简洁规则，供写入策略提示词正文。 */
+  summarizeRule: (payload: SummarizeRuleRequest) =>
+    request<SummarizeRuleResponse>("POST", "/api/label/summarize-rule", payload),
+
   /**
    * 流式打标（SSE）：逐段回调思考 / 正文增量，done 回调带终稿与会话 id。
    *

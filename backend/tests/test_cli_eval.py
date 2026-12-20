@@ -17,7 +17,6 @@ from dataset_factory.llm import (
     StreamDelta,
     create_config,
 )
-from dataset_factory.prompts import Prompt, save_prompt
 from dataset_factory.strategies import create_batch, create_strategy
 from dataset_factory.workdir import WorkdirRegistry, import_assets, product_filename
 
@@ -48,13 +47,11 @@ def _setup_workdir(tmp_path: Path) -> tuple[Path, str]:
     ep_id = create_config(
         "judge-ep", "https://api.example.com/v1", "judge-model", SecretValue("k")
     )
-    prompt_id = save_prompt(
-        Prompt(name="judge-prompt", description="", body="你是裁判。")
-    )
+    prompt_body = "你是裁判。"
     judge = create_strategy(
         name="裁判策略",
         endpoint_id=ep_id,
-        prompt_id=prompt_id,
+        prompt_body=prompt_body,
         skill_ids=[],
     )
     root = tmp_path / "wd"
@@ -69,7 +66,7 @@ def _setup_workdir(tmp_path: Path) -> tuple[Path, str]:
         name="批次A",
         description="",
         endpoint_id=ep_id,
-        prompt_id=prompt_id,
+        prompt_body=prompt_body,
         skill_ids=[],
     )
     create_batch(
@@ -77,7 +74,7 @@ def _setup_workdir(tmp_path: Path) -> tuple[Path, str]:
         name="批次B",
         description="",
         endpoint_id=ep_id,
-        prompt_id=prompt_id,
+        prompt_body=prompt_body,
         skill_ids=[],
     )
     (root / product_filename(1, "img1")).write_text("批次A产物", encoding="utf-8")

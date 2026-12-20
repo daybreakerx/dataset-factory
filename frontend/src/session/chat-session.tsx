@@ -304,7 +304,7 @@ export function ChatSessionProvider({
               // 请求显式携带端点（批1 起契约必填）：发送时刻的 chip 选中。
               endpoint_id: endpointId,
               session_id: sessionId,
-              prompt_id: promptId,
+              prompt_body: promptId,
               skill_ids: skillIds,
               instruction: sentInstruction,
               image_base64: sentMedia?.kind === "image" ? sentMedia.dataUrl : null,

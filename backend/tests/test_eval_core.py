@@ -37,7 +37,6 @@ from dataset_factory.eval import (
     validate_config,
 )
 from dataset_factory.llm import SecretValue, create_config
-from dataset_factory.prompts import Prompt, save_prompt
 from dataset_factory.strategies import create_batch, create_strategy
 from dataset_factory.workdir import WorkdirRegistry, product_filename
 
@@ -55,11 +54,9 @@ def _setup_workdir(
     ep_id = create_config(
         "裁判端点", "http://127.0.0.1:9999/v1", "mock-judge", SecretValue("test-key")
     )
-    prompt_id = save_prompt(
-        Prompt(name="裁判提示词", description="", body="请严格打分")
-    )
+    prompt_body = "请严格打分"
     strategy = create_strategy(
-        name="默认策略", endpoint_id=ep_id, prompt_id=prompt_id, skill_ids=[]
+        name="默认策略", endpoint_id=ep_id, prompt_body=prompt_body, skill_ids=[]
     )
     root = tmp_path / "wd"
     root.mkdir()
@@ -71,7 +68,7 @@ def _setup_workdir(
         name="批次一",
         description="",
         endpoint_id=ep_id,
-        prompt_id=prompt_id,
+        prompt_body=prompt_body,
         skill_ids=[],
     )
     create_batch(
@@ -79,7 +76,7 @@ def _setup_workdir(
         name="批次二",
         description="",
         endpoint_id=ep_id,
-        prompt_id=prompt_id,
+        prompt_body=prompt_body,
         skill_ids=[],
     )
     (root / product_filename(1, "img1")).write_text("批次一的图1描述", encoding="utf-8")

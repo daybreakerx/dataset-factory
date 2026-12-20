@@ -16,7 +16,9 @@ from fastapi import APIRouter, Response, UploadFile, status
 
 from ..skills import (
     SkillSourceError,
+    create_skill,
     delete_skill,
+    delete_skill_file,
     get_skill,
     import_skill,
     import_skill_files,
@@ -30,6 +32,7 @@ from ..skills.model import SkillImport
 from ..skills.store import save_skill_file
 from .problems import ProblemError, problem
 from .schemas import (
+    SkillCreateRequest,
     SkillFileContent,
     SkillFileInfo,
     SkillFileSaveRequest,
@@ -103,6 +106,32 @@ def list_all() -> list[SkillInfo]:
         )
         for item in list_skills()
     ]
+
+
+@router.post(
+    "",
+    status_code=status.HTTP_201_CREATED,
+    response_model=SkillInfo,
+    responses={
+        400: problem("技能名或格式不合法"),
+    },
+)
+def create_one(request: SkillCreateRequest) -> SkillInfo:
+    """新建空白技能包（生成 SKILL.md，默认启用）。"""
+    item = create_skill(
+        request.name,
+        description=request.description,
+        body=request.body,
+    )
+    return SkillInfo(
+        id=item.id,
+        name=item.name,
+        description=item.description,
+        enabled=item.enabled,
+        body_chars=item.body_chars,
+        damage_kind=item.damage_kind,
+        damage_file=item.damage_file,
+    )
 
 
 @router.post(
@@ -222,6 +251,20 @@ def save_package_file(
             description=request.description,
         ),
     )
+
+
+@router.delete(
+    "/{sid}/files/{path:path}",
+    status_code=status.HTTP_204_NO_CONTENT,
+    responses={
+        400: problem("路径不合法或禁止删除 SKILL.md"),
+        404: problem("skill 或参考文件不存在"),
+    },
+)
+def delete_package_file(sid: str, path: str) -> Response:
+    """删除技能包内的参考文件（禁止删除 SKILL.md）。"""
+    delete_skill_file(sid, path)
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
 
 
 @router.post(

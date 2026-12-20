@@ -12,8 +12,7 @@ from pathlib import Path
 
 import pytest
 
-from dataset_factory.llm import create_config, list_configs
-from dataset_factory.prompts import Prompt, delete_prompt, read_prompt, save_prompt
+from dataset_factory.llm import create_config, delete_config, list_configs
 from dataset_factory.runs.journal import run_dirs_for_batch
 from dataset_factory.skills import get_skill, import_skill
 from dataset_factory.strategies import (
@@ -65,9 +64,6 @@ def workdir(tmp_path: Path) -> Path:
 def assets(temp_data_root: Path) -> None:
     """预置一套可引用的资产：端点配置 + 提示词 + Skill（golden 包）。"""
     create_config("main", "https://api.example.com/v1", "test-model", api_key=None)
-    save_prompt(
-        Prompt(name="详细描述", description="描述画面", body=_PROMPT_BODY),
-    )
     import_skill(_FIXTURE_PACK)
 
 
@@ -91,7 +87,7 @@ def test_create_returns_entry_with_stable_identity(assets: None) -> None:
     entry = create_strategy(
         name=" 详细描述A ",
         endpoint_id="main",
-        prompt_id="详细描述",
+        prompt_body=_PROMPT_BODY,
         skill_ids=[_SKILL_NAME],
         description="第一套",
     )
@@ -104,10 +100,13 @@ def test_create_returns_entry_with_stable_identity(assets: None) -> None:
 
 
 def test_create_rejects_missing_reference(assets: None) -> None:
-    """引用的提示词不存在 → StrategyRefsError（创建时 fail fast）。"""
+    """引用的端点不存在 → StrategyRefsError（创建时 fail fast）。"""
     with pytest.raises(StrategyRefsError, match="不存在"):
         create_strategy(
-            name="坏策略", endpoint_id="main", prompt_id="没有的提示词", skill_ids=[]
+            name="坏策略",
+            endpoint_id="没有的端点",
+            prompt_body=_PROMPT_BODY,
+            skill_ids=[],
         )
 
 
@@ -115,14 +114,18 @@ def test_create_rejects_blank_name(assets: None) -> None:
     """空名字（含纯空白）→ StrategyNameError。"""
     with pytest.raises(StrategyNameError):
         create_strategy(
-            name="  ", endpoint_id="main", prompt_id="详细描述", skill_ids=[]
+            name="  ", endpoint_id="main", prompt_body=_PROMPT_BODY, skill_ids=[]
         )
 
 
 def test_list_sorted_by_name(assets: None) -> None:
     """列表按显示名排序（同名按 ID 稳定序）。"""
-    create_strategy(name="B套", endpoint_id="main", prompt_id="详细描述", skill_ids=[])
-    create_strategy(name="A套", endpoint_id="main", prompt_id="详细描述", skill_ids=[])
+    create_strategy(
+        name="B套", endpoint_id="main", prompt_body=_PROMPT_BODY, skill_ids=[]
+    )
+    create_strategy(
+        name="A套", endpoint_id="main", prompt_body=_PROMPT_BODY, skill_ids=[]
+    )
 
     assert [entry.name for entry in list_strategies()] == ["A套", "B套"]
 
@@ -136,57 +139,62 @@ def test_get_unknown_id_raises_not_found(assets: None) -> None:
 def test_update_replaces_all_fields(assets: None) -> None:
     """整条更新（策略页「保存」）：组合与元数据整体替换。"""
     entry = create_strategy(
-        name="旧名", endpoint_id="main", prompt_id="详细描述", skill_ids=[]
+        name="旧名", endpoint_id="main", prompt_body=_PROMPT_BODY, skill_ids=[]
     )
-    save_prompt(Prompt(name="另一条", description="", body="另一套正文"))
 
     updated = update_strategy(
         entry.id,
         name="新名",
         endpoint_id="main",
-        prompt_id="另一条",
+        prompt_body="另一套正文",
         skill_ids=[_SKILL_NAME],
         description="改过",
     )
 
     assert updated.name == "新名"
-    assert updated.prompt_id == read_prompt("另一条").id
+    assert updated.prompt_body == "另一套正文"
     assert updated.skill_ids == [get_skill(_SKILL_NAME).id]
     assert updated.description == "改过"
 
 
 def test_rebind_updates_only_provided_refs(assets: None) -> None:
     """重新指定：只动提供的引用位，其余保持不变。"""
-    save_prompt(Prompt(name="替补", description="", body="替补正文"))
+    create_config("backup", "https://api.example.com/v2", "test-model-2", api_key=None)
     entry = create_strategy(
-        name="策略", endpoint_id="main", prompt_id="详细描述", skill_ids=[_SKILL_NAME]
+        name="策略",
+        endpoint_id="main",
+        prompt_body=_PROMPT_BODY,
+        skill_ids=[_SKILL_NAME],
     )
 
-    rebound = rebind_strategy(entry.id, prompt_id="替补")
+    rebound = rebind_strategy(entry.id, endpoint_id="backup")
 
-    assert rebound.prompt_id == read_prompt("替补").id
-    assert rebound.endpoint_id == _endpoint_ref("main")
+    assert rebound.endpoint_id == _endpoint_ref("backup")
+    assert rebound.prompt_body == _PROMPT_BODY
     assert rebound.skill_ids == [get_skill(_SKILL_NAME).id]
 
 
 def test_copy_derives_new_id_same_content(assets: None) -> None:
     """复制一份：新 ID、组合原样（允许重名所以名字不变）。"""
     source = create_strategy(
-        name="原版", endpoint_id="main", prompt_id="详细描述", skill_ids=[_SKILL_NAME]
+        name="原版",
+        endpoint_id="main",
+        prompt_body=_PROMPT_BODY,
+        skill_ids=[_SKILL_NAME],
     )
 
     clone = copy_strategy(source.id)
 
     assert clone.id != source.id
     assert clone.name == source.name
-    assert clone.prompt_id == source.prompt_id
+    assert clone.prompt_body == source.prompt_body
     assert clone.skill_ids == source.skill_ids
 
 
 def test_delete_removes_entry(assets: None) -> None:
     """删除库策略；重复删除报不存在。"""
     entry = create_strategy(
-        name="待删", endpoint_id="main", prompt_id="详细描述", skill_ids=[]
+        name="待删", endpoint_id="main", prompt_body=_PROMPT_BODY, skill_ids=[]
     )
 
     delete_strategy(entry.id)
@@ -199,7 +207,7 @@ def test_delete_removes_entry(assets: None) -> None:
 def test_current_pointer_roundtrip(assets: None) -> None:
     """「当前使用策略」指针：未设置返回 None；设置后回读一致且不混入策略清单。"""
     entry = create_strategy(
-        name="甲", endpoint_id="main", prompt_id="详细描述", skill_ids=[]
+        name="甲", endpoint_id="main", prompt_body=_PROMPT_BODY, skill_ids=[]
     )
 
     assert current_strategy_id() is None
@@ -219,7 +227,7 @@ def test_set_current_pointer_requires_existing_strategy(assets: None) -> None:
 def test_delete_strategy_clears_current_pointer(assets: None) -> None:
     """删除当前使用的策略：指针一并清除（删除不再有前置拦截，指针不留悬空）。"""
     entry = create_strategy(
-        name="甲", endpoint_id="main", prompt_id="详细描述", skill_ids=[]
+        name="甲", endpoint_id="main", prompt_body=_PROMPT_BODY, skill_ids=[]
     )
     set_current_strategy(entry.id)
 
@@ -231,10 +239,10 @@ def test_delete_strategy_clears_current_pointer(assets: None) -> None:
 def test_delete_other_strategy_keeps_pointer(assets: None) -> None:
     """删除别的策略：当前指针不动。"""
     kept = create_strategy(
-        name="保留", endpoint_id="main", prompt_id="详细描述", skill_ids=[]
+        name="保留", endpoint_id="main", prompt_body=_PROMPT_BODY, skill_ids=[]
     )
     other = create_strategy(
-        name="其他", endpoint_id="main", prompt_id="详细描述", skill_ids=[]
+        name="其他", endpoint_id="main", prompt_body=_PROMPT_BODY, skill_ids=[]
     )
     set_current_strategy(kept.id)
 
@@ -243,28 +251,31 @@ def test_delete_other_strategy_keeps_pointer(assets: None) -> None:
     assert current_strategy_id() == kept.id
 
 
-def test_health_turns_unavailable_when_prompt_deleted(assets: None) -> None:
-    """引用的提示词被删 → 健康度现查为不可用，missing_refs 用快照名给可读原因。"""
+def test_health_turns_unavailable_when_endpoint_deleted(assets: None) -> None:
+    """引用的端点被删 → 健康度现查为不可用，missing_refs 用快照名给可读原因。"""
     entry = create_strategy(
-        name="策略", endpoint_id="main", prompt_id="详细描述", skill_ids=[_SKILL_NAME]
+        name="策略",
+        endpoint_id="main",
+        prompt_body=_PROMPT_BODY,
+        skill_ids=[_SKILL_NAME],
     )
-    delete_prompt("详细描述")
+    delete_config("main")
 
     problems = missing_refs(get_strategy(entry.id))
 
-    assert problems == ["基础提示词「详细描述」不存在"]
+    assert problems == ["端点配置「main」不存在"]
 
 
 def test_rebind_restores_health(assets: None) -> None:
     """置灰 → 重新指定 → 恢复可用（处置闭环）。"""
-    save_prompt(Prompt(name="替补", description="", body="替补正文"))
+    create_config("backup", "https://api.example.com/v2", "test-model-2", api_key=None)
     entry = create_strategy(
-        name="策略", endpoint_id="main", prompt_id="详细描述", skill_ids=[]
+        name="策略", endpoint_id="main", prompt_body=_PROMPT_BODY, skill_ids=[]
     )
-    delete_prompt("详细描述")
+    delete_config("main")
     assert missing_refs(get_strategy(entry.id))
 
-    rebind_strategy(entry.id, prompt_id="替补")
+    rebind_strategy(entry.id, endpoint_id="backup")
 
     assert missing_refs(get_strategy(entry.id)) == []
 
@@ -274,7 +285,7 @@ def test_corrupted_library_file_degrades_to_damaged_entry(
 ) -> None:
     """库文件损坏 → 列表降级出损坏条目（id/名 = 文件名去 .json），其余条目不受影响。"""
     entry = create_strategy(
-        name="好策略", endpoint_id="main", prompt_id="详细描述", skill_ids=[]
+        name="好策略", endpoint_id="main", prompt_body=_PROMPT_BODY, skill_ids=[]
     )
     strategies_dir = temp_data_root / "strategies"
     (strategies_dir / "broken.json").write_text("{not json", encoding="utf-8")
@@ -325,26 +336,31 @@ def test_delete_corrupted_file_by_name_succeeds(
 def test_create_writes_ref_name_snapshot(assets: None) -> None:
     """保存策略时把各引用当时的显示名写进文件（引用名快照，与引用位一一对应）。"""
     entry = create_strategy(
-        name="快照", endpoint_id="main", prompt_id="详细描述", skill_ids=[_SKILL_NAME]
+        name="快照",
+        endpoint_id="main",
+        prompt_body=_PROMPT_BODY,
+        skill_ids=[_SKILL_NAME],
     )
 
     stored = get_strategy(entry.id)
 
     assert stored.endpoint_name == "main"
-    assert stored.prompt_name == "详细描述"
     assert stored.skill_names == [get_skill(_SKILL_NAME).name]
 
 
 def test_missing_ref_message_uses_snapshot_name(assets: None) -> None:
     """引用缺失后名字无处现查：缺失描述改用快照名指认（不再显示裸 ID）。"""
     entry = create_strategy(
-        name="快照", endpoint_id="main", prompt_id="详细描述", skill_ids=[_SKILL_NAME]
+        name="快照",
+        endpoint_id="main",
+        prompt_body=_PROMPT_BODY,
+        skill_ids=[_SKILL_NAME],
     )
-    delete_prompt("详细描述")
+    delete_config("main")
 
     problems = missing_refs(get_strategy(entry.id))
 
-    assert problems == ["基础提示词「详细描述」不存在"]
+    assert problems == ["端点配置「main」不存在"]
 
 
 def test_legacy_file_without_snapshot_falls_back_to_ref_id(
@@ -352,42 +368,44 @@ def test_legacy_file_without_snapshot_falls_back_to_ref_id(
 ) -> None:
     """旧文件缺快照字段：缺失描述回退显示裸 ID；下次保存自动补全快照。"""
     entry = create_strategy(
-        name="旧文件", endpoint_id="main", prompt_id="详细描述", skill_ids=[]
+        name="旧文件", endpoint_id="main", prompt_body=_PROMPT_BODY, skill_ids=[]
     )
     path = temp_data_root / "strategies" / f"{entry.id}.json"
     data = json.loads(path.read_text(encoding="utf-8"))
-    for key in ("endpoint_name", "prompt_name", "skill_names"):
+    for key in ("endpoint_name", "skill_names"):
         data.pop(key, None)
     path.write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
-    delete_prompt("详细描述")
+    delete_config("main")
     stored = get_strategy(entry.id)
     assert stored.endpoint_name == ""
-    assert stored.prompt_name == ""
-    assert missing_refs(stored) == [f"基础提示词「{stored.prompt_id}」不存在"]
+    assert missing_refs(stored) == [f"端点配置「{stored.endpoint_id}」不存在"]
 
     # 下次保存自动补全：先恢复同名资产（更新要求引用现存在），再走整条更新。
-    save_prompt(Prompt(name="详细描述", description="", body=_PROMPT_BODY))
+    create_config("main", "https://api.example.com/v1", "test-model", api_key=None)
     update_strategy(
         entry.id,
         name="旧文件",
         endpoint_id="main",
-        prompt_id="详细描述",
+        prompt_body=_PROMPT_BODY,
         skill_ids=[],
     )
 
     refilled = get_strategy(entry.id)
-    assert refilled.prompt_name == "详细描述"
+    assert refilled.endpoint_name == "main"
 
 
 def test_copy_carries_snapshot(assets: None) -> None:
     """复制派生：引用名快照随内容一并带走。"""
     source = create_strategy(
-        name="原版", endpoint_id="main", prompt_id="详细描述", skill_ids=[_SKILL_NAME]
+        name="原版",
+        endpoint_id="main",
+        prompt_body=_PROMPT_BODY,
+        skill_ids=[_SKILL_NAME],
     )
 
     clone = copy_strategy(source.id)
 
-    assert clone.prompt_name == source.prompt_name
+    assert clone.endpoint_name == source.endpoint_name
     assert clone.skill_names == source.skill_names
 
 
@@ -403,7 +421,7 @@ def test_scratch_batch_creates_snapshot_and_state(workdir: Path, assets: None) -
         name="第一套",
         description="",
         endpoint_id="main",
-        prompt_id="详细描述",
+        prompt_body=_PROMPT_BODY,
         skill_ids=[_SKILL_NAME],
     )
 
@@ -413,7 +431,7 @@ def test_scratch_batch_creates_snapshot_and_state(workdir: Path, assets: None) -
     assert not list(workdir.glob("s1__*.txt"))
 
     snapshot = read_snapshot(workdir, 1)
-    assert snapshot.prompt["name"] == "详细描述"
+    assert snapshot.prompt["name"] == "第一套"
     assert snapshot.prompt["body"] == _PROMPT_BODY
     assert snapshot.prompt["sha256"] == _sha(_PROMPT_BODY)
     assert snapshot.endpoint["name"] == "main"
@@ -429,7 +447,7 @@ def test_seq_increments_and_never_reused(workdir: Path, assets: None) -> None:
         name="一",
         description="",
         endpoint_id="main",
-        prompt_id="详细描述",
+        prompt_body=_PROMPT_BODY,
         skill_ids=[],
     )
     second = create_batch(
@@ -437,7 +455,7 @@ def test_seq_increments_and_never_reused(workdir: Path, assets: None) -> None:
         name="二",
         description="",
         endpoint_id="main",
-        prompt_id="详细描述",
+        prompt_body=_PROMPT_BODY,
         skill_ids=[],
     )
     delete_batch(workdir, second.seq)
@@ -447,7 +465,7 @@ def test_seq_increments_and_never_reused(workdir: Path, assets: None) -> None:
         name="三",
         description="",
         endpoint_id="main",
-        prompt_id="详细描述",
+        prompt_body=_PROMPT_BODY,
         skill_ids=[],
     )
 
@@ -471,7 +489,7 @@ def test_concurrent_create_batches_allocate_distinct_seqs(
                     name=name,
                     description="",
                     endpoint_id="main",
-                    prompt_id="详细描述",
+                    prompt_body=_PROMPT_BODY,
                     skill_ids=[],
                 )
             )
@@ -499,7 +517,7 @@ def test_concurrent_update_batches_keep_both_changes(
         name="一",
         description="",
         endpoint_id="main",
-        prompt_id="详细描述",
+        prompt_body=_PROMPT_BODY,
         skill_ids=[],
     )
     second = create_batch(
@@ -507,7 +525,7 @@ def test_concurrent_update_batches_keep_both_changes(
         name="二",
         description="",
         endpoint_id="main",
-        prompt_id="详细描述",
+        prompt_body=_PROMPT_BODY,
         skill_ids=[],
     )
     barrier = threading.Barrier(2)
@@ -541,7 +559,7 @@ def test_apply_library_records_copy_on_apply_source(
     library_entry = create_strategy(
         name="库里的策略",
         endpoint_id="main",
-        prompt_id="详细描述",
+        prompt_body=_PROMPT_BODY,
         skill_ids=[_SKILL_NAME],
         description="说明文字",
     )
@@ -560,9 +578,9 @@ def test_apply_library_records_copy_on_apply_source(
 def test_apply_library_with_missing_ref_rejected(workdir: Path, assets: None) -> None:
     """置灰策略不可应用（引用缺失 → StrategyRefsError）。"""
     library_entry = create_strategy(
-        name="会失效的策略", endpoint_id="main", prompt_id="详细描述", skill_ids=[]
+        name="会失效的策略", endpoint_id="main", prompt_body=_PROMPT_BODY, skill_ids=[]
     )
-    delete_prompt("详细描述")
+    delete_config("main")
 
     with pytest.raises(StrategyRefsError, match="不可应用"):
         apply_library_strategy(workdir, library_entry.id)
@@ -571,18 +589,16 @@ def test_apply_library_with_missing_ref_rejected(workdir: Path, assets: None) ->
 def test_library_edits_do_not_affect_applied_batch(workdir: Path, assets: None) -> None:
     """copy-on-apply 隔离：库端换引用 / 删提示词，已应用批次快照原样。"""
     library_entry = create_strategy(
-        name="策略", endpoint_id="main", prompt_id="详细描述", skill_ids=[]
+        name="策略", endpoint_id="main", prompt_body=_PROMPT_BODY, skill_ids=[]
     )
     entry = apply_library_strategy(workdir, library_entry.id)
     before = read_snapshot(workdir, entry.seq)
 
-    pid = read_prompt("详细描述").id
-    save_prompt(Prompt(id=pid, name="详细描述", description="", body="库端改了正文"))
     update_strategy(
         library_entry.id,
         name="策略",
         endpoint_id="main",
-        prompt_id="详细描述",
+        prompt_body="库端改了正文",
         skill_ids=[],
     )
 
@@ -597,7 +613,7 @@ def test_update_batch_metadata_keeps_snapshot(workdir: Path, assets: None) -> No
         name="旧名",
         description="",
         endpoint_id="main",
-        prompt_id="详细描述",
+        prompt_body=_PROMPT_BODY,
         skill_ids=[],
     )
     before = read_snapshot(workdir, entry.seq)
@@ -617,7 +633,7 @@ def test_hide_and_unhide_batch(workdir: Path, assets: None) -> None:
         name="策略",
         description="",
         endpoint_id="main",
-        prompt_id="详细描述",
+        prompt_body=_PROMPT_BODY,
         skill_ids=[],
     )
 
@@ -638,7 +654,7 @@ def test_delete_batch_removes_products_and_snapshot(
         name="策略",
         description="",
         endpoint_id="main",
-        prompt_id="详细描述",
+        prompt_body=_PROMPT_BODY,
         skill_ids=[],
     )
     (workdir / "s1__cat_001.txt").write_text("产物", encoding="utf-8")
@@ -669,7 +685,7 @@ def test_delete_batch_removes_files_before_committing_state(
         name="策略",
         description="",
         endpoint_id="main",
-        prompt_id="详细描述",
+        prompt_body=_PROMPT_BODY,
         skill_ids=[],
     )
     product = workdir / "s1__cat_001.txt"
@@ -706,7 +722,7 @@ def test_delete_batch_quarantains_run_records_of_that_batch(
         name="策略",
         description="",
         endpoint_id="main",
-        prompt_id="详细描述",
+        prompt_body=_PROMPT_BODY,
         skill_ids=[],
     )
     store = WorkdirStore(workdir)
@@ -755,7 +771,7 @@ def test_seq_never_wraps_after_deletes(workdir: Path, assets: None) -> None:
             name=name,
             description="",
             endpoint_id="main",
-            prompt_id="详细描述",
+            prompt_body=_PROMPT_BODY,
             skill_ids=[],
         )
     delete_batch(workdir, 3)
@@ -766,7 +782,7 @@ def test_seq_never_wraps_after_deletes(workdir: Path, assets: None) -> None:
         name="四",
         description="",
         endpoint_id="main",
-        prompt_id="详细描述",
+        prompt_body=_PROMPT_BODY,
         skill_ids=[],
     )
 
@@ -780,7 +796,7 @@ def test_exclusions_dedupe_and_remove(workdir: Path, assets: None) -> None:
         name="一",
         description="",
         endpoint_id="main",
-        prompt_id="详细描述",
+        prompt_body=_PROMPT_BODY,
         skill_ids=[],
     )
     second = create_batch(
@@ -788,7 +804,7 @@ def test_exclusions_dedupe_and_remove(workdir: Path, assets: None) -> None:
         name="二",
         description="",
         endpoint_id="main",
-        prompt_id="详细描述",
+        prompt_body=_PROMPT_BODY,
         skill_ids=[],
     )
 

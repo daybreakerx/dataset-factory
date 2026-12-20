@@ -1,38 +1,53 @@
 /**
- * 提示词域：提示词库 CRUD（后端 routes_prompts）。
+ * 提示词域临时兼容层（PR 1 过渡；PR 2 重构策略页时随旧提示词面板一并移除）。
  */
-
-import type { components } from "../api-types.gen";
 
 import { request } from "./client";
 
-export type PromptInfo = components["schemas"]["PromptInfo"];
-export type PromptFull = components["schemas"]["PromptFull"];
-export type PromptCreated = components["schemas"]["PromptCreated"];
-export type PromptSaveRequest = components["schemas"]["PromptSaveRequest"];
-export type PromptRenameRequest = components["schemas"]["PromptRenameRequest"];
+export interface PromptInfo {
+  id: string;
+  name: string;
+  description: string;
+  body_chars: number;
+}
+
+export interface PromptFull {
+  id: string;
+  name: string;
+  description: string;
+  body: string;
+}
+
+export interface PromptCreated {
+  id: string;
+}
+
+export interface PromptSaveRequest {
+  name?: string;
+  description: string;
+  body: string;
+}
+
+export interface PromptRenameRequest {
+  new_name: string;
+}
 
 export const promptsApi = {
-  /** 列出提示词（ID + 显示名 + 描述）。 */
+  /** 列出提示词（PR 1 已移除后端端点，仅保留旧组件编译兼容）。 */
   listPrompts: () => request<PromptInfo[]>("GET", "/api/prompts"),
 
-  /** 新建提示词（服务端分配 ID）。 */
   createPrompt: (payload: PromptSaveRequest) =>
     request<PromptCreated>("POST", "/api/prompts", payload),
 
-  /** 取某个提示词的全文。 */
   getPrompt: (pid: string) =>
     request<PromptFull>("GET", `/api/prompts/${encodeURIComponent(pid)}`),
 
-  /** 覆盖保存提示词全文（按 ID 寻址；旧版进 _history 滚动备份）。 */
   savePrompt: (pid: string, payload: PromptSaveRequest) =>
     request<void>("PUT", `/api/prompts/${encodeURIComponent(pid)}`, payload),
 
-  /** 改显示名（只写 frontmatter 的 name；ID 不变、引用不受影响）。 */
   renamePrompt: (pid: string, payload: PromptRenameRequest) =>
     request<void>("POST", `/api/prompts/${encodeURIComponent(pid)}/rename`, payload),
 
-  /** 删除提示词。 */
   deletePrompt: (pid: string) =>
     request<void>("DELETE", `/api/prompts/${encodeURIComponent(pid)}`),
 };

@@ -190,7 +190,6 @@ def test_readonly_commands_output_snapshot(
     # ID 化后列表会带资产 ID（随机）：钉住各库的 ID 生成，快照才逐字节可比。
     for module, prefix in (
         ("dataset_factory.llm.endpoints", "e"),
-        ("dataset_factory.prompts.store", "p"),
         ("dataset_factory.skills.store", "k"),
         ("dataset_factory.strategies.store", "s"),
     ):
@@ -200,7 +199,6 @@ def test_readonly_commands_output_snapshot(
         )  # type: ignore[attr-defined]
     cases = (
         ["workdir", "list"],
-        ["prompt", "list"],
         ["skill", "list"],
         ["session", "list"],
         ["strategy", "list"],
@@ -224,12 +222,12 @@ def test_error_and_usage_exit_codes_snapshot(
     """
     cases = (
         ["no-such-command"],
-        ["prompt", "show"],
-        ["prompt", "show", "不存在的提示词"],
+        ["strategy", "show"],
+        ["strategy", "show", "missing-strategy"],
         ["workdir", "show", "missing-id"],
         ["batch", "status", "--workdir", "missing", "--batch", "s1"],
         ["config", "remove"],
-        ["prompt", "rm", "不存在的提示词"],
+        ["strategy", "rm", "missing-strategy"],
     )
     collected = [
         f"$ dsf {' '.join(path)}\n{_normalize(_render(_invoke(cli, path)), temp_data_root)}"

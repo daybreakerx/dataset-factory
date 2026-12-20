@@ -90,7 +90,8 @@ export interface StrategySelection {
   name: string;
   description: string;
   endpoint_id: string;
-  prompt_id: string;
+  prompt_body?: string;
+  prompt_id?: string;
   skill_ids: string[];
 }
 export function isStrategySelection(value: unknown): value is StrategySelection {
@@ -101,7 +102,7 @@ export function isStrategySelection(value: unknown): value is StrategySelection 
     typeof v.name === "string" &&
     typeof v.description === "string" &&
     typeof v.endpoint_id === "string" &&
-    typeof v.prompt_id === "string" &&
+    (typeof v.prompt_body === "string" || typeof v.prompt_id === "string") &&
     Array.isArray(v.skill_ids) &&
     v.skill_ids.every((item) => typeof item === "string")
   );

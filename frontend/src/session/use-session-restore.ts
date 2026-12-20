@@ -75,7 +75,7 @@ export function useSessionRestore(deps: SessionRestoreDeps): {
   // 缩略图不再依赖内存 dataURL，刷新不丢。
   const applySnapshot = useCallback(
     (snapshot: SessionSnapshot): void => {
-      setRestoredPromptId(snapshot.settings.prompt_id);
+      setRestoredPromptId(snapshot.settings.prompt_body ?? null);
       setSessionId(snapshot.session_id);
       setSkillIds(snapshot.settings.skill_ids);
       setMessages(

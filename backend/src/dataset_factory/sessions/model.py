@@ -62,6 +62,7 @@ class MessageEvent:
     elapsed_ms: int | None = None
     reasoning_ms: int | None = None
     partial_reason: str | None = None
+    model: str | None = None
 
 
 @dataclass(frozen=True)
@@ -124,6 +125,8 @@ def dump_event(event: SessionEvent) -> str:
             obj["reasoning_ms"] = event.reasoning_ms
         if event.partial_reason is not None:
             obj["partial_reason"] = event.partial_reason
+        if event.model is not None:
+            obj["model"] = event.model
     elif isinstance(event, EnvelopeEvent):
         obj = {
             "type": _TYPE_ENVELOPE,
@@ -179,6 +182,7 @@ def _parse_message(data: dict[str, object], ts: str) -> MessageEvent:
     elapsed_ms = data.get("elapsed_ms")
     reasoning_ms = data.get("reasoning_ms")
     partial_reason = data.get("partial_reason")
+    model = data.get("model")
     if not isinstance(role, str):
         raise SessionEventError("message 事件缺少合法的 role（字符串）字段。")
     if not isinstance(text, str):
@@ -197,6 +201,8 @@ def _parse_message(data: dict[str, object], ts: str) -> MessageEvent:
         raise SessionEventError(
             "message 事件的 partial_reason 字段应是字符串或不出现。"
         )
+    if model is not None and not isinstance(model, str):
+        raise SessionEventError("message 事件的 model 字段应是字符串或不出现。")
     return MessageEvent(
         ts=ts,
         role=role,
@@ -207,6 +213,7 @@ def _parse_message(data: dict[str, object], ts: str) -> MessageEvent:
         elapsed_ms=elapsed_ms,
         reasoning_ms=reasoning_ms,
         partial_reason=partial_reason,
+        model=model,
     )
 
 

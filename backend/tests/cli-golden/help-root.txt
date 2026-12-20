@@ -14,7 +14,6 @@
 │ run       前台执行批次，Ctrl-C 等待当前条目安全收尾并输出中断报告。                                                  │
 │ serve     启动本地 Web 服务（HTTP API + 前端界面）。                                                                 │
 │ config    端点配置管理（base_url / 模型名 / API 密钥，支持多套配置）                                                 │
-│ prompt    提示词库管理（增删改查）                                                                                   │
 │ skill     Skill 包管理（agentskills.io 标准）                                                                        │
 │ session   会话管理（list / show / remove）                                                                           │
 │ workdir   工作目录管理                                                                                               │

@@ -111,17 +111,7 @@ def test_full_labeling_flow_over_real_http(
     fake_endpoint: FakeLLMEndpoint,
 ) -> None:
     """全链路：建提示词 → 发图打标 → 模型经真 HTTP 返回 → 会话真的落盘。"""
-    # 1. 通过 HTTP 建一条基础提示词（真实走 prompts 库的写盘路径）。
-    save = system_client.post(
-        "/api/prompts",
-        json={
-            "name": "sys-e2e",
-            "description": "系统测试用",
-            "body": "你是图片打标助手。",
-        },
-    )
-    assert save.status_code == 201, save.text
-    pid = save.json()["id"]
+    prompt_body = "你是图片打标助手。"
 
     # 2. 假端点按脚本回复；发一轮带图打标。
     fake_endpoint.set_responses([{"content": "一只赛博朋克风格的猫"}])
@@ -130,7 +120,7 @@ def test_full_labeling_flow_over_real_http(
         json={
             "endpoint_id": "default",
             "session_id": None,
-            "prompt_id": pid,
+            "prompt_body": prompt_body,
             "skill_ids": [],
             "instruction": "给这张图打个标",
             "image_base64": TINY_PNG_BASE64,
@@ -190,21 +180,14 @@ def test_error_path_real_http(
     自动重试——假端点会收到 3 次请求（1 次原始 + 2 次重试）。L1 的 mock 永远
     测不出这层语义。
     """
-    pid = system_client.post(
-        "/api/prompts",
-        json={
-            "name": "sys-e2e",
-            "description": "系统测试用",
-            "body": "你是图片打标助手。",
-        },
-    ).json()["id"]
+    prompt_body = "你是图片打标助手。"
     fake_endpoint.fail_with(500)
     response = system_client.post(
         "/api/label",
         json={
             "endpoint_id": "default",
             "session_id": None,
-            "prompt_id": pid,
+            "prompt_body": prompt_body,
             "skill_ids": [],
             "instruction": "打标",
             "image_base64": None,
@@ -220,21 +203,14 @@ def test_session_recovery_over_real_http(
     system_client: httpx.Client, fake_endpoint: FakeLLMEndpoint
 ) -> None:
     """发一轮 → GET /api/sessions/latest 拿到的快照与请求一致（恢复链路）。"""
-    pid = system_client.post(
-        "/api/prompts",
-        json={
-            "name": "sys-e2e",
-            "description": "系统测试用",
-            "body": "你是图片打标助手。",
-        },
-    ).json()["id"]
+    prompt_body = "你是图片打标助手。"
     fake_endpoint.set_responses([{"content": "第二轮回复"}])
     first = system_client.post(
         "/api/label",
         json={
             "endpoint_id": "default",
             "session_id": None,
-            "prompt_id": pid,
+            "prompt_body": prompt_body,
             "skill_ids": [],
             "instruction": "第一轮",
             "image_base64": TINY_PNG_BASE64,
@@ -248,7 +224,7 @@ def test_session_recovery_over_real_http(
     assert snapshot.status_code == 200
     data = snapshot.json()
     assert data["session_id"] == session_id
-    assert data["settings"]["prompt_id"] == pid
+    assert data["settings"]["prompt_body"] == prompt_body
     # ts 是落盘时刻的动态值，单拿出来断言「在场且非空」；其余字段整字典对拍。
     last_message = dict(data["messages"][-1])
     ts = last_message.pop("ts")
@@ -266,6 +242,7 @@ def test_session_recovery_over_real_http(
         "reasoning_ms": None,
         # 2026-10-04「中断标签分两档」：中断原因随事件持久化；非流式终稿恒为 null。
         "partial_reason": None,
+        "model": "fake-label-model",
     }
 
 
@@ -275,14 +252,7 @@ def test_stream_labeling_over_real_http(
     fake_endpoint: FakeLLMEndpoint,
 ) -> None:
     """流式全链路：SSE 事件 start → delta… → done，终稿照落盘（真 TCP + 真流式端点）。"""
-    pid = system_client.post(
-        "/api/prompts",
-        json={
-            "name": "sys-e2e",
-            "description": "系统测试用",
-            "body": "你是图片打标助手。",
-        },
-    ).json()["id"]
+    prompt_body = "你是图片打标助手。"
     fake_endpoint.set_responses([{"content": "流式打标结果"}])
 
     with system_client.stream(
@@ -291,7 +261,7 @@ def test_stream_labeling_over_real_http(
         json={
             "endpoint_id": "default",
             "session_id": None,
-            "prompt_id": pid,
+            "prompt_body": prompt_body,
             "skill_ids": [],
             "instruction": "打个标",
             "image_base64": None,

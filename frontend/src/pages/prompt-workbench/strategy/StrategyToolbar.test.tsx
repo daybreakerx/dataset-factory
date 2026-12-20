@@ -32,10 +32,9 @@ const strategy: components["schemas"]["StrategyView"] = {
   name: "详细描述",
   description: "训练用",
   endpoint_id: "e-default-x1",
-  prompt_id: "p-caption-01",
+  prompt_body: "p-caption-01",
   skill_ids: [],
   endpoint_name: "",
-  prompt_name: "",
   body_chars: 12_400,
   available: true,
   missing_refs: [],
@@ -56,7 +55,7 @@ function buildProps(overrides?: {
   return {
     references: {
       endpoint_id: "e-default-x1",
-      prompt_id: "p-caption-01",
+      prompt_body: "p-caption-01",
       skill_ids: [],
     },
     prompts: [{ id: "p-caption-01", name: "caption", description: "", body_chars: 0 }],
@@ -162,7 +161,7 @@ it("动作级实时保存：名称失焦即提交 updateStrategy，成功反馈�
       name: "新名字",
       description: "训练用",
       endpoint_id: "e-default-x1",
-      prompt_id: "p-caption-01",
+      prompt_body: "p-caption-01",
       skill_ids: [],
     }),
   );
@@ -275,7 +274,7 @@ it("新建态渲染创建钮：名称空禁用，填名后点创建提交 create
       name: "产品特写风格",
       description: "",
       endpoint_id: "e-default-x1",
-      prompt_id: "p-caption-01",
+      prompt_body: "p-caption-01",
       skill_ids: [],
     }),
   );
@@ -316,7 +315,7 @@ it("新建态有草稿点其他策略行：起确认弹窗，保存路＝创建�
       name: "草稿策略",
       description: "",
       endpoint_id: "e-default-x1",
-      prompt_id: "p-caption-01",
+      prompt_body: "p-caption-01",
       skill_ids: [],
     }),
   );
@@ -388,7 +387,7 @@ it("下拉行给出注入字数，悬停可见出身三参数", async () => {
   expect(tip).toHaveTextContent("端点");
   expect(tip).toHaveTextContent("default");
   expect(tip).toHaveTextContent("提示词");
-  expect(tip).toHaveTextContent("caption");
+  expect(tip).toHaveTextContent("12400 字");
   expect(tip).toHaveTextContent("Skill");
 });
 
@@ -405,7 +404,7 @@ describe("策略选中的启动恢复与镜像（v2）", () => {
         name: "详细描述（未保存改名）",
         description: "训练用",
         endpoint_id: "e-default-x1",
-        prompt_id: "p-caption-01",
+        prompt_body: "p-caption-01",
         skill_ids: [],
       }),
     );
@@ -430,7 +429,7 @@ describe("策略选中的启动恢复与镜像（v2）", () => {
         name: "",
         description: "",
         endpoint_id: "",
-        prompt_id: "",
+        prompt_body: "",
         skill_ids: [],
       }),
     );
@@ -469,7 +468,7 @@ describe("策略选中的启动恢复与镜像（v2）", () => {
         name: "详细描述",
         description: "训练用",
         endpoint_id: "e-default-x1",
-        prompt_id: "p-caption-01",
+        prompt_body: "p-caption-01",
         skill_ids: [],
       }),
     );
@@ -489,7 +488,7 @@ describe("策略选中的启动恢复与镜像（v2）", () => {
         name: "已删除的策略",
         description: "",
         endpoint_id: "e-default-x1",
-        prompt_id: "p-caption-01",
+        prompt_body: "p-caption-01",
         skill_ids: [],
       }),
     );
@@ -508,7 +507,7 @@ describe("策略选中的启动恢复与镜像（v2）", () => {
         name: "详细描述",
         description: "训练用",
         endpoint_id: "e-default-x1",
-        prompt_id: "p-caption-01",
+        prompt_body: "p-caption-01",
         skill_ids: [],
       }),
     );

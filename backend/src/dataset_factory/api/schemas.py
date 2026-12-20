@@ -22,20 +22,21 @@ from ..runs import RunMode
 
 
 class LabelRequest(BaseModel):
-    """POST /api/label 的请求体。"""
+    """POST /api/label 与 POST /api/label/stream 的请求体。"""
 
-    endpoint_id: str = Field(
+    endpoint_id: str | None = Field(
+        default=None,
         description=(
-            "本轮使用的端点配置 ID（请求显式携带端点——ADR 2026-09-30「全局当前使用"
-            "退役」；缺失由请求校验直接判 422）"
+            "本轮临时覆盖的端点配置 ID（不改策略配置）；缺省时从 strategy_id 对应策略读取"
         ),
     )
     session_id: str | None = Field(default=None, description="续接的会话 id；缺省新建")
-    prompt_id: str | None = Field(
-        default=None, description="基础提示词 ID；续接时缺省沿用会话设置"
+    prompt_body: str | None = Field(
+        default=None,
+        description="实时提示词正文；缺省时优先从 strategy_id 读取，续接时沿用会话设置",
     )
     skill_ids: list[str] | None = Field(
-        default=None, description="启用的 skill ID 清单；缺省沿用会话设置"
+        default=None, description="启用的 skill ID 清单；缺省沿用策略或会话设置"
     )
     instruction: str = Field(default="", description="打标指令（纯图轮可空）")
     image_base64: str | None = Field(
@@ -83,13 +84,42 @@ class LabelResponse(BaseModel):
 
     session_id: str
     caption: str
+    model: str | None = Field(default=None, description="本轮实际调用的模型名")
+
+
+class SummarizeRuleRequest(BaseModel):
+    """POST /api/label/summarize-rule 的请求体：将对话修改指令提炼为单条规则。"""
+
+    instruction: str = Field(min_length=1, description="用户在试标对话中提出的修改要求")
+    strategy_id: str | None = Field(
+        default=None, description="当前策略 ID（缺省 endpoint_id 时从策略解析端点）"
+    )
+    endpoint_id: str | None = Field(
+        default=None, description="可选端点配置 ID 覆盖（优先于 strategy_id）"
+    )
+    current_prompt: str = Field(
+        default="", description="当前策略提示词正文（用于去重与风格对齐）"
+    )
+    session_id: str | None = Field(
+        default=None, description="可选会话 ID（附带最近对话上下文）"
+    )
+
+
+class SummarizeRuleResponse(BaseModel):
+    """POST /api/label/summarize-rule 的响应体。"""
+
+    rule: str = Field(description="提炼后的单条简洁规则，可直接追加到提示词正文")
+    model: str = Field(description="执行规则提炼的模型名")
 
 
 class SettingsView(BaseModel):
-    """会话当前设置（引用存各资产的稳定 ID）。"""
+    """会话当前设置。"""
 
-    prompt_id: str | None
+    prompt_body: str | None = None
     skill_ids: list[str]
+    endpoint_id: str | None = Field(
+        default=None, description="会话记录的当前/临时端点配置 ID"
+    )
 
 
 class HistoryMessageView(BaseModel):
@@ -122,6 +152,10 @@ class HistoryMessageView(BaseModel):
     ts: str | None = Field(
         default=None,
         description="会话事件时间戳（UTC ISO 8601；界面 meta 行的时钟数据源）",
+    )
+    model: str | None = Field(
+        default=None,
+        description="本条助手消息实际使用的模型名（试标临时换模型对比用）",
     )
 
 
@@ -173,41 +207,6 @@ class AssignStrategyRequest(BaseModel):
     strategy_id: str = Field(min_length=1, description="新归属（策略 id）")
 
 
-class PromptInfo(BaseModel):
-    """提示词条目（列表项）。"""
-
-    id: str = Field(description="提示词 ID（内部稳定身份，不随改名变化）")
-    name: str = Field(description="显示名（可改、允许重名）")
-    description: str
-    body_chars: int = Field(
-        description="注入正文字符数（提示词全文，即打标请求的注入量）"
-    )
-
-
-class PromptFull(PromptInfo):
-    """提示词全文。"""
-
-    body: str
-
-
-class PromptCreated(PromptInfo):
-    """POST /api/prompts 的响应体（服务端分配 ID）。"""
-
-
-class PromptSaveRequest(BaseModel):
-    """POST /api/prompts 与 PUT /api/prompts/{id} 的请求体。"""
-
-    name: str = Field(default="", description="显示名；缺省 = 沿用现有显示名")
-    description: str = ""
-    body: str
-
-
-class PromptRenameRequest(BaseModel):
-    """POST /api/prompts/{id}/rename 的请求体。"""
-
-    new_name: str = Field(description="新显示名（可改、允许重名）")
-
-
 class SkillInfo(BaseModel):
     """skill 条目。"""
 
@@ -238,6 +237,14 @@ class SkillTranscodeInfo(BaseModel):
 
     path: str = Field(description="包内相对路径")
     from_encoding: str = Field(description="探测出的原编码")
+
+
+class SkillCreateRequest(BaseModel):
+    """POST /api/skills 的请求体：新建空白技能包。"""
+
+    name: str = Field(description="技能显示名（非空，允许重名）")
+    description: str = Field(default="", description="技能说明（可空）")
+    body: str = Field(default="", description="SKILL.md 初始正文（可空）")
 
 
 class SkillRenameRequest(BaseModel):
@@ -642,42 +649,30 @@ class ImportRecord(BaseModel):
 
 
 class StrategyView(BaseModel):
-    """库策略条目——列表 / 详情 / 创建 / 更新的响应体。
-
-    available = 引用健康度（现查）：任一引用（端点配置 / 提示词 / Skill）已不存在
-    则为 False，missing_refs 给出缺失清单（界面置灰、禁止应用、走重新指定）。
-    引用一律存各资产的稳定 ID（2026-09-23 ID 化；显示名由前端从各资产列表现查），
-    同时携带保存时刻的引用名快照——缺失位的兜底展示（资产已删时名字无处现查）。
-    """
+    """库策略条目——列表 / 详情 / 创建 / 更新的响应体。"""
 
     id: str = Field(description="库策略 ID（内部稳定标识，改名不变）")
     name: str = Field(description="显示名（可改、允许重名）")
     description: str = Field(description="说明文字")
     endpoint_id: str = Field(description="端点配置 ID 引用")
-    prompt_id: str = Field(description="基础提示词 ID 引用")
+    prompt_body: str = Field(default="", description="内嵌基础提示词正文")
     skill_ids: list[str] = Field(description="启用 Skill ID 引用清单（有序）")
     endpoint_name: str = Field(
         default="",
-        description="引用名快照：保存时刻的端点显示名（引用缺失时兜底展示；健康时以现查为准，旧文件为空串）",
-    )
-    prompt_name: str = Field(
-        default="",
-        description="引用名快照：保存时刻的基础提示词显示名（同上）",
+        description="引用名快照：保存时刻的端点显示名（引用缺失时兜底展示；健康时以现查为准）",
     )
     skill_names: list[str] = Field(
         default_factory=list,
-        description="引用名快照：保存时刻的各 Skill 显示名（与 skill_ids 同序；同上）",
+        description="引用名快照：保存时刻的各 Skill 显示名（与 skill_ids 同序）",
     )
     available: bool = Field(description="引用健康度：全部引用现存在才可用")
     missing_refs: list[str] = Field(description="缺失引用的可读描述（健康时为空）")
     body_chars: int = Field(
-        description="注入正文字符数（基础提示词正文 + 引用的启用 Skill 注入全文；"
-        "引用缺失或停用按 0 计），供列表展示字数"
+        description="注入正文字符数（内嵌提示词正文 + 引用的启用 Skill 注入全文）"
     )
     damaged: bool = Field(
         default=False,
-        description="库策略文件损坏标记：True = 条目由损坏文件降级而来，"
-        "仅 id / name（文件名去 .json）有意义，available 恒 False、引用与字数无意义",
+        description="库策略文件损坏标记：True = 条目由损坏文件降级而来",
     )
     created_at: str = Field(description="创建时刻（UTC ISO 8601）")
     updated_at: str = Field(description="最近更新时刻（UTC ISO 8601）")
@@ -689,24 +684,17 @@ class StrategySaveRequest(BaseModel):
     name: str = Field(description="显示名（非空）")
     description: str = Field(default="", description="说明文字")
     endpoint_id: str = Field(description="端点配置 ID（必须已存在）")
-    prompt_id: str = Field(description="基础提示词 ID（必须已存在）")
+    prompt_body: str = Field(default="", description="内嵌基础提示词正文")
     skill_ids: list[str] = Field(
         default_factory=list, description="启用 Skill ID 清单（必须已存在）"
     )
 
 
 class StrategyRebindRequest(BaseModel):
-    """POST /api/strategies/{id}/rebind 的请求体：缺失引用的「重新指定」。
-
-    只更新提供的引用位，其余保持不变——对置灰策略来说，健康的引用没有理由
-    被 UI 一起重交一遍。至少提供一个字段。
-    """
+    """POST /api/strategies/{id}/rebind 的请求体：缺失引用的「重新指定」。"""
 
     endpoint_id: str | None = Field(
         default=None, description="新的端点配置 ID；缺省 = 不变"
-    )
-    prompt_id: str | None = Field(
-        default=None, description="新的基础提示词 ID；缺省 = 不变"
     )
     skill_ids: list[str] | None = Field(
         default=None, description="新的 Skill ID 清单（整体替换）；缺省 = 不变"
@@ -715,13 +703,9 @@ class StrategyRebindRequest(BaseModel):
     @model_validator(mode="after")
     def _at_least_one(self) -> StrategyRebindRequest:
         """至少指定一个引用位，否则这次调用没有语义。"""
-        if (
-            self.endpoint_id is None
-            and self.prompt_id is None
-            and self.skill_ids is None
-        ):
+        if self.endpoint_id is None and self.skill_ids is None:
             raise ValueError(
-                "至少提供一个要重新指定的引用位（endpoint_id / prompt_id / skill_ids 之一）。"
+                "至少提供一个要重新指定的引用位（endpoint_id / skill_ids 之一）。"
             )
         return self
 
@@ -854,8 +838,8 @@ class BatchCreateRequest(BaseModel):
     endpoint_id: str | None = Field(
         default=None, description="端点配置 ID（scratch 必填）"
     )
-    prompt_id: str | None = Field(
-        default=None, description="基础提示词 ID（scratch 必填）"
+    prompt_body: str | None = Field(
+        default=None, description="基础提示词正文（scratch 必填）"
     )
     skill_ids: list[str] | None = Field(
         default=None, description="启用 Skill ID 清单（scratch 可缺省 = 空）"
@@ -873,10 +857,10 @@ class BatchCreateRequest(BaseModel):
                 raise ValueError("库策略还没选定。")
             return self
         if self.type == "scratch":
-            labels = {"name": "策略名", "endpoint_id": "端点", "prompt_id": "提示词"}
+            labels = {"name": "策略名", "endpoint_id": "端点", "prompt_body": "提示词"}
             missing = [
                 labels[field_name]
-                for field_name in ("name", "endpoint_id", "prompt_id")
+                for field_name in ("name", "endpoint_id", "prompt_body")
                 if getattr(self, field_name) is None
             ]
             if missing:
@@ -1157,6 +1141,12 @@ class EvalConfigPayload(BaseModel):
         default=[],
         description="评测维度列表（dimension / both 模式下至少 1 个）",
     )
+    low_score_threshold: float = Field(
+        default=3.5,
+        ge=1.0,
+        le=5.0,
+        description="低分线阈值（1.0–5.0，默认 3.5；低于此分的素材进入待复查列表）",
+    )
 
 
 class EvalRunRequest(BaseModel):
@@ -1304,6 +1294,40 @@ class EvalItemSummaryView(BaseModel):
     human_pairwise: list[ItemPairwiseScoreView] = Field(
         description="人工两两对比结果列表"
     )
+    reviewed: bool = Field(default=False, description="是否已人工复查")
+    adopted_seq: int | None = Field(
+        default=None, description="人工采用的候选批次序号；未指定为 null"
+    )
+    note: str = Field(default="", description="人工复查备注")
+    low_score: bool = Field(default=False, description="是否触发低分线或未通过是非维度")
+
+
+class ItemReviewRequest(BaseModel):
+    """PUT /api/workdirs/{wid}/eval/reviews 的请求体：更新单条素材复查状态、采用版本与备注。"""
+
+    model_config = ConfigDict(extra="forbid")
+
+    item: str = Field(description="素材主干名")
+    reviewed: bool | None = Field(
+        default=None, description="是否标记已复查；省略保持不变"
+    )
+    adopted_seq: int | None = Field(
+        default=None, ge=1, description="采用的候选批次序号；省略保持不变"
+    )
+    clear_adopted: bool = Field(
+        default=False, description="True 时清除已采用批次（优先级高于 adopted_seq）"
+    )
+    note: str | None = Field(default=None, description="复查备注；省略保持不变")
+
+
+class ItemReviewView(BaseModel):
+    """单条素材的复查持久化记录。"""
+
+    item: str = Field(description="素材主干名")
+    reviewed: bool = Field(description="是否已复查")
+    adopted_seq: int | None = Field(default=None, description="采用的候选批次序号")
+    note: str = Field(default="", description="复查备注")
+    updated_at: str = Field(description="最后更新时刻（UTC ISO 8601）")
 
 
 class EvalSummaryView(BaseModel):
@@ -1315,6 +1339,10 @@ class EvalSummaryView(BaseModel):
         description="按候选批次聚合的实时指标"
     )
     items: list[EvalItemSummaryView] = Field(description="逐条素材明细")
+    reviewed_count: int = Field(default=0, description="已复查素材条数")
+    low_score_count: int = Field(default=0, description="低分素材条数")
+    pending_review_count: int = Field(default=0, description="低分且未复查素材条数")
+    adopted_count: int = Field(default=0, description="已指定采用版本的素材条数")
 
 
 class EvalClearResultView(BaseModel):

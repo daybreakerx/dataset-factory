@@ -1,17 +1,11 @@
 """策略快照：把组合清单在「应用时刻」装配成内容全文（copy-on-apply 的落点）。
 
-快照 = 批次自包含的根基（design「策略快照与多策略并存」）：存完整内容副本
-不存引用——库里的提示词 / Skill 之后被编辑或删除，本批照样按快照重跑。
-行业口径同此（可复现性要求 the full config, not a summary）。
+快照 = 批次自包含的根基：存完整内容副本不存引用——库里的策略 / Skill 之后被编辑
+或删除，本批照样按快照重跑。
 
-结构（design 定案）：端点（ID / 显示名 / base_url / 模型名 / 生成参数）+ 基础提示词
-全文 + 启用 Skill 全文 + 各自内容哈希 + 快照时间 + 工具版本号；库应用来源
-（库 ID + 应用时刻组合哈希）由批次侧附加，供将来的「从库更新」比对。Skill 块另带
-**文件级冻结**（包内每份参与注入的文本文件一项：路径 / 全文 / 该文件哈希，2026-10-12 落——「快照里存的到底是哪几份文本」从此可查，assets 与 scripts 不在内）。
-
-身份口径（2026-09-23 ID 化）：端点 / 提示词 / Skill 块各冻结一个 `id`（运行期凭据
-密钥解析按它定位，**改名不影响任何已建批次**）；`name` 是显示名的展示性存档。
-旧版快照（无 id、只有旧配置名）由运行侧按名兜底解析。
+结构保持兼容：端点（ID / 显示名 / base_url / 模型名 / 生成参数）+ 基础提示词块
+（id / name / body / sha256，由策略自身直接填充）+ 启用 Skill 全文（带文件级冻结）
++ 各自内容哈希 + 快照时间 + 工具版本号；库应用来源由批次侧附加。
 """
 
 from __future__ import annotations
@@ -28,7 +22,6 @@ from ..llm.endpoints import (
     read_config_data,
     validated_request_params,
 )
-from ..prompts.store import read_prompt
 from ..skills.store import (
     get_skill,
     list_skill_files,
@@ -40,10 +33,7 @@ __all__ = ["StrategySnapshot", "build_snapshot", "tool_version"]
 
 
 def tool_version() -> str:
-    """工具版本号（可编辑安装也能查到发行元数据；查不到降级 unknown）。
-
-    快照装配与运行日志（run.json 的 dsf_version）共用——同一份「工具出身」口径。
-    """
+    """工具版本号（可编辑安装也能查到发行元数据；查不到降级 unknown）。"""
     try:
         return version("dataset-factory")
     except PackageNotFoundError:
@@ -57,18 +47,7 @@ def _sha256_text(text: str) -> str:
 
 @dataclass
 class StrategySnapshot:
-    """一套策略的应用时刻全文快照。
-
-    Attributes:
-        endpoint: 端点块（id / name / base_url / model / api_format / request_params /
-            sha256）。id 是密钥解析的稳定键；name 是显示名的展示性存档。
-        prompt: 基础提示词块（id / name / body / sha256）。
-        skills: 启用 Skill 块清单（id / name / body / sha256 / files，序 = 注入序）。
-            files 是文件级冻结：包内每份参与注入的文本文件一项（path / body / sha256）。
-        built_at: 快照装配时刻（UTC ISO 8601）。
-        tool_version: 装配时的工具版本号。
-        source: 库应用来源（strategy_id + strategy_sha256）；从零配置的批次为 None。
-    """
+    """一套策略的应用时刻全文快照。"""
 
     endpoint: dict[str, Any]
     prompt: dict[str, Any]
@@ -85,7 +64,6 @@ class StrategySnapshot:
     def from_json(cls, data: object) -> StrategySnapshot:
         """从落盘 JSON 还原（形状不对 fail loud，抛 ValueError 由调用方翻译）。"""
         if not isinstance(data, dict):
-            # ValueError 而非 TypeError：语义是「落盘内容损坏」，调用方按损坏翻译。
             raise ValueError("快照文件形状不对：顶层不是对象")  # noqa: TRY004
         record = cast("dict[str, Any]", data)
         try:
@@ -106,29 +84,32 @@ class StrategySnapshot:
 
 def build_snapshot(
     endpoint_id: str,
-    prompt_id: str,
+    prompt_body: str,
     skill_ids: list[str],
     *,
     built_at: str,
+    prompt_id: str = "",
+    prompt_name: str = "",
     source: dict[str, Any] | None = None,
 ) -> StrategySnapshot:
-    """把组合清单装配成快照：现读端点配置 / 提示词正文 / Skill 全文并记哈希。
+    """把组合清单装配成快照：现读端点配置 / Skill 全文并记哈希，提示词由调用方直接传入。
 
     Args:
         endpoint_id: 端点配置 ID（endpoints/<id>/）。
-        prompt_id: 基础提示词 ID。
+        prompt_body: 基础提示词正文（策略内嵌或从零配置直接提供）。
         skill_ids: 启用 Skill ID 清单（有序）。
         built_at: 快照时刻（UTC ISO，由调用方传入以对齐同批其他时间戳）。
+        prompt_id: 快照提示词块的兼容 ID（通常为来源策略 ID 或空串）。
+        prompt_name: 快照提示词块的兼容显示名（通常为来源策略名或批次名）。
         source: 库应用来源；从零配置为 None。
 
     Raises:
         ConfigError: 端点配置缺失或损坏。
-        PromptNotFoundError: 提示词不存在。
         SkillNotFoundError: Skill 不存在。
     """
     config = read_config_data(endpoint_id)
     endpoint_info = config_info(endpoint_id)
-    endpoint_id = endpoint_info.id  # 入参可能是唯一显示名：落快照前规范化为稳定 ID。
+    endpoint_id = endpoint_info.id
     endpoint_display = endpoint_info.name
     endpoint_block: dict[str, Any] = {
         "id": endpoint_id,
@@ -144,21 +125,16 @@ def build_snapshot(
             for key in ("base_url", "model", "api_format", "request_params")
         }
     )
-    prompt = read_prompt(prompt_id)
-    prompt_id = prompt.id
     prompt_block: dict[str, Any] = {
         "id": prompt_id,
-        "name": prompt.name,
-        "body": prompt.body,
-        "sha256": _sha256_text(prompt.body),
+        "name": prompt_name,
+        "body": prompt_body,
+        "sha256": _sha256_text(prompt_body),
     }
     skill_blocks: list[dict[str, Any]] = []
     for sid in skill_ids:
         meta = get_skill(sid)
         body = read_skill(sid)
-        # 文件级冻结：包内每份参与注入的文本文件（SKILL.md 与
-        # references/ 下全部）各存一份全文与自己的哈希——「这轮跑的是哪几份文本」从此可查；
-        # assets / scripts 不冻结，口径同注入范围（2026-09-14 ADR）。
         files: list[dict[str, Any]] = []
         for entry in list_skill_files(sid):
             if not entry.previewable:

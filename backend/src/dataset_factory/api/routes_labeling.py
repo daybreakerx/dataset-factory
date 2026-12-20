@@ -1,4 +1,4 @@
-"""打标与会话端点：POST /api/label（JSON 一次性）、POST /api/label/stream（SSE 流式）、GET /api/sessions/{latest,id}。"""
+"""打标与会话端点：POST /api/label、POST /api/label/stream、POST /api/label/summarize-rule、GET /api/sessions/{latest,id}。"""
 
 from __future__ import annotations
 
@@ -35,6 +35,7 @@ from ..sessions import (
     retain_latest_for,
     write_strategy_id,
 )
+from ..strategies import LibraryStrategy, StrategyNotFoundError, get_strategy
 from ..workdir.assets import mime_for_suffix
 from .problems import ProblemError, problem
 from .schemas import (
@@ -44,22 +45,64 @@ from .schemas import (
     LabelResponse,
     SessionSnapshotResponse,
     SettingsView,
+    SummarizeRuleRequest,
+    SummarizeRuleResponse,
 )
 
 router = APIRouter(prefix="/api", tags=["打标与会话"])
 
-# MIME 映射单一事实源在 llm.messages（audit 2026-09-14 收敛）；未识别扩展名回落 mp4。
 _VIDEO_MIME = VIDEO_MIME_BY_SUFFIX
+_DRAFT_BUCKET = "__new__"
 
 
 def build_engine(endpoint_id: str) -> LabelingEngine:
-    """按请求显式携带的端点配置装配打标引擎（api 版工厂，测试 monkeypatch 注入假客户端）。
-
-    端点不再有全局「当前使用」状态（ADR 2026-09-30「全局当前使用退役」）：每轮对话
-    请求显式带 endpoint_id（契约必填），指向不存在的配置由 read_config 抛可操作错误。
-    """
+    """按端点配置 ID 装配打标引擎（api 版工厂，测试 monkeypatch 注入假客户端）。"""
     config = read_config(endpoint_id)
     return LabelingEngine(build_completer(config), config.model)
+
+
+def _lookup_strategy(
+    strategy_id: str | None, *, required: bool = False
+) -> LibraryStrategy | None:
+    """当 strategy_id 指向真实库策略时读出条目；草稿桶（__new__）或空值返回 None。"""
+    if not strategy_id or strategy_id == _DRAFT_BUCKET:
+        return None
+    try:
+        return get_strategy(strategy_id)
+    except StrategyNotFoundError:
+        if required:
+            raise
+        return None
+
+
+def _resolve_turn_params(
+    request: LabelRequest,
+) -> tuple[str, str | None, list[str] | None]:
+    """解析本轮试标的 (endpoint_id, prompt_body, skill_ids)。
+
+    优先级：请求显式传入 > strategy_id 对应库策略的默认配置 > 会话已有设置（续接）。
+    endpoint_id 作为临时覆盖时不会修改策略本身，只传给本轮引擎并记入会话设置。
+    """
+    strategy = _lookup_strategy(
+        request.strategy_id, required=request.endpoint_id is None
+    )
+    endpoint_id = request.endpoint_id or (
+        strategy.endpoint_id if strategy is not None and strategy.endpoint_id else None
+    )
+    if not endpoint_id:
+        raise ProblemError(
+            400,
+            "endpoint-not-selected",
+            "未指定模型端点",
+            "请提供 endpoint_id，或为所选策略绑定默认模型端点后再试标。",
+        )
+    prompt_body = request.prompt_body
+    if prompt_body is None and strategy is not None and request.session_id is None:
+        prompt_body = strategy.prompt_body
+    skill_ids = request.skill_ids
+    if skill_ids is None and strategy is not None and request.session_id is None:
+        skill_ids = list(strategy.skill_ids)
+    return endpoint_id, prompt_body, skill_ids
 
 
 def _decode_media(payload: str, kind: str) -> bytes:
@@ -81,15 +124,15 @@ def _decode_media(payload: str, kind: str) -> bytes:
     response_model=LabelResponse,
     responses={
         400: problem(
-            "输入不合法（图片 / 视频不合法或互斥、提示词未选、空轮、端点配置缺失）"
+            "输入不合法（图片 / 视频不合法或互斥、提示词未提供、空轮、端点配置缺失）"
         ),
-        404: problem("会话 / 提示词 / 端点配置不存在"),
+        404: problem("会话 / 策略 / 端点配置不存在"),
         502: problem("模型端点调用失败"),
         500: problem("会话落盘等内部错误"),
     },
 )
 def label(request: LabelRequest) -> LabelResponse:
-    """跑一轮打标（带 session_id 即续接迭代改写；端点由请求显式携带）。"""
+    """跑一轮打标（支持按 strategy_id 继承默认配置，并允许临时覆盖 endpoint_id）。"""
     if request.image_base64 and request.video_base64:
         raise ProblemError(
             400,
@@ -97,6 +140,7 @@ def label(request: LabelRequest) -> LabelResponse:
             "图片与视频互斥",
             "图片与视频只能带一个（一期单素材/次）。",
         )
+    endpoint_id, prompt_body, skill_ids = _resolve_turn_params(request)
     image_bytes = (
         _decode_media(request.image_base64, "图片") if request.image_base64 else None
     )
@@ -104,26 +148,27 @@ def label(request: LabelRequest) -> LabelResponse:
         _decode_media(request.video_base64, "视频") if request.video_base64 else None
     )
     video_mime = _VIDEO_MIME.get(Path(request.video_name).suffix.lower(), "video/mp4")
-    result = build_engine(request.endpoint_id).label(
+    result = build_engine(endpoint_id).label(
         session_id=request.session_id,
-        prompt_id=request.prompt_id,
-        skill_ids=request.skill_ids,
+        prompt_body=prompt_body,
+        skill_ids=skill_ids,
+        endpoint_id=endpoint_id,
         instruction=request.instruction,
         image_bytes=image_bytes,
         image_name=request.image_name,
         video_bytes=video_bytes,
         video_name=request.video_name,
         video_mime=video_mime,
-        # fps 在请求边界已校验为整数值（LabelRequest 模型校验器），float→int 转换精确无损；
-        # 端点（SiliconFlow）对浮点 fps 判非法，wire 上必须是整型。
         video_fps=int(request.video_fps),
         video_max_frames=request.video_max_frames,
         strategy_id=request.strategy_id,
     )
-    # 滚动保留（会话归属 v3）：新会话首轮成功落盘后，同桶旧会话删除；失败轮在上方抛出、
-    # 走不到这里，旧会话保留。
     _retain_bucket(request.strategy_id, keep=result.session_id)
-    return LabelResponse(session_id=result.session_id, caption=result.caption)
+    return LabelResponse(
+        session_id=result.session_id,
+        caption=result.caption,
+        model=result.model,
+    )
 
 
 @router.post(
@@ -132,7 +177,7 @@ def label(request: LabelRequest) -> LabelResponse:
         400: problem(
             "输入不合法（同 /api/label；预备段失败走正常状态码，流中失败发 error 事件）"
         ),
-        404: problem("会话 / 提示词 / 端点配置不存在"),
+        404: problem("会话 / 策略 / 端点配置不存在"),
     },
 )
 def label_stream(request: LabelRequest) -> StreamingResponse:
@@ -144,6 +189,7 @@ def label_stream(request: LabelRequest) -> StreamingResponse:
             "图片与视频互斥",
             "图片与视频只能带一个（一期单素材/次）。",
         )
+    endpoint_id, prompt_body, skill_ids = _resolve_turn_params(request)
     image_bytes = (
         _decode_media(request.image_base64, "图片") if request.image_base64 else None
     )
@@ -151,10 +197,11 @@ def label_stream(request: LabelRequest) -> StreamingResponse:
         _decode_media(request.video_base64, "视频") if request.video_base64 else None
     )
     video_mime = _VIDEO_MIME.get(Path(request.video_name).suffix.lower(), "video/mp4")
-    generator = build_engine(request.endpoint_id).label_stream(
+    generator = build_engine(endpoint_id).label_stream(
         session_id=request.session_id,
-        prompt_id=request.prompt_id,
-        skill_ids=request.skill_ids,
+        prompt_body=prompt_body,
+        skill_ids=skill_ids,
+        endpoint_id=endpoint_id,
         instruction=request.instruction,
         image_bytes=image_bytes,
         image_name=request.image_name,
@@ -165,8 +212,6 @@ def label_stream(request: LabelRequest) -> StreamingResponse:
         video_max_frames=request.video_max_frames,
         strategy_id=request.strategy_id,
     )
-    # 预备段（校验 / 落信封）在返回响应前先执行到首个事件：域错误在此按全局映射转
-    # 状态码（400/404…），不吞进 SSE——已开始的 SSE 无法再改状态码。
     first = next(generator)
 
     def event_stream() -> Generator[str, None, None]:
@@ -174,8 +219,6 @@ def label_stream(request: LabelRequest) -> StreamingResponse:
             yield _sse_event(first)
             for item in generator:
                 yield _sse_event(item)
-                # 滚动保留（会话归属 v3）：终稿落盘（done 帧）后删同桶旧会话；失败 /
-                # 中断轮走不到 StreamFinished，旧会话保留。
                 if isinstance(item, StreamFinished):
                     _retain_bucket(request.strategy_id, keep=item.result.session_id)
         except LLMError as exc:
@@ -188,6 +231,46 @@ def label_stream(request: LabelRequest) -> StreamingResponse:
     )
 
 
+@router.post(
+    "/label/summarize-rule",
+    response_model=SummarizeRuleResponse,
+    responses={
+        400: problem("修改要求为空或未指定模型端点"),
+        404: problem("策略 / 会话 / 端点配置不存在"),
+        502: problem("模型端点调用失败"),
+    },
+)
+def summarize_rule(request: SummarizeRuleRequest) -> SummarizeRuleResponse:
+    """将试标对话中的用户修改要求提炼为一条简洁规则，供追加到策略提示词正文。"""
+    strategy: LibraryStrategy | None = None
+    if request.strategy_id and request.strategy_id != _DRAFT_BUCKET:
+        strategy = get_strategy(request.strategy_id)
+    endpoint_id = request.endpoint_id or (
+        strategy.endpoint_id if strategy is not None and strategy.endpoint_id else None
+    )
+    if not endpoint_id:
+        raise ProblemError(
+            400,
+            "endpoint-not-selected",
+            "未指定模型端点",
+            "请提供 endpoint_id 或绑定了默认端点的 strategy_id 以执行规则总结。",
+        )
+    current_prompt = request.current_prompt or (
+        strategy.prompt_body if strategy is not None else ""
+    )
+    context_messages: list[tuple[str, str]] = []
+    if request.session_id:
+        snap = LabelingEngine.restore(request.session_id)
+        context_messages = [(m.role, m.text) for m in snap.messages[-4:]]
+    engine = build_engine(endpoint_id)
+    rule = engine.summarize_rule(
+        request.instruction,
+        current_prompt=current_prompt,
+        context_messages=context_messages,
+    )
+    return SummarizeRuleResponse(rule=rule, model=engine.model)
+
+
 def _sse_event(
     item: StreamStarted | StreamDelta | StreamFinished,
 ) -> str:
@@ -196,13 +279,13 @@ def _sse_event(
         return _sse("start", {"session_id": item.session_id})
     if isinstance(item, StreamDelta):
         return _sse("delta", {"kind": item.kind, "text": item.text})
-    return _sse(
-        "done",
-        {
-            "session_id": item.result.session_id,
-            "caption": item.result.caption,
-        },
-    )
+    payload: dict[str, str] = {
+        "session_id": item.result.session_id,
+        "caption": item.result.caption,
+    }
+    if item.result.model:
+        payload["model"] = item.result.model
+    return _sse("done", payload)
 
 
 def _sse(event: str, data: dict[str, str]) -> str:
@@ -216,12 +299,7 @@ def _sse(event: str, data: dict[str, str]) -> str:
     responses={404: problem("还没有任何会话")},
 )
 def latest_session(strategy_id: str | None = None) -> SessionSnapshotResponse:
-    """最新会话快照（重启恢复入口）；一个会话都没有时 404。
-
-    带 ``strategy_id`` 查询时按归属桶取最新（会话归属 v3：每策略各自的最近会话），
-    该桶为空同样 404；不带时为全局最新（存量认领垫层用）。
-    """
-    # Web 工作台只消费 web 来源（CLI 会话不顶掉 Web 对话——ADR 2026-09-30）。
+    """最新会话快照（重启恢复入口）；一个会话都没有时 404。"""
     session_id = (
         latest_session_id_for(strategy_id, source="web")
         if strategy_id
@@ -248,12 +326,7 @@ def get_session(session_id: str) -> SessionSnapshotResponse:
 
 
 def _retain_bucket(strategy_id: str | None, *, keep: str) -> None:
-    """按桶滚动保留（会话归属 v3）：桶内只留 ``keep``，其余 **web 来源**会话删除。
-
-    Web 的滚动保留只清自己的会话——cli 来源不被滚动删除（ADR 2026-09-30：CLI 的高频
-    机器调用不得顶掉 Web 工作台的对话）。策略为 None（无归属轮）不滚动。删除失败
-    静默跳过（retain_latest_for 内部已逐目录兜底）——保留失败不回滚本轮成功的打标结果。
-    """
+    """按桶滚动保留：桶内只留 ``keep``，其余 web 来源会话删除。"""
     if strategy_id:
         retain_latest_for(strategy_id, keep=keep, source="web")
 
@@ -269,14 +342,12 @@ def _retain_bucket(strategy_id: str | None, *, keep: str) -> None:
 def assign_session_strategy(
     session_id: str, body: AssignStrategyRequest
 ) -> SessionSnapshotResponse:
-    """改挂会话归属（v3）：保存新策略时把当前草稿会话从 ``__new__`` 挂到新 id。"""
+    """改挂会话归属：保存新策略时把当前草稿会话从 ``__new__`` 挂到新 id。"""
     try:
         write_strategy_id(session_id, body.strategy_id)
     except SessionNotFoundError as exc:
         raise ProblemError(404, "session-not-found", "会话不存在", str(exc)) from exc
     except SessionError as exc:
-        # 写入失败（含 id 非法）按 400 报——与改挂前的状态码档位一致；子类
-        # SessionNotFoundError 须先于基类分支捕获（MRO：本地 except 按书写顺序匹配）。
         raise ProblemError(
             400, "session-strategy-write-failed", "会话归属改写失败", str(exc)
         ) from exc
@@ -305,8 +376,6 @@ def delete_session_endpoint(session_id: str) -> Response:
     except SessionNotFoundError as exc:
         raise ProblemError(404, "session-not-found", "会话不存在", str(exc)) from exc
     except SessionError as exc:
-        # 目录删除失败（含 id 非法）按 409 报——删除路的既有档位；子类
-        # SessionNotFoundError 须先于基类分支捕获（MRO：本地 except 按书写顺序匹配）。
         raise ProblemError(
             409, "session-delete-failed", "会话删除失败", str(exc)
         ) from exc
@@ -319,8 +388,9 @@ def _snapshot_response(snapshot: SessionSnapshot) -> SessionSnapshotResponse:
         session_id=snapshot.session_id,
         strategy_id=snapshot.strategy_id,
         settings=SettingsView(
-            prompt_id=snapshot.settings.prompt_id,
+            prompt_body=snapshot.settings.prompt_body,
             skill_ids=list(snapshot.settings.skill_ids),
+            endpoint_id=snapshot.settings.endpoint_id,
         ),
         messages=[
             HistoryMessageView(
@@ -333,6 +403,7 @@ def _snapshot_response(snapshot: SessionSnapshot) -> SessionSnapshotResponse:
                 reasoning_ms=item.reasoning_ms,
                 partial_reason=item.partial_reason,
                 ts=item.ts,
+                model=item.model,
             )
             for item in snapshot.messages
         ],
@@ -348,15 +419,7 @@ def _snapshot_response(snapshot: SessionSnapshot) -> SessionSnapshotResponse:
     },
 )
 def session_attachment(session_id: str, name: str) -> FileResponse:
-    """取会话附件的文件字节（B5，2026-09-21 审计）：历史缩略图不再依赖内存 dataURL。
-
-    安全口径与素材域的 /asset 同源：附件名经 sessions 域的单段安全名校验（路径穿越
-    与非法字符在数据域拦下），只读、越界即 404。
-
-    Content-Type 显式按扩展名给：``FileResponse`` 缺省靠 mimetypes 猜，
-    猜不中的扩展名回落 octet-stream 会令 ``<video>``（历史封面 / 大图预览）拒播；
-    映射与素材域 /asset 同一份（MIME 单一事实源在 llm.messages）。
-    """
+    """取会话附件的文件字节。"""
     return FileResponse(
         attachment_path(session_id, name),
         filename=name,

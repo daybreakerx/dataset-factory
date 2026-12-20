@@ -438,6 +438,7 @@ def append_message(
     elapsed_ms: int | None = None,
     reasoning_ms: int | None = None,
     partial_reason: str | None = None,
+    model: str | None = None,
 ) -> None:
     """往会话追加一条消息事件（append-only，写后 fsync 确保落盘再返回）。
 
@@ -470,6 +471,7 @@ def append_message(
             elapsed_ms=elapsed_ms,
             reasoning_ms=reasoning_ms,
             partial_reason=partial_reason,
+            model=model,
         ),
     )
 

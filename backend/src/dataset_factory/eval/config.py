@@ -12,6 +12,7 @@ from ..strategies.store import get_strategy
 from .errors import EvalConfigCorruptedError, EvalConfigError
 
 __all__ = [
+    "DEFAULT_LOW_SCORE_THRESHOLD",
     "KIND_BINARY",
     "KIND_SCORE5",
     "MODE_BOTH",
@@ -35,6 +36,7 @@ MODE_DIMENSION: EvalMode = "dimension"
 MODE_PAIRWISE: EvalMode = "pairwise"
 MODE_BOTH: EvalMode = "both"
 RESERVED_DIMENSION_NAME = "理由"
+DEFAULT_LOW_SCORE_THRESHOLD = 3.5
 
 _VALID_KINDS: frozenset[str] = frozenset({KIND_SCORE5, KIND_BINARY})
 _VALID_MODES: frozenset[str] = frozenset({MODE_DIMENSION, MODE_PAIRWISE, MODE_BOTH})
@@ -62,6 +64,7 @@ class EvalConfig:
     dimensions: list[DimensionSpec] = field(
         default_factory=lambda: list[DimensionSpec]()
     )
+    low_score_threshold: float = DEFAULT_LOW_SCORE_THRESHOLD
 
     def to_json(self) -> dict[str, object]:
         """序列化为 JSON 字典。"""
@@ -70,6 +73,7 @@ class EvalConfig:
             "judge_strategy_id": self.judge_strategy_id,
             "mode": self.mode,
             "dimensions": [dim.to_json() for dim in self.dimensions],
+            "low_score_threshold": self.low_score_threshold,
         }
 
     @classmethod
@@ -128,11 +132,22 @@ class EvalConfig:
                 DimensionSpec(name=name, kind=cast("DimensionKind", kind))
             )
 
+        raw_threshold = raw.get("low_score_threshold", DEFAULT_LOW_SCORE_THRESHOLD)
+        if (
+            isinstance(raw_threshold, bool)
+            or not isinstance(raw_threshold, (int, float))
+            or not (1.0 <= float(raw_threshold) <= 5.0)
+        ):
+            raise EvalConfigCorruptedError(
+                "评测配置的 low_score_threshold 须为 1.0–5.0 之间的数字。"
+            )
+
         return cls(
             candidates=candidates,
             judge_strategy_id=judge_id,
             mode=mode,
             dimensions=dimensions,
+            low_score_threshold=float(raw_threshold),
         )
 
 
@@ -152,6 +167,11 @@ def validate_config(
 
     if config.mode not in _VALID_MODES:
         problems.append("评测模式须为 dimension、pairwise 或 both")
+
+    if isinstance(config.low_score_threshold, bool) or not (
+        1.0 <= config.low_score_threshold <= 5.0
+    ):
+        problems.append("低分线阈值（low_score_threshold）须在 1.0–5.0 之间")
 
     seen_candidates: set[int] = set()
     for seq in config.candidates:

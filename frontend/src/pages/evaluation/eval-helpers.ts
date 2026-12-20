@@ -200,6 +200,7 @@ export function normalizeEvalConfig(config: EvalConfigPayload): EvalConfigPayloa
       name: d.name.trim(),
       kind: d.kind,
     })),
+    low_score_threshold: config.low_score_threshold ?? 3.5,
   };
 }
 

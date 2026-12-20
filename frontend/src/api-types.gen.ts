@@ -218,7 +218,7 @@ export interface paths {
         put?: never;
         /**
          * 跑一轮打标
-         * @description 跑一轮打标（带 session_id 即续接迭代改写；端点由请求显式携带）。
+         * @description 跑一轮打标（支持按 strategy_id 继承默认配置，并允许临时覆盖 endpoint_id）。
          */
         post: operations["label_api_label_post"];
         delete?: never;
@@ -247,59 +247,7 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/prompts": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /**
-         * 列出全部提示词
-         * @description 列出全部提示词。
-         */
-        get: operations["list_all_api_prompts_get"];
-        put?: never;
-        /**
-         * 新建一条提示词
-         * @description 新建一条提示词（服务端分配 ID）。
-         */
-        post: operations["create_api_prompts_post"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/prompts/{pid}": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /**
-         * 读某条提示词全文
-         * @description 读某条提示词全文。
-         */
-        get: operations["get_one_api_prompts__pid__get"];
-        /**
-         * 覆盖保存提示词全文
-         * @description 覆盖保存提示词全文（旧版进 _history 滚动备份；显示名一并更新）。
-         */
-        put: operations["save_api_prompts__pid__put"];
-        post?: never;
-        /**
-         * 删除提示词
-         * @description 删除提示词。
-         */
-        delete: operations["remove_api_prompts__pid__delete"];
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/prompts/{pid}/rename": {
+    "/api/label/summarize-rule": {
         parameters: {
             query?: never;
             header?: never;
@@ -309,10 +257,10 @@ export interface paths {
         get?: never;
         put?: never;
         /**
-         * 改显示名
-         * @description 改显示名（只写 frontmatter 的 name 字段；引用存 ID、不受影响）。
+         * 将试标对话中的用户修改要求提炼为一条简洁规则
+         * @description 将试标对话中的用户修改要求提炼为一条简洁规则，供追加到策略提示词正文。
          */
-        post: operations["rename_api_prompts__pid__rename_post"];
+        post: operations["summarize_rule_api_label_summarize_rule_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -412,9 +360,6 @@ export interface paths {
         /**
          * 最新会话快照
          * @description 最新会话快照（重启恢复入口）；一个会话都没有时 404。
-         *
-         *     带 ``strategy_id`` 查询时按归属桶取最新（会话归属 v3：每策略各自的最近会话），
-         *     该桶为空同样 404；不带时为全局最新（存量认领垫层用）。
          */
         get: operations["latest_session_api_sessions_latest_get"];
         put?: never;
@@ -458,14 +403,7 @@ export interface paths {
         };
         /**
          * 取会话附件的文件字节
-         * @description 取会话附件的文件字节（B5，2026-09-21 审计）：历史缩略图不再依赖内存 dataURL。
-         *
-         *     安全口径与素材域的 /asset 同源：附件名经 sessions 域的单段安全名校验（路径穿越
-         *     与非法字符在数据域拦下），只读、越界即 404。
-         *
-         *     Content-Type 显式按扩展名给：``FileResponse`` 缺省靠 mimetypes 猜，
-         *     猜不中的扩展名回落 octet-stream 会令 ``<video>``（历史封面 / 大图预览）拒播；
-         *     映射与素材域 /asset 同一份（MIME 单一事实源在 llm.messages）。
+         * @description 取会话附件的文件字节。
          */
         get: operations["session_attachment_api_sessions__session_id__attachments__name__get"];
         put?: never;
@@ -487,7 +425,7 @@ export interface paths {
         put?: never;
         /**
          * 改挂会话归属
-         * @description 改挂会话归属（v3）：保存新策略时把当前草稿会话从 ``__new__`` 挂到新 id。
+         * @description 改挂会话归属：保存新策略时把当前草稿会话从 ``__new__`` 挂到新 id。
          */
         post: operations["assign_session_strategy_api_sessions__session_id__strategy_post"];
         delete?: never;
@@ -509,7 +447,11 @@ export interface paths {
          */
         get: operations["list_all_api_skills_get"];
         put?: never;
-        post?: never;
+        /**
+         * 新建空白技能包
+         * @description 新建空白技能包（生成 SKILL.md，默认启用）。
+         */
+        post: operations["create_one_api_skills_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -658,7 +600,11 @@ export interface paths {
          */
         put: operations["save_package_file_api_skills__sid__files__path__put"];
         post?: never;
-        delete?: never;
+        /**
+         * 删除技能包内的参考文件
+         * @description 删除技能包内的参考文件（禁止删除 SKILL.md）。
+         */
+        delete: operations["delete_package_file_api_skills__sid__files__path__delete"];
         options?: never;
         head?: never;
         patch?: never;
@@ -1476,6 +1422,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/workdirs/{wid}/eval/reviews": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * 写入或更新单条素材的复查状态、采用批次与备注
+         * @description 写入或更新单条素材的复查状态、采用批次与备注。
+         */
+        put: operations["put_item_review_api_workdirs__wid__eval_reviews_put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/workdirs/{wid}/eval/run": {
         parameters: {
             query?: never;
@@ -1969,10 +1935,10 @@ export interface components {
              */
             name?: string | null;
             /**
-             * Prompt Id
-             * @description 基础提示词 ID（scratch 必填）
+             * Prompt Body
+             * @description 基础提示词正文（scratch 必填）
              */
-            prompt_id?: string | null;
+            prompt_body?: string | null;
             /**
              * Skill Ids
              * @description 启用 Skill ID 清单（scratch 可缺省 = 空）
@@ -2563,6 +2529,12 @@ export interface components {
              */
             judge_strategy_id?: string | null;
             /**
+             * Low Score Threshold
+             * @description 低分线阈值（1.0–5.0，默认 3.5；低于此分的素材进入待复查列表）
+             * @default 3.5
+             */
+            low_score_threshold: number;
+            /**
              * Mode
              * @description 评测模式：dimension = 维度评分；pairwise = 两两对比；both = 两者都跑
              * @default dimension
@@ -2592,6 +2564,11 @@ export interface components {
          * @description 单条可评测素材的实时摘要与打分明细。
          */
         EvalItemSummaryView: {
+            /**
+             * Adopted Seq
+             * @description 人工采用的候选批次序号；未指定为 null
+             */
+            adopted_seq?: number | null;
             /**
              * Ai Dimensions
              * @description AI 维度打分（键为字符串化批次序号）
@@ -2629,6 +2606,12 @@ export interface components {
              */
             item: string;
             /**
+             * Low Score
+             * @description 是否触发低分线或未通过是非维度
+             * @default false
+             */
+            low_score: boolean;
+            /**
              * Media
              * @description 媒体类型（image / video）
              */
@@ -2638,6 +2621,18 @@ export interface components {
              * @description 素材文件名
              */
             name: string;
+            /**
+             * Note
+             * @description 人工复查备注
+             * @default
+             */
+            note: string;
+            /**
+             * Reviewed
+             * @description 是否已人工复查
+             * @default false
+             */
+            reviewed: boolean;
         };
         /**
          * EvalRunRequest
@@ -2699,6 +2694,12 @@ export interface components {
          */
         EvalSummaryView: {
             /**
+             * Adopted Count
+             * @description 已指定采用版本的素材条数
+             * @default 0
+             */
+            adopted_count: number;
+            /**
              * Candidate Summaries
              * @description 按候选批次聚合的实时指标
              */
@@ -2710,6 +2711,24 @@ export interface components {
              * @description 逐条素材明细
              */
             items: components["schemas"]["EvalItemSummaryView"][];
+            /**
+             * Low Score Count
+             * @description 低分素材条数
+             * @default 0
+             */
+            low_score_count: number;
+            /**
+             * Pending Review Count
+             * @description 低分且未复查素材条数
+             * @default 0
+             */
+            pending_review_count: number;
+            /**
+             * Reviewed Count
+             * @description 已复查素材条数
+             * @default 0
+             */
+            reviewed_count: number;
             /** @description 当前运行状态 */
             run: components["schemas"]["EvalRunStatusView"];
         };
@@ -2905,6 +2924,11 @@ export interface components {
              * @description 本轮整轮耗时毫秒（恢复历史后仍可显示；缺省 null）
              */
             elapsed_ms?: number | null;
+            /**
+             * Model
+             * @description 本条助手消息实际使用的模型名（试标临时换模型对比用）
+             */
+            model?: string | null;
             /**
              * Partial
              * @description True = 断流 / 报错时落盘的半截回复（界面标注「未完成」）
@@ -3151,6 +3175,70 @@ export interface components {
             winner: "a" | "b" | "tie";
         };
         /**
+         * ItemReviewRequest
+         * @description PUT /api/workdirs/{wid}/eval/reviews 的请求体：更新单条素材复查状态、采用版本与备注。
+         */
+        ItemReviewRequest: {
+            /**
+             * Adopted Seq
+             * @description 采用的候选批次序号；省略保持不变
+             */
+            adopted_seq?: number | null;
+            /**
+             * Clear Adopted
+             * @description True 时清除已采用批次（优先级高于 adopted_seq）
+             * @default false
+             */
+            clear_adopted: boolean;
+            /**
+             * Item
+             * @description 素材主干名
+             */
+            item: string;
+            /**
+             * Note
+             * @description 复查备注；省略保持不变
+             */
+            note?: string | null;
+            /**
+             * Reviewed
+             * @description 是否标记已复查；省略保持不变
+             */
+            reviewed?: boolean | null;
+        };
+        /**
+         * ItemReviewView
+         * @description 单条素材的复查持久化记录。
+         */
+        ItemReviewView: {
+            /**
+             * Adopted Seq
+             * @description 采用的候选批次序号
+             */
+            adopted_seq?: number | null;
+            /**
+             * Item
+             * @description 素材主干名
+             */
+            item: string;
+            /**
+             * Note
+             * @description 复查备注
+             * @default
+             */
+            note: string;
+            /**
+             * Reviewed
+             * @description 是否已复查
+             */
+            reviewed: boolean;
+            /**
+             * Updated At
+             * @description 最后更新时刻（UTC ISO 8601）
+             */
+            updated_at: string;
+        };
+        /**
          * ItemRowView
          * @description 左列的一行——六分组共用一个行形状，用不上的字段为 null。
          *
@@ -3234,14 +3322,14 @@ export interface components {
         };
         /**
          * LabelRequest
-         * @description POST /api/label 的请求体。
+         * @description POST /api/label 与 POST /api/label/stream 的请求体。
          */
         LabelRequest: {
             /**
              * Endpoint Id
-             * @description 本轮使用的端点配置 ID（请求显式携带端点——ADR 2026-09-30「全局当前使用退役」；缺失由请求校验直接判 422）
+             * @description 本轮临时覆盖的端点配置 ID（不改策略配置）；缺省时从 strategy_id 对应策略读取
              */
-            endpoint_id: string;
+            endpoint_id?: string | null;
             /**
              * Image Base64
              * @description 图片（data URL 或纯 base64）；缺省纯文本轮
@@ -3260,10 +3348,10 @@ export interface components {
              */
             instruction: string;
             /**
-             * Prompt Id
-             * @description 基础提示词 ID；续接时缺省沿用会话设置
+             * Prompt Body
+             * @description 实时提示词正文；缺省时优先从 strategy_id 读取，续接时沿用会话设置
              */
-            prompt_id?: string | null;
+            prompt_body?: string | null;
             /**
              * Session Id
              * @description 续接的会话 id；缺省新建
@@ -3271,7 +3359,7 @@ export interface components {
             session_id?: string | null;
             /**
              * Skill Ids
-             * @description 启用的 skill ID 清单；缺省沿用会话设置
+             * @description 启用的 skill ID 清单；缺省沿用策略或会话设置
              */
             skill_ids?: string[] | null;
             /**
@@ -3310,6 +3398,11 @@ export interface components {
         LabelResponse: {
             /** Caption */
             caption: string;
+            /**
+             * Model
+             * @description 本轮实际调用的模型名
+             */
+            model?: string | null;
             /** Session Id */
             session_id: string;
         };
@@ -3451,107 +3544,6 @@ export interface components {
              * @description 机器可读的错误类别 slug（如 task-not-found）
              */
             type: string;
-        };
-        /**
-         * PromptCreated
-         * @description POST /api/prompts 的响应体（服务端分配 ID）。
-         */
-        PromptCreated: {
-            /**
-             * Body Chars
-             * @description 注入正文字符数（提示词全文，即打标请求的注入量）
-             */
-            body_chars: number;
-            /** Description */
-            description: string;
-            /**
-             * Id
-             * @description 提示词 ID（内部稳定身份，不随改名变化）
-             */
-            id: string;
-            /**
-             * Name
-             * @description 显示名（可改、允许重名）
-             */
-            name: string;
-        };
-        /**
-         * PromptFull
-         * @description 提示词全文。
-         */
-        PromptFull: {
-            /** Body */
-            body: string;
-            /**
-             * Body Chars
-             * @description 注入正文字符数（提示词全文，即打标请求的注入量）
-             */
-            body_chars: number;
-            /** Description */
-            description: string;
-            /**
-             * Id
-             * @description 提示词 ID（内部稳定身份，不随改名变化）
-             */
-            id: string;
-            /**
-             * Name
-             * @description 显示名（可改、允许重名）
-             */
-            name: string;
-        };
-        /**
-         * PromptInfo
-         * @description 提示词条目（列表项）。
-         */
-        PromptInfo: {
-            /**
-             * Body Chars
-             * @description 注入正文字符数（提示词全文，即打标请求的注入量）
-             */
-            body_chars: number;
-            /** Description */
-            description: string;
-            /**
-             * Id
-             * @description 提示词 ID（内部稳定身份，不随改名变化）
-             */
-            id: string;
-            /**
-             * Name
-             * @description 显示名（可改、允许重名）
-             */
-            name: string;
-        };
-        /**
-         * PromptRenameRequest
-         * @description POST /api/prompts/{id}/rename 的请求体。
-         */
-        PromptRenameRequest: {
-            /**
-             * New Name
-             * @description 新显示名（可改、允许重名）
-             */
-            new_name: string;
-        };
-        /**
-         * PromptSaveRequest
-         * @description POST /api/prompts 与 PUT /api/prompts/{id} 的请求体。
-         */
-        PromptSaveRequest: {
-            /** Body */
-            body: string;
-            /**
-             * Description
-             * @default
-             */
-            description: string;
-            /**
-             * Name
-             * @description 显示名；缺省 = 沿用现有显示名
-             * @default
-             */
-            name: string;
         };
         /**
          * ReimportRequest
@@ -3928,13 +3920,41 @@ export interface components {
         };
         /**
          * SettingsView
-         * @description 会话当前设置（引用存各资产的稳定 ID）。
+         * @description 会话当前设置。
          */
         SettingsView: {
-            /** Prompt Id */
-            prompt_id: string | null;
+            /**
+             * Endpoint Id
+             * @description 会话记录的当前/临时端点配置 ID
+             */
+            endpoint_id?: string | null;
+            /** Prompt Body */
+            prompt_body?: string | null;
             /** Skill Ids */
             skill_ids: string[];
+        };
+        /**
+         * SkillCreateRequest
+         * @description POST /api/skills 的请求体：新建空白技能包。
+         */
+        SkillCreateRequest: {
+            /**
+             * Body
+             * @description SKILL.md 初始正文（可空）
+             * @default
+             */
+            body: string;
+            /**
+             * Description
+             * @description 技能说明（可空）
+             * @default
+             */
+            description: string;
+            /**
+             * Name
+             * @description 技能显示名（非空，允许重名）
+             */
+            name: string;
         };
         /**
          * SkillFileContent
@@ -4159,9 +4179,6 @@ export interface components {
         /**
          * StrategyRebindRequest
          * @description POST /api/strategies/{id}/rebind 的请求体：缺失引用的「重新指定」。
-         *
-         *     只更新提供的引用位，其余保持不变——对置灰策略来说，健康的引用没有理由
-         *     被 UI 一起重交一遍。至少提供一个字段。
          */
         StrategyRebindRequest: {
             /**
@@ -4169,11 +4186,6 @@ export interface components {
              * @description 新的端点配置 ID；缺省 = 不变
              */
             endpoint_id?: string | null;
-            /**
-             * Prompt Id
-             * @description 新的基础提示词 ID；缺省 = 不变
-             */
-            prompt_id?: string | null;
             /**
              * Skill Ids
              * @description 新的 Skill ID 清单（整体替换）；缺省 = 不变
@@ -4231,10 +4243,11 @@ export interface components {
              */
             name: string;
             /**
-             * Prompt Id
-             * @description 基础提示词 ID（必须已存在）
+             * Prompt Body
+             * @description 内嵌基础提示词正文
+             * @default
              */
-            prompt_id: string;
+            prompt_body: string;
             /**
              * Skill Ids
              * @description 启用 Skill ID 清单（必须已存在）
@@ -4244,11 +4257,6 @@ export interface components {
         /**
          * StrategyView
          * @description 库策略条目——列表 / 详情 / 创建 / 更新的响应体。
-         *
-         *     available = 引用健康度（现查）：任一引用（端点配置 / 提示词 / Skill）已不存在
-         *     则为 False，missing_refs 给出缺失清单（界面置灰、禁止应用、走重新指定）。
-         *     引用一律存各资产的稳定 ID（2026-09-23 ID 化；显示名由前端从各资产列表现查），
-         *     同时携带保存时刻的引用名快照——缺失位的兜底展示（资产已删时名字无处现查）。
          */
         StrategyView: {
             /**
@@ -4258,7 +4266,7 @@ export interface components {
             available: boolean;
             /**
              * Body Chars
-             * @description 注入正文字符数（基础提示词正文 + 引用的启用 Skill 注入全文；引用缺失或停用按 0 计），供列表展示字数
+             * @description 注入正文字符数（内嵌提示词正文 + 引用的启用 Skill 注入全文）
              */
             body_chars: number;
             /**
@@ -4268,7 +4276,7 @@ export interface components {
             created_at: string;
             /**
              * Damaged
-             * @description 库策略文件损坏标记：True = 条目由损坏文件降级而来，仅 id / name（文件名去 .json）有意义，available 恒 False、引用与字数无意义
+             * @description 库策略文件损坏标记：True = 条目由损坏文件降级而来
              * @default false
              */
             damaged: boolean;
@@ -4284,7 +4292,7 @@ export interface components {
             endpoint_id: string;
             /**
              * Endpoint Name
-             * @description 引用名快照：保存时刻的端点显示名（引用缺失时兜底展示；健康时以现查为准，旧文件为空串）
+             * @description 引用名快照：保存时刻的端点显示名（引用缺失时兜底展示；健康时以现查为准）
              * @default
              */
             endpoint_name: string;
@@ -4304,16 +4312,11 @@ export interface components {
              */
             name: string;
             /**
-             * Prompt Id
-             * @description 基础提示词 ID 引用
-             */
-            prompt_id: string;
-            /**
-             * Prompt Name
-             * @description 引用名快照：保存时刻的基础提示词显示名（同上）
+             * Prompt Body
+             * @description 内嵌基础提示词正文
              * @default
              */
-            prompt_name: string;
+            prompt_body: string;
             /**
              * Skill Ids
              * @description 启用 Skill ID 引用清单（有序）
@@ -4321,7 +4324,7 @@ export interface components {
             skill_ids: string[];
             /**
              * Skill Names
-             * @description 引用名快照：保存时刻的各 Skill 显示名（与 skill_ids 同序；同上）
+             * @description 引用名快照：保存时刻的各 Skill 显示名（与 skill_ids 同序）
              */
             skill_names?: string[];
             /**
@@ -4329,6 +4332,54 @@ export interface components {
              * @description 最近更新时刻（UTC ISO 8601）
              */
             updated_at: string;
+        };
+        /**
+         * SummarizeRuleRequest
+         * @description POST /api/label/summarize-rule 的请求体：将对话修改指令提炼为单条规则。
+         */
+        SummarizeRuleRequest: {
+            /**
+             * Current Prompt
+             * @description 当前策略提示词正文（用于去重与风格对齐）
+             * @default
+             */
+            current_prompt: string;
+            /**
+             * Endpoint Id
+             * @description 可选端点配置 ID 覆盖（优先于 strategy_id）
+             */
+            endpoint_id?: string | null;
+            /**
+             * Instruction
+             * @description 用户在试标对话中提出的修改要求
+             */
+            instruction: string;
+            /**
+             * Session Id
+             * @description 可选会话 ID（附带最近对话上下文）
+             */
+            session_id?: string | null;
+            /**
+             * Strategy Id
+             * @description 当前策略 ID（缺省 endpoint_id 时从策略解析端点）
+             */
+            strategy_id?: string | null;
+        };
+        /**
+         * SummarizeRuleResponse
+         * @description POST /api/label/summarize-rule 的响应体。
+         */
+        SummarizeRuleResponse: {
+            /**
+             * Model
+             * @description 执行规则提炼的模型名
+             */
+            model: string;
+            /**
+             * Rule
+             * @description 提炼后的单条简洁规则，可直接追加到提示词正文
+             */
+            rule: string;
         };
         /** ValidationError */
         ValidationError: {
@@ -5052,7 +5103,7 @@ export interface operations {
                     "application/json": components["schemas"]["LabelResponse"];
                 };
             };
-            /** @description 输入不合法（图片 / 视频不合法或互斥、提示词未选、空轮、端点配置缺失） */
+            /** @description 输入不合法（图片 / 视频不合法或互斥、提示词未提供、空轮、端点配置缺失） */
             400: {
                 headers: {
                     [name: string]: unknown;
@@ -5062,7 +5113,7 @@ export interface operations {
                     "application/problem+json": unknown;
                 };
             };
-            /** @description 会话 / 提示词 / 端点配置不存在 */
+            /** @description 会话 / 策略 / 端点配置不存在 */
             404: {
                 headers: {
                     [name: string]: unknown;
@@ -5135,7 +5186,7 @@ export interface operations {
                     "application/problem+json": unknown;
                 };
             };
-            /** @description 会话 / 提示词 / 端点配置不存在 */
+            /** @description 会话 / 策略 / 端点配置不存在 */
             404: {
                 headers: {
                     [name: string]: unknown;
@@ -5156,27 +5207,7 @@ export interface operations {
             };
         };
     };
-    list_all_api_prompts_get: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["PromptInfo"][];
-                };
-            };
-        };
-    };
-    create_api_prompts_post: {
+    summarize_rule_api_label_summarize_rule_post: {
         parameters: {
             query?: never;
             header?: never;
@@ -5185,40 +5216,9 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": components["schemas"]["PromptSaveRequest"];
+                "application/json": components["schemas"]["SummarizeRuleRequest"];
             };
         };
-        responses: {
-            /** @description Successful Response */
-            201: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["PromptCreated"];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    get_one_api_prompts__pid__get: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                pid: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
         responses: {
             /** @description Successful Response */
             200: {
@@ -5226,10 +5226,10 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["PromptFull"];
+                    "application/json": components["schemas"]["SummarizeRuleResponse"];
                 };
             };
-            /** @description 提示词文件损坏（格式非法） */
+            /** @description 修改要求为空或未指定模型端点 */
             400: {
                 headers: {
                     [name: string]: unknown;
@@ -5239,7 +5239,7 @@ export interface operations {
                     "application/problem+json": unknown;
                 };
             };
-            /** @description 提示词不存在 */
+            /** @description 策略 / 会话 / 端点配置不存在 */
             404: {
                 headers: {
                     [name: string]: unknown;
@@ -5258,159 +5258,14 @@ export interface operations {
                     "application/json": components["schemas"]["HTTPValidationError"];
                 };
             };
-        };
-    };
-    save_api_prompts__pid__put: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                pid: string;
-            };
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["PromptSaveRequest"];
-            };
-        };
-        responses: {
-            /** @description Successful Response */
-            204: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-            /** @description 显示名不合法 */
-            400: {
+            /** @description 模型端点调用失败 */
+            502: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
                     "application/json": components["schemas"]["Problem"];
                     "application/problem+json": unknown;
-                };
-            };
-            /** @description 提示词不存在 */
-            404: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["Problem"];
-                    "application/problem+json": unknown;
-                };
-            };
-            /** @description 提示词超出 32k 字符护栏 */
-            413: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["Problem"];
-                    "application/problem+json": unknown;
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    remove_api_prompts__pid__delete: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                pid: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            204: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-            /** @description 提示词不存在 */
-            404: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["Problem"];
-                    "application/problem+json": unknown;
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    rename_api_prompts__pid__rename_post: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                pid: string;
-            };
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["PromptRenameRequest"];
-            };
-        };
-        responses: {
-            /** @description Successful Response */
-            204: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-            /** @description 新名称不合法 */
-            400: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["Problem"];
-                    "application/problem+json": unknown;
-                };
-            };
-            /** @description 要改名的提示词不存在 */
-            404: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["Problem"];
-                    "application/problem+json": unknown;
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
                 };
             };
         };
@@ -5782,6 +5637,49 @@ export interface operations {
             };
         };
     };
+    create_one_api_skills_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SkillCreateRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SkillInfo"];
+                };
+            };
+            /** @description 技能名或格式不合法 */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                    "application/problem+json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     import_one_api_skills_import_post: {
         parameters: {
             query?: never;
@@ -6125,6 +6023,56 @@ export interface operations {
             };
             /** @description 文件已被其他写者修改 */
             409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                    "application/problem+json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    delete_package_file_api_skills__sid__files__path__delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                sid: string;
+                path: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description 路径不合法或禁止删除 SKILL.md */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                    "application/problem+json": unknown;
+                };
+            };
+            /** @description skill 或参考文件不存在 */
+            404: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -8482,6 +8430,68 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["EvalClearResultView"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    put_item_review_api_workdirs__wid__eval_reviews_put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                wid: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ItemReviewRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ItemReviewView"];
                 };
             };
             /** @description Bad Request */

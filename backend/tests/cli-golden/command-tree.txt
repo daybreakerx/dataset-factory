@@ -1,4 +1,4 @@
-共 70 条命令
+共 68 条命令
 batch add
 batch edit
 batch exclude
@@ -24,6 +24,7 @@ config show
 config test
 eval config
 eval reset
+eval review
 eval run
 eval score
 eval status
@@ -31,16 +32,12 @@ eval summary
 export plan
 export run
 label
-prompt list
-prompt rename
-prompt rm
-prompt save
-prompt show
 run
 serve
 session list
 session remove
 session show
+skill add
 skill disable
 skill enable
 skill files
@@ -49,6 +46,7 @@ skill list
 skill read
 skill rename
 skill rm
+skill rm-file
 strategy add
 strategy copy
 strategy edit

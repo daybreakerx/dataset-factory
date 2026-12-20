@@ -8,7 +8,6 @@ from typing import Annotated
 import typer
 
 from ..llm import config_id_by_display_name, has_config, list_configs
-from ..prompts import PromptError, list_prompts, prompt_id_by_display_name, read_prompt
 from ..runs import (
     RetryItemNotEligibleError,
     add_retry_items,
@@ -73,18 +72,6 @@ def _resolve_config_ref(ref: str) -> str:
     return resolved
 
 
-def _resolve_prompt_ref(ref: str) -> str:
-    """提示词引用（ID 或唯一显示名）→ 提示词 ID。"""
-    try:
-        return read_prompt(ref).id
-    except PromptError:
-        pass
-    resolved = prompt_id_by_display_name(ref)
-    if resolved is None:
-        raise typer.BadParameter(f"提示词不存在或显示名重名：{ref}")
-    return resolved
-
-
 def _resolve_skill_ref(ref: str) -> str:
     """skill 引用（ID 或唯一显示名）→ skill ID。"""
     try:
@@ -97,6 +84,19 @@ def _resolve_skill_ref(ref: str) -> str:
     return resolved
 
 
+def _read_prompt_body(prompt_body: str | None, prompt_file: Path | None) -> str | None:
+    if prompt_body is not None and prompt_file is not None:
+        raise typer.BadParameter("--prompt-body 与 --prompt-file 不能同时使用。")
+    if prompt_file is not None:
+        try:
+            return prompt_file.read_text(encoding="utf-8")
+        except OSError as exc:
+            raise typer.BadParameter(
+                f"无法读取提示词文件 {prompt_file}：{exc.strerror or exc}"
+            ) from exc
+    return prompt_body
+
+
 @app.command("add")
 @handle_domain_errors
 def add(
@@ -105,13 +105,21 @@ def add(
     name: Annotated[str | None, typer.Option("--name")] = None,
     description: Annotated[str, typer.Option("--desc")] = "",
     endpoint: Annotated[str | None, typer.Option("--endpoint")] = None,
-    prompt: Annotated[str | None, typer.Option("--prompt")] = None,
+    prompt_body: Annotated[
+        str | None,
+        typer.Option("--prompt-body", help="基础提示词正文（与 --prompt-file 互斥）"),
+    ] = None,
+    prompt_file: Annotated[
+        Path | None,
+        typer.Option("--prompt-file", help="从文本文件读取基础提示词正文"),
+    ] = None,
     skills: Annotated[list[str] | None, typer.Option("--skill")] = None,
 ) -> None:
-    """从库复制策略或从零配置新批次；脚本须显式给出名称、端点与提示词。"""
+    """从库复制策略或从零配置新批次；脚本须显式给出名称、端点与提示词正文。"""
     root = registered_root(registered_id(path))
+    resolved_prompt = _read_prompt_body(prompt_body, prompt_file)
     if library is not None:
-        if endpoint is not None or prompt is not None or skills is not None:
+        if endpoint is not None or resolved_prompt is not None or skills is not None:
             raise typer.BadParameter("从库应用时不能同时提供组合参数。")
         entries = list_strategies()
         matches = [entry for entry in entries if entry.id == library]
@@ -125,18 +133,20 @@ def add(
     else:
         batch_name = name
         batch_endpoint = endpoint
-        batch_prompt = prompt
+        batch_prompt = resolved_prompt
         if batch_name is None or batch_endpoint is None or batch_prompt is None:
             if not sys.stdin.isatty():
                 raise typer.BadParameter(
-                    "非交互新建须提供 --name、--endpoint、--prompt，或 --from-library。"
+                    "非交互新建须提供 --name、--endpoint、--prompt-body/--prompt-file，或 --from-library。"
                 )
             batch_name = batch_name or typer.prompt("批次名称", err=True)
             batch_endpoint = batch_endpoint or _choose(
                 "端点", [f"{entry.name} ({entry.id})" for entry in list_configs()]
             )
-            batch_prompt = batch_prompt or _choose(
-                "提示词", [f"{entry.name} ({entry.id})" for entry in list_prompts()]
+            batch_prompt = (
+                batch_prompt
+                if batch_prompt is not None
+                else typer.prompt("基础提示词正文", default="", err=True)
             )
             if skills is None:
                 skills = [
@@ -147,13 +157,12 @@ def add(
                 ]
         if not batch_name.strip():
             raise typer.BadParameter("批次名称不能为空。")
-        # 交互给出的「名字 (id)」形态或直接给的引用 → 统一解析成 ID。
         result = create_batch(
             root,
             name=batch_name,
             description=description,
             endpoint_id=_resolve_config_ref(batch_endpoint),
-            prompt_id=_resolve_prompt_ref(batch_prompt),
+            prompt_body=batch_prompt,
             skill_ids=[_resolve_skill_ref(item) for item in (skills or [])],
         )
     print_result(asdict(result))

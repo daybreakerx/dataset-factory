@@ -11,9 +11,10 @@
 ┌─ Options ────────────────────────────────────────────────────────────────────────────────────────────────────────────┐
 │ --name                <str>                                                                                          │
 │ --endpoint            <str>                                                                                          │
-│ --prompt              <str>                                                                                          │
+│ --prompt-body         <str>   更新内嵌基础提示词正文（与 --prompt-file 互斥）                                        │
+│ --prompt-file         <path>  从文本文件更新基础提示词正文                                                           │
 │ --skill               <str>                                                                                          │
 │ --clear-skills                                                                                                       │
 │ --desc                <str>                                                                                          │
-│ --help                       Show this message and exit.                                                             │
+│ --help                        Show this message and exit.                                                            │
 └──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────┘

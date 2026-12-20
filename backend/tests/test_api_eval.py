@@ -19,7 +19,6 @@ from dataset_factory.llm import (
     StreamDelta,
     create_config,
 )
-from dataset_factory.prompts import Prompt, save_prompt
 from dataset_factory.strategies import create_batch, create_strategy
 from dataset_factory.workdir import WorkdirRegistry, product_filename
 
@@ -63,13 +62,11 @@ def _setup_env(tmp_path: Path) -> tuple[TestClient, str, Path, str]:
     ep_id = create_config(
         "judge-ep", "https://api.example.com/v1", "judge-model", SecretValue("k")
     )
-    prompt_id = save_prompt(
-        Prompt(name="judge-prompt", description="", body="你是裁判。")
-    )
+    prompt_body = "你是裁判。"
     judge = create_strategy(
         name="裁判策略",
         endpoint_id=ep_id,
-        prompt_id=prompt_id,
+        prompt_body=prompt_body,
         skill_ids=[],
     )
 
@@ -84,7 +81,7 @@ def _setup_env(tmp_path: Path) -> tuple[TestClient, str, Path, str]:
         name="批次A",
         description="",
         endpoint_id=ep_id,
-        prompt_id=prompt_id,
+        prompt_body=prompt_body,
         skill_ids=[],
     )
     create_batch(
@@ -92,7 +89,7 @@ def _setup_env(tmp_path: Path) -> tuple[TestClient, str, Path, str]:
         name="批次B",
         description="",
         endpoint_id=ep_id,
-        prompt_id=prompt_id,
+        prompt_body=prompt_body,
         skill_ids=[],
     )
     (root / product_filename(1, "img1")).write_text("A对img1的描述", encoding="utf-8")
@@ -131,6 +128,7 @@ def test_config_read_save_and_validation(tmp_path: Path, temp_data_root: Path) -
             {"name": "准确性", "kind": "score5"},
             {"name": "无幻觉", "kind": "binary"},
         ],
+        "low_score_threshold": 3.5,
     }
     saved = client.put(f"/api/workdirs/{wid}/eval/config", json=payload)
     assert saved.status_code == 200

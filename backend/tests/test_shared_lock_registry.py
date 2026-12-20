@@ -6,8 +6,8 @@
 
 1. 同线程在同一把锁上嵌套进入 → 必须能过（走可重入计数，而不是自锁到超时）；
 2. 两个线程争同一把锁 → 必须串行（临界区里的计数器不允许交错）；
-3. 提示词的「备份 + 换版」在并发保存下不互相吞历史；
-4. 技能与提示词的写锁共用同一份注册表（同一把物理锁全进程一个实例）。
+3. 技能文件并发保存受锁保护、另一个写者长期持锁时超时报可操作的忙；
+4. 技能与工作目录的写锁共用同一份注册表（同一把物理锁全进程一个实例）。
 """
 
 from __future__ import annotations
@@ -19,18 +19,12 @@ from pathlib import Path
 import pytest
 
 from dataset_factory._locks import shared_file_lock
-from dataset_factory.prompts import Prompt, list_prompts, save_prompt
-from dataset_factory.prompts import store as prompt_store
-from dataset_factory.prompts.errors import PromptError
+from dataset_factory.skills import create_skill, read_skill_file, save_skill_file
 from dataset_factory.skills import store as skill_store
+from dataset_factory.skills.errors import SkillError
 from dataset_factory.workdir.locks import StateLock
 
 LOCK_TIMEOUT = 20.0
-
-
-def _prompt(name: str, body: str, pid: str = "") -> Prompt:
-    """测试便捷封装：一条合法提示词（pid 传入 = 覆写同一条，ID 语义）。"""
-    return Prompt(id=pid, name=name, description="", body=body)
 
 
 def test_nested_acquire_on_same_path_does_not_self_lock(tmp_path: Path) -> None:
@@ -72,66 +66,27 @@ def test_two_threads_serialise_on_one_lock(tmp_path: Path) -> None:
     assert counter["value"] == 160
 
 
-def test_prompts_and_skills_share_the_registry(
-    tmp_path: Path, temp_data_root: Path
-) -> None:
-    """三个域取同一把物理锁 → 同一个实例（各自新建实例的写法正是自锁来源）。"""
-    prompts_lock = tmp_path / "shared-name.edit.lock"
-    skills_lock = tmp_path / "shared-skill.edit.lock"
+def test_skills_share_the_registry(tmp_path: Path, temp_data_root: Path) -> None:
+    """各域取同一把物理锁 → 同一个实例（各自新建实例的写法正是自锁来源）。"""
+    first_lock = tmp_path / "shared-name.edit.lock"
+    second_lock = tmp_path / "shared-skill.edit.lock"
 
-    first = shared_file_lock(prompts_lock)
-    second = shared_file_lock(prompts_lock)
-    other = shared_file_lock(skills_lock)
+    first = shared_file_lock(first_lock)
+    second = shared_file_lock(first_lock)
+    other = shared_file_lock(second_lock)
 
     assert first is second
     assert first is not other
-    assert shared_file_lock is prompt_store.shared_file_lock
     assert shared_file_lock is skill_store.shared_file_lock
 
 
-def test_concurrent_prompt_saves_keep_every_history_entry(
+def test_skill_lock_reports_busy_when_another_writer_holds_it(
     temp_data_root: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """并发保存同一条提示词：历史一份不吞、当前版是两次写入之一的完整内容。"""
-    pid = save_prompt(_prompt("caption", "第一版"))
-    history_dir = temp_data_root / "prompts" / "_history"
-    barrier = threading.Barrier(3)
-    errors: list[BaseException] = []
-
-    def writer(body: str) -> None:
-        try:
-            barrier.wait(LOCK_TIMEOUT)
-            save_prompt(_prompt("caption", body, pid=pid))
-        except BaseException as exc:  # noqa: BLE001 - 异常带回主线程断言
-            errors.append(exc)
-
-    threads = [
-        threading.Thread(target=writer, args=(f"第 {index} 版",))
-        for index in range(1, 3)
-    ]
-    for thread in threads:
-        thread.start()
-    barrier.wait(LOCK_TIMEOUT)
-    for thread in threads:
-        thread.join(LOCK_TIMEOUT * 2)
-
-    assert not errors
-    assert len(list_prompts()) == 1
-    history = sorted(path.name for path in history_dir.glob(f"{pid}.*.md"))
-    assert len(history) == 2
-    current = (temp_data_root / "prompts" / f"{pid}.md").read_text(encoding="utf-8")
-    assert "第 1 版" in current or "第 2 版" in current
-
-
-def test_prompt_lock_reports_busy_when_another_writer_holds_it(
-    temp_data_root: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """另一个写者长期持锁：本方超时即报可操作的忙，且不改磁盘内容。
-
-    必须换个线程持锁——同线程嵌套是共享实例的可重入，本来就该过（前一条用例就是它）。
-    """
-    pid = save_prompt(_prompt("locked", "原版"))
-    lock_path = temp_data_root / "prompts" / f".{pid}.edit.lock"
+    """另一个写者长期持锁：本方超时即报可操作的忙，且不改磁盘内容。"""
+    created = create_skill("locked-skill", body="原版内容")
+    original = read_skill_file(created.id, "SKILL.md")
+    lock_path = temp_data_root / "skills" / f".{created.id}.edit.lock"
     acquired = threading.Event()
     release = threading.Event()
 
@@ -143,17 +98,20 @@ def test_prompt_lock_reports_busy_when_another_writer_holds_it(
     thread = threading.Thread(target=holder)
     thread.start()
     assert acquired.wait(LOCK_TIMEOUT)
-    monkeypatch.setattr("dataset_factory.prompts.store._EDIT_LOCK_TIMEOUT_SECONDS", 0.2)
+    monkeypatch.setattr("dataset_factory.skills.store._EDIT_LOCK_TIMEOUT_SECONDS", 0.2)
     try:
-        with pytest.raises(PromptError, match="正在被另一个进程修改"):
-            save_prompt(_prompt("locked", "新版", pid=pid))
+        with pytest.raises(SkillError, match="正在保存"):
+            save_skill_file(
+                created.id,
+                "SKILL.md",
+                original.replace("原版内容", "新版内容"),
+                original_content=original,
+            )
     finally:
         release.set()
         thread.join(LOCK_TIMEOUT)
 
-    assert "原版" in (temp_data_root / "prompts" / f"{pid}.md").read_text(
-        encoding="utf-8"
-    )
+    assert "原版内容" in read_skill_file(created.id, "SKILL.md")
 
 
 def test_only_the_registry_constructs_file_locks() -> None:

@@ -82,6 +82,10 @@ class EvalItemSummary:
     human_dimensions: dict[int, ItemDimensionScore]
     ai_pairwise: list[ItemPairwiseScore]
     human_pairwise: list[ItemPairwiseScore]
+    reviewed: bool = False
+    adopted_seq: int | None = None
+    note: str = ""
+    low_score: bool = False
 
 
 @dataclass(frozen=True)
@@ -92,6 +96,10 @@ class EvalSummary:
     run: EvalRunStatus
     candidate_summaries: list[CandidateSummary]
     items: list[EvalItemSummary]
+    reviewed_count: int = 0
+    low_score_count: int = 0
+    pending_review_count: int = 0
+    adopted_count: int = 0
 
 
 def _project_scores(
@@ -152,12 +160,33 @@ def _compute_pairwise_stats(
     return wins, losses, ties, (round(wins / total, 4) if total > 0 else None)
 
 
+def _is_item_low_score(
+    ai_dims: dict[int, ItemDimensionScore],
+    human_dims: dict[int, ItemDimensionScore],
+    threshold: float,
+) -> bool:
+    """判定单条素材是否低于低分线（任一候选的 score5 均分 < threshold 或任一 binary 为 False）。"""
+    for dim_map in (ai_dims, human_dims):
+        for view in dim_map.values():
+            score5_vals: list[int] = []
+            for val in view.scores.values():
+                if isinstance(val, bool):
+                    if not val:
+                        return True
+                else:
+                    score5_vals.append(val)
+            if score5_vals and (sum(score5_vals) / len(score5_vals)) < threshold:
+                return True
+    return False
+
+
 def summarize_eval(workdir: Path) -> EvalSummary:
     """实时读取工作目录配置、打分日志、运行状态与素材产物，计算完整汇总。"""
     store = EvalStore(workdir, ensure_dir=False)
     config = store.read_config()
     run = store.read_run_status()
     dim_map, pair_map = store.read_scores()
+    reviews = store.read_reviews()
 
     batch_names = {entry.seq: entry.name for entry in list_batches(workdir)}
     candidates = list(config.candidates)
@@ -255,6 +284,10 @@ def summarize_eval(workdir: Path) -> EvalSummary:
         )
 
     items: list[EvalItemSummary] = []
+    reviewed_count = 0
+    low_score_count = 0
+    pending_review_count = 0
+    adopted_count = 0
     for item, asset_path in sorted(assets.items()):
         captions = {
             seq: (
@@ -266,23 +299,49 @@ def summarize_eval(workdir: Path) -> EvalSummary:
             )
             for seq in candidates
         }
+        ai_dims = item_ai_dims.get(item, {})
+        human_dims = item_human_dims.get(item, {})
+        review = reviews.get(item)
+        reviewed = review.reviewed if review is not None else False
+        adopted_seq = review.adopted_seq if review is not None else None
+        note = review.note if review is not None else ""
+        low_score = _is_item_low_score(ai_dims, human_dims, config.low_score_threshold)
+        if reviewed:
+            reviewed_count += 1
+        if low_score:
+            low_score_count += 1
+            if not reviewed:
+                pending_review_count += 1
+        if adopted_seq is not None:
+            adopted_count += 1
         items.append(
             EvalItemSummary(
                 item=item,
                 name=asset_path.name,
                 media=media_kind(asset_path.name),
                 captions=captions,
-                ai_dimensions=item_ai_dims.get(item, {}),
-                human_dimensions=item_human_dims.get(item, {}),
+                ai_dimensions=ai_dims,
+                human_dimensions=human_dims,
                 ai_pairwise=sorted(
                     item_ai_pairs.get(item, []), key=lambda p: (p.pair_a, p.pair_b)
                 ),
                 human_pairwise=sorted(
                     item_human_pairs.get(item, []), key=lambda p: (p.pair_a, p.pair_b)
                 ),
+                reviewed=reviewed,
+                adopted_seq=adopted_seq,
+                note=note,
+                low_score=low_score,
             )
         )
 
     return EvalSummary(
-        config=config, run=run, candidate_summaries=candidate_summaries, items=items
+        config=config,
+        run=run,
+        candidate_summaries=candidate_summaries,
+        items=items,
+        reviewed_count=reviewed_count,
+        low_score_count=low_score_count,
+        pending_review_count=pending_review_count,
+        adopted_count=adopted_count,
     )

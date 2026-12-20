@@ -118,7 +118,7 @@ export function NewStrategyDialog({
       ? "正在读取策略配置"
       : "";
   const libraryValue = source?.endpoint_id ?? endpoint;
-  const promptValue = source?.prompt_id ?? prompt;
+  const promptValue = source?.prompt_body ?? prompt;
 
   async function create() {
     if (pending.current || completed.current || !valid) return;
@@ -135,7 +135,7 @@ export function NewStrategyDialog({
               type: "scratch",
               name: name.trim(),
               endpoint_id: endpoint,
-              prompt_id: prompt,
+              prompt_body: prompt,
               skill_ids: skills,
             }
           : { type: "library", id: library, name: name.trim() || null },
@@ -214,7 +214,7 @@ export function NewStrategyDialog({
             desc: entry.available
               ? [
                   entry.endpoint_name,
-                  entry.prompt_name,
+                  `${entry.body_chars} 字`,
                   `Skill ${entry.skill_ids.length}`,
                 ].join(" ｜ ")
               : "不可应用 · 点击重新指定",

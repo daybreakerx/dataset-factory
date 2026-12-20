@@ -7,19 +7,19 @@ Try 'root --help' for help.
 │ No such command 'no-such-command'.                                                                                   │
 └──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────┘
 
-$ dsf prompt show
+$ dsf strategy show
 退出码：2
 ---- 输出 ----
-Usage: root prompt show [OPTIONS] {ref}
-Try 'root prompt show --help' for help.
+Usage: root strategy show [OPTIONS] {strategy_id}
+Try 'root strategy show --help' for help.
 ┌─ Error ──────────────────────────────────────────────────────────────────────────────────────────────────────────────┐
-│ Missing argument 'ref'.                                                                                              │
+│ Missing argument 'strategy_id'.                                                                                      │
 └──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────┘
 
-$ dsf prompt show 不存在的提示词
+$ dsf strategy show missing-strategy
 退出码：1
 ---- 输出 ----
-错误：提示词 '不存在的提示词' 不存在（或显示名重名不唯一）；用 dsf prompt list 查看各条目的 ID。
+错误：库策略 missing-strategy 不存在——可能已被删除，请刷新策略库后重试。
 
 $ dsf workdir show missing-id
 退出码：1
@@ -44,7 +44,7 @@ Try 'root config remove --help' for help.
 │ Missing argument 'ref'.                                                                                              │
 └──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────┘
 
-$ dsf prompt rm 不存在的提示词
+$ dsf strategy rm missing-strategy
 退出码：1
 ---- 输出 ----
-错误：提示词 '不存在的提示词' 不存在（或显示名重名不唯一）；用 dsf prompt list 查看各条目的 ID。
+错误：库策略 missing-strategy 不存在——可能已被删除，请刷新策略库后重试。

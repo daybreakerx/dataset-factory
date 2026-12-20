@@ -13,8 +13,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from dataset_factory.api import create_app
-from dataset_factory.llm import create_config, list_configs
-from dataset_factory.prompts import Prompt, delete_prompt, read_prompt, save_prompt
+from dataset_factory.llm import create_config, delete_config, list_configs
 from dataset_factory.runs.journal import RunJournal
 from dataset_factory.skills import get_skill, import_skill
 from dataset_factory.workdir import WorkdirRegistry, WorkdirStore
@@ -28,16 +27,6 @@ def _skill_ref() -> str:
     return get_skill(_SKILL_NAME).id
 
 
-def _prompt_ref(name: str) -> str:
-    """按唯一显示名取提示词 ID。"""
-    return read_prompt(name).id
-
-
-def _endpoint_ref() -> str:
-    """fixture 端点配置「main」的稳定 ID。"""
-    return next(info.id for info in list_configs() if info.name == "main")
-
-
 @pytest.fixture
 def client(tmp_path: Path, temp_data_root: Path) -> TestClient:
     """挂临时空 frontend 目录的测试客户端（依赖 temp_data_root 隔离数据根）。"""
@@ -48,7 +37,6 @@ def client(tmp_path: Path, temp_data_root: Path) -> TestClient:
 def assets(temp_data_root: Path) -> None:
     """预置可引用资产：端点配置 + 提示词 + Skill（golden 包）。"""
     create_config("main", "https://api.example.com/v1", "test-model", api_key=None)
-    save_prompt(Prompt(name="详细描述", description="", body="你是打标器"))
     import_skill(_FIXTURE_PACK)
 
 
@@ -67,7 +55,7 @@ def _strategy_payload(**overrides: str) -> dict[str, object]:
         "name": "详细描述A",
         "description": "",
         "endpoint_id": "main",
-        "prompt_id": "详细描述",
+        "prompt_body": "你是打标器",
         "skill_ids": [_SKILL_NAME],
     }
     payload.update(overrides)
@@ -127,10 +115,10 @@ def test_library_body_chars_sums_prompt_and_enabled_skills(
     client.post(f"/api/skills/{_SKILL_NAME}/disable")
     assert client.get("/api/strategies").json()[0]["body_chars"] == prompt_chars
 
-    # 提示词被删除（引用缺失）：字数归 0，缺失由 available / missing_refs 表达
-    delete_prompt("详细描述")
+    # 端点被删除（引用缺失）：内嵌提示词字数仍在，缺失由 available / missing_refs 表达
+    delete_config("main")
     listing = client.get("/api/strategies").json()[0]
-    assert listing["body_chars"] == 0
+    assert listing["body_chars"] == prompt_chars
     assert listing["available"] is False
 
 
@@ -144,14 +132,15 @@ def test_library_copy_and_rebind(client: TestClient, assets: None) -> None:
     assert clone_entry["id"] != source["id"]
     assert clone_entry["endpoint_id"] == source["endpoint_id"]
 
-    save_prompt(Prompt(name="替补", description="", body="替补正文"))
+    create_config("backup", "https://api.example.com/v2", "test-model-2", api_key=None)
+    backup_id = next(info.id for info in list_configs() if info.name == "backup")
     rebound = client.post(
-        f"/api/strategies/{source['id']}/rebind", json={"prompt_id": "替补"}
+        f"/api/strategies/{source['id']}/rebind", json={"endpoint_id": "backup"}
     )
     assert rebound.status_code == 200
     body = rebound.json()
-    assert body["prompt_id"] == _prompt_ref("替补")
-    assert body["endpoint_id"] == _endpoint_ref()
+    assert body["endpoint_id"] == backup_id
+    assert body["prompt_body"] == "你是打标器"
     assert body["skill_ids"] == [_skill_ref()]
 
 
@@ -171,7 +160,7 @@ def test_library_create_with_missing_ref_returns_problem_json(
 ) -> None:
     """引用不存在 → 400 problem+json（strategy-refs-invalid）。"""
     response = client.post(
-        "/api/strategies", json=_strategy_payload(prompt_id="没有的提示词")
+        "/api/strategies", json=_strategy_payload(endpoint_id="没有的端点")
     )
 
     assert response.status_code == 400
@@ -184,15 +173,15 @@ def test_library_create_with_missing_ref_returns_problem_json(
 def test_library_health_shows_missing_refs_after_delete(
     client: TestClient, assets: None
 ) -> None:
-    """提示词被删 → 列表里该策略 available=False；缺失描述用引用名快照指认。"""
+    """端点被删 → 列表里该策略 available=False；缺失描述用引用名快照指认。"""
     entry = client.post("/api/strategies", json=_strategy_payload()).json()
-    delete_prompt("详细描述")
+    delete_config("main")
 
     body = client.get(f"/api/strategies/{entry['id']}").json()
 
     assert body["available"] is False
-    assert body["prompt_name"] == "详细描述"
-    assert body["missing_refs"] == ["基础提示词「详细描述」不存在"]
+    assert body["endpoint_name"] == "main"
+    assert body["missing_refs"] == ["端点配置「main」不存在"]
 
 
 def test_library_unknown_id_returns_problem_json_404(
@@ -288,7 +277,10 @@ def test_snapshot_reads_stored_content_after_library_edit(
     )
     path = WorkdirStore(Path(WorkdirRegistry.get(wid).path)).strategies_dir / "s1.json"
     original = path.read_bytes()
-    save_prompt(Prompt(name="详细描述", description="", body="新的库正文"))
+    client.put(
+        f"/api/strategies/{strategy['id']}",
+        json=_strategy_payload(prompt_body="新的库正文"),
+    )
 
     response = client.get(f"/api/workdirs/{wid}/batches/s1/snapshot")
 
@@ -312,7 +304,7 @@ def test_snapshot_freezes_each_skill_package_text_file(
             "type": "scratch",
             "name": "测试",
             "endpoint_id": "main",
-            "prompt_id": "详细描述",
+            "prompt_body": "你是打标器",
             "skill_ids": [_SKILL_NAME],
         },
     )
@@ -340,7 +332,7 @@ def test_snapshot_of_legacy_skill_block_falls_back_to_single_file(
             "type": "scratch",
             "name": "测试",
             "endpoint_id": "main",
-            "prompt_id": "详细描述",
+            "prompt_body": "你是打标器",
             "skill_ids": [_SKILL_NAME],
         },
     )
@@ -373,7 +365,7 @@ def test_snapshot_of_damaged_legacy_skill_block_returns_problem(
             "type": "scratch",
             "name": "测试",
             "endpoint_id": "main",
-            "prompt_id": "详细描述",
+            "prompt_body": "你是打标器",
             "skill_ids": [_SKILL_NAME],
         },
     )
@@ -401,7 +393,7 @@ def test_snapshot_warns_after_manual_change_without_rewriting(
             "type": "scratch",
             "name": "测试",
             "endpoint_id": "main",
-            "prompt_id": "详细描述",
+            "prompt_body": "你是打标器",
         },
     )
     store = WorkdirStore(Path(WorkdirRegistry.get(wid).path))
@@ -460,7 +452,7 @@ def test_snapshot_invalid_file_returns_problem(
             "type": "scratch",
             "name": "测试",
             "endpoint_id": "main",
-            "prompt_id": "详细描述",
+            "prompt_body": "你是打标器",
         },
     )
     path = WorkdirStore(Path(WorkdirRegistry.get(wid).path)).strategies_dir / "s1.json"
@@ -514,7 +506,7 @@ def test_create_batch_scratch_and_delete(
             "type": "scratch",
             "name": "从零来",
             "endpoint_id": "main",
-            "prompt_id": "详细描述",
+            "prompt_body": "你是打标器",
             "skill_ids": [_SKILL_NAME],
         },
     )
@@ -536,7 +528,7 @@ def test_create_batch_library_missing_ref_returns_problem_json(
 ) -> None:
     """库策略引用已缺失（置灰）→ 应用被拒 400 problem+json。"""
     strategy = client.post("/api/strategies", json=_strategy_payload()).json()
-    delete_prompt("详细描述")
+    delete_config("main")
 
     response = client.post(
         f"/api/workdirs/{wid}/batches", json={"type": "library", "id": strategy["id"]}
@@ -556,7 +548,7 @@ def test_create_batch_unknown_workdir_or_strategy_returns_404(
             "type": "scratch",
             "name": "x",
             "endpoint_id": "main",
-            "prompt_id": "详细描述",
+            "prompt_body": "你是打标器",
         },
     )
     assert missing_workdir.status_code == 404
@@ -595,7 +587,7 @@ def test_get_batch_detail_and_patch_clears_description(
             "name": "从零来",
             "description": "备注文字",
             "endpoint_id": "main",
-            "prompt_id": "详细描述",
+            "prompt_body": "你是打标器",
         },
     )
 
@@ -618,13 +610,13 @@ def test_patch_batch_rejects_combo_fields_with_422(
             "type": "scratch",
             "name": "从零来",
             "endpoint_id": "main",
-            "prompt_id": "详细描述",
+            "prompt_body": "你是打标器",
         },
     )
 
     response = client.patch(
         f"/api/workdirs/{wid}/batches/s1",
-        json={"endpoint_id": "main", "prompt_id": "另一条", "skill_ids": []},
+        json={"endpoint_id": "main", "prompt_body": "另一条正文", "skill_ids": []},
     )
 
     assert response.status_code == 422
@@ -640,7 +632,7 @@ def test_hide_unhide_and_delete_unknown_batch_problem_json(
             "type": "scratch",
             "name": "从零来",
             "endpoint_id": "main",
-            "prompt_id": "详细描述",
+            "prompt_body": "你是打标器",
         },
     )
 
@@ -665,7 +657,7 @@ def test_exclusions_add_and_remove(client: TestClient, assets: None, wid: str) -
             "type": "scratch",
             "name": "从零来",
             "endpoint_id": "main",
-            "prompt_id": "详细描述",
+            "prompt_body": "你是打标器",
         },
     )
 
@@ -721,7 +713,7 @@ def test_strategy_references_lists_applying_batches(
             "type": "scratch",
             "name": "手搓",
             "endpoint_id": "main",
-            "prompt_id": "详细描述",
+            "prompt_body": "你是打标器",
             "skill_ids": [_SKILL_NAME],
         },
     )

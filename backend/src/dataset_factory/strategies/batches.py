@@ -258,22 +258,27 @@ def create_batch(
     name: str,
     description: str,
     endpoint_id: str,
-    prompt_id: str,
+    prompt_body: str,
     skill_ids: list[str],
     source: dict[str, object] | None = None,
 ) -> BatchEntry:
     """从零配置新建一个批次：校验引用 → 锁内预占序号 → 锁外写快照 → 锁内登记。
 
-    引用一律传各资产的稳定 ID（2026-09-23 ID 化）。
+    引用一律传各资产的稳定 ID（2026-09-23 ID 化），提示词正文直接传入。
 
     Raises:
-        StrategyRefsError: 引用的端点 / 提示词 / Skill 不存在。
+        StrategyRefsError: 引用的端点 / Skill 不存在。
         BatchNotFoundError: state.json 形状不对。
     """
-    require_refs_exist(endpoint_id, prompt_id, skill_ids)
+    require_refs_exist(endpoint_id, skill_ids)
     now = now_iso()
     snapshot = build_snapshot(
-        endpoint_id, prompt_id, skill_ids, built_at=now, source=source
+        endpoint_id,
+        prompt_body,
+        skill_ids,
+        built_at=now,
+        prompt_name=name,
+        source=source,
     )
     store = WorkdirStore(workdir)
     seq = _reserve_seq(store)
@@ -314,9 +319,11 @@ def apply_library_strategy(
     now = now_iso()
     snapshot = build_snapshot(
         library_entry.endpoint_id,
-        library_entry.prompt_id,
+        library_entry.prompt_body,
         library_entry.skill_ids,
         built_at=now,
+        prompt_id=library_entry.id,
+        prompt_name=library_entry.name,
         source={
             "strategy_id": strategy_id,
             "strategy_sha256": strategy_content_hash(library_entry),

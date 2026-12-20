@@ -32,7 +32,6 @@ from dataset_factory.llm import (
     StreamDelta,
     create_config,
 )
-from dataset_factory.prompts import Prompt, save_prompt
 from dataset_factory.strategies import create_batch, create_strategy
 from dataset_factory.workdir import WorkdirRegistry, product_filename
 
@@ -65,11 +64,9 @@ def _prepare_workdir(tmp_path: Path) -> tuple[Path, str]:
     ep_id = create_config(
         "裁判", "http://127.0.0.1:9999/v1", "mock-judge", SecretValue("test-key")
     )
-    prompt_id = save_prompt(
-        Prompt(name="裁判提示词", description="", body="请严格评测")
-    )
+    prompt_body = "请严格评测"
     strategy = create_strategy(
-        name="裁判策略", endpoint_id=ep_id, prompt_id=prompt_id, skill_ids=[]
+        name="裁判策略", endpoint_id=ep_id, prompt_body=prompt_body, skill_ids=[]
     )
     root = tmp_path / "wd"
     root.mkdir()
@@ -81,7 +78,7 @@ def _prepare_workdir(tmp_path: Path) -> tuple[Path, str]:
         name="候选1",
         description="",
         endpoint_id=ep_id,
-        prompt_id=prompt_id,
+        prompt_body=prompt_body,
         skill_ids=[],
     )
     create_batch(
@@ -89,7 +86,7 @@ def _prepare_workdir(tmp_path: Path) -> tuple[Path, str]:
         name="候选2",
         description="",
         endpoint_id=ep_id,
-        prompt_id=prompt_id,
+        prompt_body=prompt_body,
         skill_ids=[],
     )
     (root / product_filename(1, "a")).write_text("a-s1", encoding="utf-8")

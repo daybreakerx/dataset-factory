@@ -50,6 +50,7 @@ from .model import (
 )
 
 _SKILLS_DIRNAME = "skills"
+_EDIT_LOCK_TIMEOUT_SECONDS = 10.0
 _SKILL_MD = "SKILL.md"
 _REFERENCES_DIRNAME = "references"
 _STATE_FILENAME = "_state.json"
@@ -178,7 +179,7 @@ def _write_disabled(disabled: set[str]) -> None:
 def _mutation_lock(path: Path) -> Generator[None]:
     """将跨进程写锁的等待失败统一转换为技能域异常。"""
     try:
-        with shared_file_lock(path).acquire(timeout=10):
+        with shared_file_lock(path).acquire(timeout=_EDIT_LOCK_TIMEOUT_SECONDS):
             yield
     except Timeout as exc:
         raise SkillExistsError("技能库正在修改，请稍后重试。") from exc
@@ -1035,17 +1036,119 @@ def save_skill_file(
         raise SkillFormatError("内容含 UTF-8 无法编码的字符，无法保存。") from exc
     try:
         with shared_file_lock(directory.parent / f".{sid}.edit.lock").acquire(
-            timeout=10
+            timeout=_EDIT_LOCK_TIMEOUT_SECONDS
         ):
-            current = read_skill_file(sid, path)
-            if current != original_content:
-                raise SkillExistsError("文件已被其他写者修改；请重新读取后合并修改。")
+            root = directory.resolve()
             target = directory.joinpath(*parts).resolve()
-            if not target.is_relative_to(directory.resolve()):
+            if not target.is_relative_to(root):
                 raise SkillFilePathError("文件不在技能包内，无法保存。")
+            if target.is_file():
+                current = read_skill_file(sid, path)
+                if current != original_content:
+                    raise SkillExistsError(
+                        "文件已被其他写者修改；请重新读取后合并修改。"
+                    )
+            elif entry.role == "reference" and original_content == "":
+                target.parent.mkdir(parents=True, exist_ok=True)
+            else:
+                raise SkillNotFoundError(f"技能包 {ref!r} 中不存在文件 {entry.path}。")
             atomic_write_text(target, content)
             return read_skill_file(sid, path)
     except Timeout as exc:
         raise SkillExistsError("文件正在保存，请稍后重试。") from exc
     except OSError as exc:
         raise SkillError(f"无法保存 {path}：{exc.strerror or exc}") from exc
+
+
+def create_skill(
+    name: str,
+    *,
+    description: str = "",
+    body: str = "",
+) -> Skill:
+    """新建一个空白技能包（生成 SKILL.md，默认启用）。
+
+    Args:
+        name: 显示名（1–100 字符，允许重名）。
+        description: 简短说明（可空；留空时使用默认占位或空串）。
+        body: SKILL.md 正文内容（可空）。
+
+    Returns:
+        新创建的 Skill 元数据。
+    """
+    display = _validate_display_name(name)
+    desc = description.strip() or display
+    skill_md_text = (
+        f"{_DELIMITER}\n"
+        f"name: {json.dumps(display, ensure_ascii=False)}\n"
+        f"description: {json.dumps(desc, ensure_ascii=False)}\n"
+        f"{_DELIMITER}\n"
+    )
+    if body:
+        skill_md_text += body if body.endswith("\n") else body + "\n"
+    parse_skill_frontmatter(skill_md_text)
+
+    skills_root = _skills_dir()
+    sid = _generate_id()
+    while (skills_root / sid).exists():
+        sid = _generate_id()
+    dest = skills_root / sid
+    tmp = dest.parent / f".{dest.name}.tmp{os.urandom(4).hex()}"
+    try:
+        skills_root.mkdir(parents=True, exist_ok=True)
+        tmp.mkdir()
+        (tmp / _SKILL_MD).write_text(skill_md_text, encoding="utf-8")
+        _publish_skill(tmp, dest)
+    except OSError as exc:
+        raise SkillError(f"无法创建技能包：{exc.strerror or exc}") from exc
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
+    return Skill(
+        id=sid,
+        name=display,
+        description=desc,
+        enabled=True,
+        body_chars=len(skill_md_text),
+    )
+
+
+def delete_skill_file(ref: str, path: str) -> None:
+    """删除技能包内的参考文件（仅允许 references/ 下文件，禁止删除 SKILL.md）。
+
+    Args:
+        ref: skill ID 或唯一显示名。
+        path: 包内相对路径（POSIX 风格，须位于 references/ 下）。
+
+    Raises:
+        SkillNotFoundError: skill 或目标文件不存在。
+        SkillFilePathError: 尝试删除 SKILL.md、非 references/ 文件或路径越界。
+        SkillExistsError: 写锁超时。
+        SkillError: 文件删除失败。
+    """
+    sid = _resolve_read_ref(ref)
+    if sid is None:
+        raise SkillNotFoundError(f"未找到 skill {ref!r}；用 list_skills 查看已导入的。")
+    parts = _safe_package_parts(path)
+    if parts == (_SKILL_MD,):
+        raise SkillFilePathError("不能删除 SKILL.md；如需移除整个技能包请删除该技能。")
+    entry = _classify_file(parts)
+    if entry.role != "reference":
+        raise SkillFilePathError(
+            f"仅允许删除 references/ 下的参考文件，拒绝删除 {entry.path}。"
+        )
+    directory = _skill_dir(sid)
+    root = directory.resolve()
+    target = directory.joinpath(*parts).resolve()
+    if not target.is_relative_to(root):
+        raise SkillFilePathError(f"包内路径 {path!r} 不合法；拒绝删除。")
+    try:
+        with shared_file_lock(directory.parent / f".{sid}.edit.lock").acquire(
+            timeout=_EDIT_LOCK_TIMEOUT_SECONDS
+        ):
+            if not target.is_file():
+                raise SkillNotFoundError(f"技能包 {ref!r} 中不存在文件 {entry.path}。")
+            target.unlink()
+    except Timeout as exc:
+        raise SkillExistsError("文件正在修改，请稍后重试。") from exc
+    except OSError as exc:
+        raise SkillError(f"无法删除 {entry.path}：{exc.strerror or exc}") from exc

@@ -33,14 +33,6 @@ from dataset_factory.llm import (
     LLMError,
     UnsupportedImageError,
 )
-from dataset_factory.prompts import (
-    PromptError,
-    PromptExistsError,
-    PromptNameError,
-    PromptNotFoundError,
-    PromptParseError,
-    PromptTooLargeError,
-)
 from dataset_factory.runs import (
     BatchInactiveError,
     RetryItemNotEligibleError,
@@ -143,13 +135,6 @@ EXPECTED: list[tuple[type[Exception], int, str, str, str | None]] = [
     (SessionNotFoundError, 404, "session-not-found", "会话不存在", None),
     (SessionEventError, 500, "session-event-error", "会话事件写入失败", None),
     (SessionError, 500, "session-error", "会话数据异常", None),
-    # —— 提示词库域 ——
-    (PromptNameError, 400, "prompt-name-invalid", "提示词名不合法", None),
-    (PromptParseError, 400, "prompt-parse-error", "提示词文件损坏", None),
-    (PromptNotFoundError, 404, "prompt-not-found", "提示词不存在", None),
-    (PromptExistsError, 409, "prompt-exists", "提示词已存在", None),
-    (PromptTooLargeError, 413, "prompt-too-large", "提示词超出大小上限", None),
-    (PromptError, 500, "prompt-error", "提示词数据异常", None),
     # —— 技能包域 ——
     (SkillNameError, 400, "skill-name-invalid", "技能名不合法", None),
     (SkillFormatError, 400, "skill-format-invalid", "技能包格式不合法", None),

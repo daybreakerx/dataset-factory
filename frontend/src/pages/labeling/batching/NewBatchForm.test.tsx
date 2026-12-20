@@ -182,7 +182,7 @@ describe("新建批次·表单头与素材来源", () => {
       name: "Test",
       // 下拉的取值身份由 useBatchFormLists 给（本套件的两列表数据用名字当身份）。
       endpoint_id: "model",
-      prompt_id: "caption",
+      prompt_body: "caption",
       skill_ids: [],
     });
     // 启动归主页面的「开始打标」（笔⑥：语义拆分，运行状态组现役件承载）。
@@ -315,8 +315,7 @@ describe("新建批次·表单头与素材来源", () => {
         description: "",
         endpoint_id: "e-model-x1111",
         endpoint_name: "model",
-        prompt_id: "p-caption-01",
-        prompt_name: "caption",
+        prompt_body: "p-caption-01",
         skill_ids: [],
         available: true,
         damaged: false,
@@ -338,7 +337,7 @@ describe("新建批次·表单头与素材来源", () => {
     }
     expect(screen.getByRole("button", { name: "端点配置" })).toHaveTextContent("model");
     expect(screen.getByRole("button", { name: "基础提示词" })).toHaveTextContent(
-      "caption",
+      "10 字",
     );
     expect(screen.getByRole("button", { name: "Skill" })).toHaveTextContent("未选");
     // 库策略态的解禁条件不再吃从零那三项（笔⑥：策略齐＝来源已定）。
@@ -420,10 +419,9 @@ describe("新建批次·表单头与素材来源", () => {
         name: "库策略",
         description: "",
         endpoint_id: "e-model-x1111",
-        prompt_id: "p-caption-01",
+        prompt_body: "p-caption-01",
         skill_ids: [],
         endpoint_name: "model",
-        prompt_name: "caption",
         body_chars: 12,
         available: false,
         missing_refs: ["提示词"],

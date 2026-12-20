@@ -213,7 +213,7 @@ export function NewBatchForm({
               type: "scratch",
               name: name.trim(),
               endpoint_id: lists.endpoint,
-              prompt_id: lists.prompt,
+              prompt_body: lists.prompt,
               skill_ids: selectedSkills,
             }
           : { type: "library", id: library, name: name.trim() || null },

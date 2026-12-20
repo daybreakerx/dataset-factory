@@ -75,7 +75,7 @@ layers = [
     "dataset_factory.export",
     "dataset_factory.workdir",
     "dataset_factory.llm",
-    "dataset_factory.prompts | dataset_factory.skills | dataset_factory.sessions | dataset_factory.tasks",
+    "dataset_factory.skills | dataset_factory.sessions | dataset_factory.tasks",
 ]
 
 [[tool.importlinter.contracts]]
@@ -84,7 +84,6 @@ type = "forbidden"
 source_modules = ["dataset_factory.llm"]
 forbidden_modules = [
     "dataset_factory.labeling",
-    "dataset_factory.prompts",
     "dataset_factory.skills",
     "dataset_factory.sessions",
 ]
@@ -93,7 +92,6 @@ forbidden_modules = [
 name = "数据域同层互相独立"
 type = "independence"
 modules = [
-    "dataset_factory.prompts",
     "dataset_factory.skills",
     "dataset_factory.sessions",
 ]

@@ -203,7 +203,7 @@ describe("PromptWorkbench", () => {
     await act(async () =>
       resolveSession({
         session_id: "old",
-        settings: { prompt_id: "p-simple-001", skill_ids: [] },
+        settings: { prompt_body: "p-simple-001", skill_ids: [] },
         messages: [{ role: "user", text: "旧对话", attachment: null }],
       }),
     );
@@ -220,7 +220,7 @@ describe("PromptWorkbench", () => {
   it("历史恢复的助手消息带思考过程：折叠区跟着回来", async () => {
     apiMock.latestSession.mockResolvedValueOnce({
       session_id: "s-old",
-      settings: { prompt_id: "p-h3-video-01", skill_ids: ["k-h3-skill-01"] },
+      settings: { prompt_body: "p-h3-video-01", skill_ids: ["k-h3-skill-01"] },
       messages: [
         { role: "user", text: "给这张图打个标", attachment: null },
         {
@@ -260,11 +260,10 @@ describe("PromptWorkbench", () => {
     id: "a1",
     name: "备用策略",
     description: "",
-    prompt_id: "p-simple-001",
+    prompt_body: "p-simple-001",
     endpoint_id: "e-backup-x1",
     skill_ids: ["k-h3-skill-01"],
     endpoint_name: "",
-    prompt_name: "",
     body_chars: 1200,
     available: true,
     missing_refs: [],
@@ -296,26 +295,23 @@ describe("PromptWorkbench", () => {
     await userEvent.click(screen.getByRole("button", { name: "切换策略" }));
     await userEvent.click(screen.getByRole("menuitem", { name: /^备用策略/ }));
 
-    await waitFor(() => expect(screen.getByLabelText("名称")).toHaveValue("simple"));
+    await waitFor(() => expect(screen.getByLabelText("名称")).toHaveValue("备用策略"));
     expect(screen.getByText("backup · model-b")).toBeInTheDocument();
     expect(
       screen.getByRole("button", { name: "移除 Skill h3-skill" }),
     ).toBeInTheDocument();
   });
 
-  it("策略应用失败（取提示词报错）保留原提示词并允许重试", async () => {
+  it("策略应用直接应用内嵌正文，无需再请求提示词接口", async () => {
     apiMock.listStrategies.mockResolvedValue([strategy]);
     renderWorkbench();
     await waitFor(() => expect(screen.getByLabelText("名称")).toHaveValue("h3-video"));
-    // boot 的首条自动选中已消费过 getPrompt：reject 挂在 boot 之后、只打策略应用这一次。
-    apiMock.getPrompt.mockRejectedValueOnce(new Error("提示词读取失败"));
 
     await userEvent.click(screen.getByRole("button", { name: "切换策略" }));
     await userEvent.click(screen.getByRole("menuitem", { name: /^备用策略/ }));
 
-    expect(await screen.findByText(/提示词读取失败/)).toBeInTheDocument();
-    expect(screen.getByLabelText("名称")).toHaveValue("h3-video");
-    expect(screen.getByText("未配置端点")).toBeInTheDocument();
+    await waitFor(() => expect(screen.getByLabelText("名称")).toHaveValue("备用策略"));
+    expect(screen.getByText("backup · model-b")).toBeInTheDocument();
   });
 
   it("迟到的会话恢复不覆盖已经编辑的提示词", async () => {
@@ -332,7 +328,7 @@ describe("PromptWorkbench", () => {
     await act(async () =>
       resolveSession({
         session_id: "old",
-        settings: { prompt_id: "p-simple-001", skill_ids: ["k-h3-skill-01"] },
+        settings: { prompt_body: "p-simple-001", skill_ids: ["k-h3-skill-01"] },
         messages: [],
       }),
     );
@@ -468,7 +464,7 @@ describe("PromptWorkbench", () => {
       expect(apiMock.labelStream).toHaveBeenCalledWith(
         expect.objectContaining({
           endpoint_id: "e-default-x1",
-          prompt_id: "p-h3-video-01",
+          prompt_body: "p-h3-video-01",
           instruction: "给这张图打个标",
           skill_ids: [],
         }),
@@ -555,7 +551,7 @@ describe("PromptWorkbench", () => {
 
     await waitFor(() => {
       expect(apiMock.labelStream).toHaveBeenCalledWith(
-        expect.objectContaining({ prompt_id: null }),
+        expect.objectContaining({ prompt_body: null }),
         expect.anything(),
         expect.anything(), // AbortSignal
       );
@@ -740,7 +736,7 @@ describe("编辑器镜像与恢复优先级", () => {
     );
     apiMock.latestSession.mockResolvedValue({
       session_id: "s-old",
-      settings: { prompt_id: "p-h3-video-01", skill_ids: [] },
+      settings: { prompt_body: "p-h3-video-01", skill_ids: [] },
       messages: [{ role: "user", text: "历史消息", attachment: null }],
     });
     renderWorkbench();
@@ -764,7 +760,7 @@ describe("编辑器镜像与恢复优先级", () => {
     );
     apiMock.latestSession.mockResolvedValue({
       session_id: "s-old",
-      settings: { prompt_id: "p-h3-video-01", skill_ids: [] },
+      settings: { prompt_body: "p-h3-video-01", skill_ids: [] },
       messages: [{ role: "user", text: "旧会话消息", attachment: null }],
     });
     renderWorkbench();
@@ -827,10 +823,9 @@ describe("策略与会话的一致性（启动恢复 v2）", () => {
     name: "测试策略",
     description: "回归用",
     endpoint_id: "e-default-x1",
-    prompt_id: "p-h3-video-01",
+    prompt_body: "p-h3-video-01",
     skill_ids: [],
     endpoint_name: "",
-    prompt_name: "",
     body_chars: 100,
     available: true,
     missing_refs: [],
@@ -847,14 +842,14 @@ describe("策略与会话的一致性（启动恢复 v2）", () => {
         name: "测试策略",
         description: "回归用",
         endpoint_id: "e-default-x1",
-        prompt_id: "p-h3-video-01",
+        prompt_body: "p-h3-video-01",
         skill_ids: [],
       }),
     );
     apiMock.listStrategies.mockResolvedValue([WORKBENCH_STRATEGY]);
     apiMock.latestSession.mockResolvedValue({
       session_id: "s-old",
-      settings: { prompt_id: "p-h3-video-01", skill_ids: [] },
+      settings: { prompt_body: "p-h3-video-01", skill_ids: [] },
       messages: [{ role: "user", text: "重启前的策略对话", attachment: null }],
     });
     renderWorkbench();
@@ -875,7 +870,7 @@ describe("策略与会话的一致性（启动恢复 v2）", () => {
         name: "测试策略",
         description: "回归用",
         endpoint_id: "e-default-x1",
-        prompt_id: "p-h3-video-01",
+        prompt_body: "p-h3-video-01",
         skill_ids: ["k-h3-skill-01"],
       }),
     );
@@ -884,7 +879,7 @@ describe("策略与会话的一致性（启动恢复 v2）", () => {
     ]);
     apiMock.latestSession.mockResolvedValue({
       session_id: "s-old",
-      settings: { prompt_id: "p-h3-video-01", skill_ids: ["k-old-combo-1"] },
+      settings: { prompt_body: "p-h3-video-01", skill_ids: ["k-old-combo-1"] },
       messages: [{ role: "user", text: "策略名下的历史会话", attachment: null }],
     });
     renderWorkbench();
@@ -901,7 +896,7 @@ describe("策略与会话的一致性（启动恢复 v2）", () => {
     apiMock.listStrategies.mockResolvedValue([WORKBENCH_STRATEGY]);
     apiMock.latestSession.mockResolvedValue({
       session_id: "s-old",
-      settings: { prompt_id: "p-h3-video-01", skill_ids: [] },
+      settings: { prompt_body: "p-h3-video-01", skill_ids: [] },
       messages: [{ role: "user", text: "策略会话的历史", attachment: null }],
     });
     renderWorkbench();
@@ -924,7 +919,7 @@ describe("策略与会话的一致性（启动恢复 v2）", () => {
         name: "已删除的策略",
         description: "",
         endpoint_id: "e-default-x1",
-        prompt_id: "p-h3-video-01",
+        prompt_body: "p-h3-video-01",
         skill_ids: [],
       }),
     );
@@ -944,7 +939,7 @@ describe("策略与会话的一致性（启动恢复 v2）", () => {
       name: "测试策略",
       description: "回归用",
       endpoint_id: "e-default-x1",
-      prompt_id: "p-h3-video-01",
+      prompt_body: "p-h3-video-01",
       skill_ids: [],
     };
     localStorage.setItem("dsf-workbench-strategy", JSON.stringify(mirror));
@@ -960,7 +955,7 @@ describe("策略与会话的一致性（启动恢复 v2）", () => {
     apiMock.latestSession.mockResolvedValue({
       session_id: "s-claimed",
       strategy_id: "s-real",
-      settings: { prompt_id: "p-h3-video-01", skill_ids: [] },
+      settings: { prompt_body: "p-h3-video-01", skill_ids: [] },
       messages: [],
     });
     renderWorkbench();

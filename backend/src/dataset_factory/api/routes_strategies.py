@@ -14,7 +14,6 @@ problem+json（404 strategy/batch/workdir 不存在、400 名字 / 引用不合�
 
 from __future__ import annotations
 
-from contextlib import suppress
 from dataclasses import asdict
 from pathlib import Path
 from typing import Any, cast
@@ -23,7 +22,6 @@ from fastapi import APIRouter, Request, Response
 from pydantic import ValidationError
 
 from ..labeling import active_session_ids
-from ..prompts import PromptError, read_prompt
 from ..runs import BatchRunner
 from ..runs.journal import load_latest_run
 from ..runs.runner import remove_batch
@@ -90,17 +88,9 @@ def _skill_chars_map() -> dict[str, int]:
 def _strategy_body_chars(
     entry: LibraryStrategy, skill_chars: dict[str, int] | None
 ) -> int:
-    """策略的注入正文字符数：基础提示词正文 + 引用的启用 Skill 注入全文。
-
-    引用缺失（提示词不存在 / Skill 不在启用清单）的部分按 0 计——字数只是列表展示
-    的辅助信息，缺失本身由 available / missing_refs 承载，不在这里重复报错。
-    """
-    chars = 0
-    with suppress(PromptError):
-        chars += len(read_prompt(entry.prompt_id).body)
+    """策略的注入正文字符数：内嵌提示词正文 + 引用的启用 Skill 注入全文。"""
     skills = skill_chars if skill_chars is not None else _skill_chars_map()
-    chars += sum(skills.get(sid, 0) for sid in entry.skill_ids)
-    return chars
+    return len(entry.prompt_body) + sum(skills.get(sid, 0) for sid in entry.skill_ids)
 
 
 def _to_strategy_view(
@@ -184,7 +174,7 @@ def create_library_entry(body: StrategySaveRequest) -> StrategyView:
         name=body.name,
         description=body.description,
         endpoint_id=body.endpoint_id,
-        prompt_id=body.prompt_id,
+        prompt_body=body.prompt_body,
         skill_ids=body.skill_ids,
     )
     return _to_strategy_view(entry)
@@ -240,7 +230,7 @@ def update_library_entry(strategy_id: str, body: StrategySaveRequest) -> Strateg
         name=body.name,
         description=body.description,
         endpoint_id=body.endpoint_id,
-        prompt_id=body.prompt_id,
+        prompt_body=body.prompt_body,
         skill_ids=body.skill_ids,
     )
     return _to_strategy_view(entry)
@@ -309,7 +299,6 @@ def rebind_library_entry(strategy_id: str, body: StrategyRebindRequest) -> Strat
     entry = rebind_strategy(
         strategy_id,
         endpoint_id=body.endpoint_id,
-        prompt_id=body.prompt_id,
         skill_ids=body.skill_ids,
     )
     return _to_strategy_view(entry)
@@ -361,7 +350,7 @@ def create_workdir_batch(wid: str, body: BatchCreateRequest) -> Response:
             name=cast("str", body.name),
             description=body.description or "",
             endpoint_id=cast("str", body.endpoint_id),
-            prompt_id=cast("str", body.prompt_id),
+            prompt_body=cast("str", body.prompt_body),
             skill_ids=body.skill_ids or [],
         )
     view = _to_batch_view(wid, entry)

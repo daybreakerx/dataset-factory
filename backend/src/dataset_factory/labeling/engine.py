@@ -43,7 +43,6 @@ from ..llm import (
     TextPart,
     VideoPart,
 )
-from ..prompts import PROMPT_ID_RE, Prompt, prompt_id_by_display_name, read_prompt
 from ..sessions import (
     JsonValue,
     MessageEvent,
@@ -84,8 +83,9 @@ def _no_interrupt() -> bool:
 
 
 # 会话设置在 settings 事件里的 JSON 键（该结构由本模块定义，sessions 不解析）。
-_KEY_PROMPT = "prompt"  # pragma: allowlist secret
+_KEY_PROMPT_BODY = "prompt_body"  # pragma: allowlist secret
 _KEY_SKILLS = "skills"  # pragma: allowlist secret
+_KEY_ENDPOINT_ID = "endpoint_id"  # pragma: allowlist secret
 
 # skill 全文的边界标记：让模型认出这是注入的 skill 说明，也让记录能认出来源。
 _SKILL_OPEN = "<skill>"
@@ -122,6 +122,7 @@ def _append_stream_partial(
     reason: str,
     start: float,
     llm_start: float,
+    model: str | None = None,
 ) -> None:
     """把流式中已收到的半截回复落盘（partial=True ＋ 中断原因）。
 
@@ -148,6 +149,7 @@ def _append_stream_partial(
             elapsed_ms=int(ms_since(start)),
             reasoning_ms=int(ms_since(llm_start)),
             partial_reason=reason,
+            model=model,
         )
 
 
@@ -156,12 +158,14 @@ class SessionSettings:
     """一个会话的当前设置（从最后一条 settings 事件折叠而来）。
 
     Attributes:
-        prompt_id: 当前基础提示词 ID；会话从未设置过时为 None（首轮打标必须指定）。
+        prompt_body: 当前基础提示词正文；会话从未设置过时为 None（首轮打标必须提供）。
         skill_ids: 当前勾选启用的 skill ID 序列（保持勾选顺序注入）。
+        endpoint_id: 当前/临时使用的模型端点 ID（不改策略配置）；缺省为 None。
     """
 
-    prompt_id: str | None
+    prompt_body: str | None
     skill_ids: tuple[str, ...]
+    endpoint_id: str | None = None
 
 
 @dataclass(frozen=True)
@@ -190,6 +194,7 @@ class HistoryMessage:
     reasoning_ms: int | None = None
     partial_reason: str | None = None
     ts: str | None = None
+    model: str | None = None
 
 
 @dataclass(frozen=True)
@@ -221,6 +226,7 @@ class LabelResult:
 
     session_id: str
     caption: str
+    model: str | None = None
 
 
 @dataclass(frozen=True)
@@ -260,12 +266,18 @@ class LabelingEngine:
         self._model = model
         self._source: SessionSource = source
 
+    @property
+    def model(self) -> str:
+        """当前引擎绑定的模型名。"""
+        return self._model
+
     def label(
         self,
         session_id: str | None = None,
         *,
-        prompt_id: str | None = None,
+        prompt_body: str | None = None,
         skill_ids: Sequence[str] | None = None,
+        endpoint_id: str | None = None,
         instruction: str = "",
         image: Path | None = None,
         image_bytes: bytes | None = None,
@@ -317,7 +329,7 @@ class LabelingEngine:
         start = perf_counter()
         (
             session_id,
-            prompt,
+            resolved_prompt_body,
             skill_texts,
             history,
             sent_image_bytes,
@@ -325,8 +337,9 @@ class LabelingEngine:
             attachment,
         ) = _begin_turn(
             session_id=session_id,
-            prompt_id=prompt_id,
+            prompt_body=prompt_body,
             skill_ids=skill_ids,
+            endpoint_id=endpoint_id,
             instruction=instruction,
             image=image,
             image_bytes=image_bytes,
@@ -341,7 +354,7 @@ class LabelingEngine:
             return self._run_turn(
                 session_id=session_id,
                 start=start,
-                prompt=prompt,
+                prompt_body=resolved_prompt_body,
                 skill_texts=skill_texts,
                 history=history,
                 sent_image_bytes=sent_image_bytes,
@@ -360,7 +373,7 @@ class LabelingEngine:
         *,
         session_id: str,
         start: float,
-        prompt: Prompt,
+        prompt_body: str,
         skill_texts: list[str],
         history: tuple[Message, ...],
         sent_image_bytes: bytes | None,
@@ -373,7 +386,7 @@ class LabelingEngine:
     ) -> LabelResult:
         """非流式一轮的模型调用与落盘段（从 label() 拆出，让轮次登记包住全程）。"""
         messages, envelope_messages = _assemble(
-            prompt_body=prompt.body,
+            prompt_body=prompt_body,
             skill_texts=skill_texts,
             history=history,
             instruction=instruction,
@@ -401,7 +414,7 @@ class LabelingEngine:
             llm_ms = ms_since(llm_start)
             logger.info("一轮打标模型调用结束：%.0fms（会话 %s）", llm_ms, session_id)
 
-        append_message(session_id, "assistant", caption)
+        append_message(session_id, "assistant", caption, model=self._model)
         logger.info(
             "一轮打标完成：组装 %.0fms、模型 %.0fms、合计 %.0fms（会话 %s）",
             assemble_ms,
@@ -409,14 +422,15 @@ class LabelingEngine:
             ms_since(start),
             session_id,
         )
-        return LabelResult(session_id=session_id, caption=caption)
+        return LabelResult(session_id=session_id, caption=caption, model=self._model)
 
     def label_stream(
         self,
         session_id: str | None = None,
         *,
-        prompt_id: str | None = None,
+        prompt_body: str | None = None,
         skill_ids: Sequence[str] | None = None,
+        endpoint_id: str | None = None,
         instruction: str = "",
         image: Path | None = None,
         image_bytes: bytes | None = None,
@@ -444,7 +458,7 @@ class LabelingEngine:
         start = perf_counter()
         (
             session_id,
-            prompt,
+            resolved_prompt_body,
             skill_texts,
             history,
             sent_image_bytes,
@@ -452,8 +466,9 @@ class LabelingEngine:
             attachment,
         ) = _begin_turn(
             session_id=session_id,
-            prompt_id=prompt_id,
+            prompt_body=prompt_body,
             skill_ids=skill_ids,
+            endpoint_id=endpoint_id,
             instruction=instruction,
             image=image,
             image_bytes=image_bytes,
@@ -468,7 +483,7 @@ class LabelingEngine:
             yield from self._stream_turn(
                 session_id=session_id,
                 start=start,
-                prompt=prompt,
+                prompt_body=resolved_prompt_body,
                 skill_texts=skill_texts,
                 history=history,
                 sent_image_bytes=sent_image_bytes,
@@ -489,7 +504,7 @@ class LabelingEngine:
         *,
         session_id: str,
         start: float,
-        prompt: Prompt,
+        prompt_body: str,
         skill_texts: list[str],
         history: tuple[Message, ...],
         sent_image_bytes: bytes | None,
@@ -502,7 +517,7 @@ class LabelingEngine:
     ) -> Iterator[StreamStarted | StreamDelta | StreamFinished]:
         """流式一轮的模型调用与落盘段（从 label_stream() 拆出，轮次登记在外层）。"""
         messages, envelope_messages = _assemble(
-            prompt_body=prompt.body,
+            prompt_body=prompt_body,
             skill_texts=skill_texts,
             history=history,
             instruction=instruction,
@@ -556,6 +571,7 @@ class LabelingEngine:
                 reason=str(exc),
                 start=start,
                 llm_start=llm_start,
+                model=self._model,
             )
             raise
         except (GeneratorExit, asyncio.CancelledError):
@@ -571,6 +587,7 @@ class LabelingEngine:
                 reason="已停止",
                 start=start,
                 llm_start=llm_start,
+                model=self._model,
             )
             raise
         # 思考过程随终稿一起落盘（2026-09-20 用户定夺，2026-09-21 用户再次确认）：
@@ -583,11 +600,16 @@ class LabelingEngine:
             reasoning=reasoning or None,
             elapsed_ms=int(ms_since(start)),
             reasoning_ms=int(ms_since(llm_start)),
+            model=self._model,
         )
         logger.info(
             "一轮流式打标完成：合计 %.0fms（会话 %s）", ms_since(start), session_id
         )
-        yield StreamFinished(result=LabelResult(session_id=session_id, caption=caption))
+        yield StreamFinished(
+            result=LabelResult(
+                session_id=session_id, caption=caption, model=self._model
+            )
+        )
 
     def label_material(
         self,
@@ -748,6 +770,65 @@ class LabelingEngine:
         )
         return MaterialLabelResult(caption=caption, asset_hash=asset_hash)
 
+    def summarize_rule(
+        self,
+        instruction: str,
+        *,
+        current_prompt: str = "",
+        context_messages: Sequence[tuple[str, str]] = (),
+    ) -> str:
+        """将试标对话中的修改要求提炼为一条简洁、可追加进策略提示词的规则。
+
+        Args:
+            instruction: 用户在试标对话中提出的修改要求。
+            current_prompt: 当前策略的提示词正文（用于避免重复与保持风格一致）。
+            context_messages: 可选的近期对话摘要 ``(role, text)`` 序列。
+
+        Returns:
+            提炼后的单条规则文本（已去除首尾空白与多余列表前缀）。
+
+        Raises:
+            EmptyTurnError: instruction 为空。
+            LLMError: 模型调用失败或返回空白结果。
+        """
+        cleaned = instruction.strip()
+        if not cleaned:
+            raise EmptyTurnError("修改要求不能为空；请输入需要总结成规则的修改指令。")
+        system_prompt = (
+            "你是一个 LoRA 训练打标提示词编辑助手。"
+            "请把用户在试标对话中提出的修改要求，提炼为一条简洁、客观、可直接追加到打标提示词中的通用规则。\n"
+            "要求：\n"
+            "- 只输出这一条规则本身，不要编号、不要列表符号、不要引号、不要任何前缀或解释；\n"
+            "- 与用户修改要求保持同一语言；\n"
+            "- 尽量精炼（通常一句话），且避免与已有提示词完全重复。"
+        )
+        user_chunks: list[str] = []
+        if current_prompt.strip():
+            user_chunks.append(f"【当前提示词】\n{current_prompt.strip()}")
+        if context_messages:
+            lines = [
+                f"{role}: {msg.strip()}"
+                for role, msg in context_messages[-4:]
+                if msg.strip()
+            ]
+            if lines:
+                user_chunks.append("【近期对话】\n" + "\n".join(lines))
+        user_chunks.append(f"【用户修改要求】\n{cleaned}")
+        messages = [
+            Message(role="system", parts=(TextPart(system_prompt),)),
+            Message(role="user", parts=(TextPart("\n\n".join(user_chunks)),)),
+        ]
+        raw = self._completer.complete(messages).strip()
+        # 去除模型偶尔附带的列表符号或包裹引号
+        for prefix in ("- ", "* ", "• ", "· "):
+            if raw.startswith(prefix):
+                raw = raw[len(prefix) :].strip()
+        if len(raw) >= 2 and raw[0] == raw[-1] and raw[0] in ('"', "'", "「", "『"):
+            raw = raw[1:-1].strip()
+        if not raw:
+            raise LLMError("模型未能提炼出有效规则；请重试或手动编辑提示词。")
+        return raw
+
     @staticmethod
     def restore(session_id: str) -> SessionSnapshot:
         """恢复一个会话：当前设置 + 对话历史（入口层重启 / CLI 续接的起点）。
@@ -779,6 +860,7 @@ class LabelingEngine:
                 reasoning_ms=event.reasoning_ms,
                 partial_reason=event.partial_reason,
                 ts=event.ts,
+                model=event.model,
             )
             for event in events
             if isinstance(event, MessageEvent) and event.role in ("user", "assistant")
@@ -808,8 +890,9 @@ class StreamFinished:
 def _begin_turn(
     *,
     session_id: str | None,
-    prompt_id: str | None,
+    prompt_body: str | None,
     skill_ids: Sequence[str] | None,
+    endpoint_id: str | None,
     instruction: str,
     image: Path | None,
     image_bytes: bytes | None,
@@ -819,7 +902,7 @@ def _begin_turn(
     strategy_id: str | None = None,
     source: SessionSource = "web",
 ) -> tuple[
-    str, Prompt, list[str], tuple[Message, ...], bytes | None, bytes | None, str | None
+    str, str, list[str], tuple[Message, ...], bytes | None, bytes | None, str | None
 ]:
     """label / label_stream 共用的本轮准备：校验 → 事件落盘（设置 + 用户消息）。
 
@@ -854,31 +937,31 @@ def _begin_turn(
     settings = _fold_settings(events)
     history = _replay_history(events, session_id)
 
-    # 传入引用（ID 或唯一显示名）先规范化为稳定 ID：与折叠出的会话设置同一形状，
-    # 比较去重才不会因「同物异形」误判变化而重复追加设置事件。
-    wanted_prompt = _to_prompt_id(
-        prompt_id if prompt_id is not None else settings.prompt_id
-    )
+    wanted_prompt = prompt_body if prompt_body is not None else settings.prompt_body
     wanted_skills = tuple(
         _to_skill_id(item)
         for item in (tuple(skill_ids) if skill_ids is not None else settings.skill_ids)
     )
-    if wanted_prompt is None:
+    wanted_endpoint = endpoint_id if endpoint_id is not None else settings.endpoint_id
+    if wanted_prompt is None or not wanted_prompt.strip():
         raise PromptNotSelectedError(
-            "尚未选定基础提示词（一轮打标必须有一个作 system 底座）；请先选择提示词。"
+            "尚未提供基础提示词正文（一轮打标必须有一个作 system 底座）；请先填写提示词。"
         )
-    prompt = read_prompt(wanted_prompt)
     skill_texts = _load_enabled_skill_texts(wanted_skills)
     if session_id is None:
         session_id = create_session(strategy_id=strategy_id, source=source)
-    if (wanted_prompt, wanted_skills) != (
-        settings.prompt_id,
+    if (wanted_prompt, wanted_skills, wanted_endpoint) != (
+        settings.prompt_body,
         settings.skill_ids,
+        settings.endpoint_id,
     ):
-        append_settings(
-            session_id,
-            {_KEY_PROMPT: wanted_prompt, _KEY_SKILLS: list(wanted_skills)},
-        )
+        payload: dict[str, JsonValue] = {
+            _KEY_PROMPT_BODY: wanted_prompt,
+            _KEY_SKILLS: list(wanted_skills),
+        }
+        if wanted_endpoint is not None:
+            payload[_KEY_ENDPOINT_ID] = wanted_endpoint
+        append_settings(session_id, payload)
 
     attachment: str | None = None
     sent_image_bytes: bytes | None = None
@@ -895,7 +978,7 @@ def _begin_turn(
     append_message(session_id, "user", instruction, attachment)
     return (
         session_id,
-        prompt,
+        wanted_prompt,
         skill_texts,
         history,
         sent_image_bytes,
@@ -1033,33 +1116,31 @@ def _read_material(material: Path) -> bytes:
 
 
 def _fold_settings(events: Sequence[SessionEvent]) -> SessionSettings:
-    """从事件流折叠出当前设置：取最后一条 settings 事件的值（无则全空）。
-
-    旧版会话事件的设置存的是资产显示名（2026-09-23 前的口径）：折叠时按名解析成
-    ID；解析不到（资产已被改名或删除）保留原值，后续读取按「引用不存在」fail loud，
-    由用户重新勾选覆盖。
-    """
-    prompt_id: str | None = None
+    """从事件流折叠出当前设置：取最后一条 settings 事件的值（无则全空）。"""
+    prompt_body: str | None = None
     skill_ids: tuple[str, ...] = ()
+    endpoint_id: str | None = None
     for event in events:
         if isinstance(event, SettingsEvent):
-            prompt_id, skill_ids = _parse_settings_value(event.settings)
-    return SessionSettings(prompt_id=prompt_id, skill_ids=skill_ids)
+            prompt_body, skill_ids, endpoint_id = _parse_settings_value(event.settings)
+    return SessionSettings(
+        prompt_body=prompt_body, skill_ids=skill_ids, endpoint_id=endpoint_id
+    )
 
 
 def _parse_settings_value(
     settings: Mapping[str, JsonValue],
-) -> tuple[str | None, tuple[str, ...]]:
+) -> tuple[str | None, tuple[str, ...], str | None]:
     """解析一条设置事件的 settings 体（结构由本模块定义，sessions 只忠实存取）。
 
-    Raises:
-        SettingsFormatError: prompt / skills 字段缺失或类型不对（正常写入不会产生）。
+    兼容旧版事件里遗留的 `prompt` 字段（忽略其引用 ID，视为 prompt_body=None）。
     """
-    raw_prompt = settings.get(_KEY_PROMPT)
+    raw_prompt_body = settings.get(_KEY_PROMPT_BODY)
     raw_skills = settings.get(_KEY_SKILLS, [])
-    if raw_prompt is not None and not isinstance(raw_prompt, str):
+    raw_endpoint = settings.get(_KEY_ENDPOINT_ID)
+    if raw_prompt_body is not None and not isinstance(raw_prompt_body, str):
         raise SettingsFormatError(
-            f"会话设置的 {_KEY_PROMPT!r} 字段应是字符串；请检查会话文件是否被改动。"
+            f"会话设置的 {_KEY_PROMPT_BODY!r} 字段应是字符串；请检查会话文件是否被改动。"
         )
     if not isinstance(raw_skills, list) or not all(
         isinstance(item, str) for item in raw_skills
@@ -1067,19 +1148,12 @@ def _parse_settings_value(
         raise SettingsFormatError(
             f"会话设置的 {_KEY_SKILLS!r} 字段应是字符串数组；请检查会话文件是否被改动。"
         )
-    prompt = _to_prompt_id(raw_prompt)
+    if raw_endpoint is not None and not isinstance(raw_endpoint, str):
+        raise SettingsFormatError(
+            f"会话设置的 {_KEY_ENDPOINT_ID!r} 字段应是字符串；请检查会话文件是否被改动。"
+        )
     skills = tuple(_to_skill_id(item) for item in cast(list[str], raw_skills))
-    return prompt, skills
-
-
-def _to_prompt_id(value: str | None) -> str | None:
-    """设置事件里的提示词引用 → ID：已是 ID 形状原样返回；旧版显示名按名解析。
-
-    解析不到保留原值——后续读取按「引用不存在」明确报错，绝不静默换成别的资产。
-    """
-    if value is None or PROMPT_ID_RE.fullmatch(value):
-        return value
-    return prompt_id_by_display_name(value) or value
+    return raw_prompt_body, skills, raw_endpoint
 
 
 def _to_skill_id(value: str) -> str:

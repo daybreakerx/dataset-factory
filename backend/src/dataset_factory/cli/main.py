@@ -4,8 +4,8 @@
 
 - 打标：``dsf label``（单发，支持会话续接）、``dsf chat``（终端多轮）；
 - 配置：``dsf config set / show / list / add / remove / use / test / params``（密钥交互输入不回显）；
-- 提示词库：``dsf prompt list / show / save / rename / rm``；
-- Skill 库：``dsf skill import / list / enable / disable / files / read / rm``；
+- 策略库：``dsf strategy list / show / add / edit / copy / rm / rebind / use``（内嵌基础提示词）；
+- Skill 库：``dsf skill add / import / list / enable / disable / files / read / rm-file / rename / rm``；
 - 会话：``dsf session list / show``。
 
 退出码约定（外部 agent 按此解析）：
@@ -42,7 +42,6 @@ from . import (
     eval,
     export,
     label,
-    prompt,
     run,
     session,
     skill,
@@ -92,7 +91,6 @@ app = typer.Typer(
     add_completion=False,
 )
 app.add_typer(config.app, name="config")
-app.add_typer(prompt.app, name="prompt")
 app.add_typer(skill.app, name="skill")
 app.add_typer(session.app, name="session")
 app.add_typer(workdir.app, name="workdir")

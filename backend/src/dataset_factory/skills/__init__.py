@@ -27,7 +27,9 @@ from .model import (
 )
 from .store import (
     SKILL_ID_RE,
+    create_skill,
     delete_skill,
+    delete_skill_file,
     get_skill,
     import_skill,
     import_skill_files,
@@ -36,6 +38,7 @@ from .store import (
     read_skill,
     read_skill_file,
     rename_skill,
+    save_skill_file,
     set_enabled,
     skill_id_by_display_name,
 )
@@ -54,7 +57,9 @@ __all__ = [
     "SkillNameError",
     "SkillNotFoundError",
     "SkillSourceError",
+    "create_skill",
     "delete_skill",
+    "delete_skill_file",
     "get_skill",
     "import_skill",
     "import_skill_files",
@@ -64,6 +69,7 @@ __all__ = [
     "read_skill",
     "read_skill_file",
     "rename_skill",
+    "save_skill_file",
     "set_enabled",
     "skill_id_by_display_name",
 ]

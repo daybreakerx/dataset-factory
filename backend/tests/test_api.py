@@ -30,7 +30,6 @@ from dataset_factory.llm import (
     VideoPart,
     read_stored_api_key,
 )
-from dataset_factory.prompts import Prompt, read_prompt, save_prompt
 from dataset_factory.sessions import list_sessions
 
 from .conftest import FakeCompleter
@@ -59,18 +58,15 @@ def fake_engine(monkeypatch: pytest.MonkeyPatch) -> FakeCompleter:
     return completer
 
 
-def _save_prompt(name: str, body: str) -> None:
-    """往提示词库存一条测试提示词。"""
-    save_prompt(Prompt(name=name, description="测试提示词", body=body))
-
-
 def test_label_first_turn(client: TestClient, fake_engine: FakeCompleter) -> None:
     """首轮打标：200 返回 {session_id, caption}。"""
-    _save_prompt("h3", "你是打标助手。")
-
     response = client.post(
         "/api/label",
-        json={"endpoint_id": "e-test", "prompt_id": "h3", "instruction": "打标"},
+        json={
+            "endpoint_id": "e-test",
+            "prompt_body": "你是打标助手。",
+            "instruction": "打标",
+        },
     )
 
     assert response.status_code == 200
@@ -83,14 +79,13 @@ def test_label_with_data_url_image(
     client: TestClient, fake_engine: FakeCompleter
 ) -> None:
     """带图打标：data URL 前缀被剥掉、字节进引擎（user 消息含 ImagePart）。"""
-    _save_prompt("h3", "你是打标助手。")
     data_url = "data:image/png;base64," + base64.b64encode(_PNG_BYTES).decode("ascii")
 
     response = client.post(
         "/api/label",
         json={
             "endpoint_id": "e-test",
-            "prompt_id": "h3",
+            "prompt_body": "你是打标助手。",
             "instruction": "描述",
             "image_base64": data_url,
             "image_name": "cat.png",
@@ -107,13 +102,12 @@ def test_session_attachment_serves_media_content_type(
     client: TestClient, fake_engine: FakeCompleter
 ) -> None:
     """会话附件端点按扩展名显式给 Content-Type：<img>/<video> 内联渲染靠它。"""
-    _save_prompt("h3", "你是打标助手。")
     data_url = "data:image/png;base64," + base64.b64encode(_PNG_BYTES).decode("ascii")
     created = client.post(
         "/api/label",
         json={
             "endpoint_id": "e-test",
-            "prompt_id": "h3",
+            "prompt_body": "你是打标助手。",
             "instruction": "描述",
             "image_base64": data_url,
             "image_name": "cat.png",
@@ -143,10 +137,13 @@ def test_session_attachment_serves_media_content_type(
 
 def test_label_resume_iterates(client: TestClient, fake_engine: FakeCompleter) -> None:
     """带 session_id 续接：第二轮带历史（迭代改写）。"""
-    _save_prompt("h3", "你是打标助手。")
     first = client.post(
         "/api/label",
-        json={"endpoint_id": "e-test", "prompt_id": "h3", "instruction": "第一轮"},
+        json={
+            "endpoint_id": "e-test",
+            "prompt_body": "你是打标助手。",
+            "instruction": "第一轮",
+        },
     )
     session_id = first.json()["session_id"]
 
@@ -168,10 +165,8 @@ def test_label_empty_turn_is_400(
     client: TestClient, fake_engine: FakeCompleter
 ) -> None:
     """无指令无图：400 + 可操作错误。"""
-    _save_prompt("h3", "你是打标助手。")
-
     response = client.post(
-        "/api/label", json={"endpoint_id": "e-test", "prompt_id": "h3"}
+        "/api/label", json={"endpoint_id": "e-test", "prompt_body": "你是打标助手。"}
     )
 
     assert response.status_code == 400
@@ -182,13 +177,11 @@ def test_label_bad_base64_is_400(
     client: TestClient, fake_engine: FakeCompleter
 ) -> None:
     """base64 不合法：400（输入翻译在入口层）。"""
-    _save_prompt("h3", "你是打标助手。")
-
     response = client.post(
         "/api/label",
         json={
             "endpoint_id": "e-test",
-            "prompt_id": "h3",
+            "prompt_body": "你是打标助手。",
             "instruction": "x",
             "image_base64": "!!!not-base64",
         },
@@ -197,25 +190,15 @@ def test_label_bad_base64_is_400(
     assert response.status_code == 400
 
 
-def test_label_unknown_prompt_is_404(
-    client: TestClient, fake_engine: FakeCompleter
-) -> None:
-    """提示词不存在：404。"""
-    response = client.post(
-        "/api/label",
-        json={"endpoint_id": "e-test", "prompt_id": "不存在", "instruction": "x"},
-    )
-
-    assert response.status_code == 404
-
-
 def test_label_missing_endpoint_is_404(client: TestClient) -> None:
     """指定端点不存在：404（ConfigNotFoundError 映射；不走假引擎——错误来自真实装配）。"""
-    _save_prompt("h3", "你是打标助手。")
-
     response = client.post(
         "/api/label",
-        json={"endpoint_id": "e-test", "prompt_id": "h3", "instruction": "x"},
+        json={
+            "endpoint_id": "e-test",
+            "prompt_body": "你是打标助手。",
+            "instruction": "x",
+        },
     )
 
     assert response.status_code == 404
@@ -228,7 +211,11 @@ def test_label_validation_error_is_422(
     """请求字段类型错（skill_names 传字符串）：pydantic 自动 422。"""
     response = client.post(
         "/api/label",
-        json={"endpoint_id": "e-test", "prompt_id": "h3", "skill_ids": "不是列表"},
+        json={
+            "endpoint_id": "e-test",
+            "prompt_body": "你是打标助手。",
+            "skill_ids": "不是列表",
+        },
     )
 
     assert response.status_code == 422
@@ -245,10 +232,13 @@ def test_sessions_latest_and_get_by_id(
     client: TestClient, fake_engine: FakeCompleter
 ) -> None:
     """打一轮后：latest 与按 id 查询都返回快照（设置 + 历史）。"""
-    _save_prompt("h3", "你是打标助手。")
     label = client.post(
         "/api/label",
-        json={"endpoint_id": "e-test", "prompt_id": "h3", "instruction": "描述图"},
+        json={
+            "endpoint_id": "e-test",
+            "prompt_body": "你是打标助手。",
+            "instruction": "描述图",
+        },
     )
     session_id = label.json()["session_id"]
 
@@ -257,8 +247,9 @@ def test_sessions_latest_and_get_by_id(
 
     assert latest.status_code == 200
     assert latest.json()["settings"] == {
-        "prompt_id": read_prompt("h3").id,
+        "prompt_body": "你是打标助手。",
         "skill_ids": [],
+        "endpoint_id": "e-test",
     }
     assert latest.json()["messages"][0]["text"] == "描述图"
     assert by_id.status_code == 200
@@ -272,66 +263,6 @@ def test_sessions_unknown_is_404(
     response = client.get("/api/sessions/20990101-000000-000000")
 
     assert response.status_code == 404
-
-
-def test_prompts_crud(client: TestClient) -> None:
-    """提示词 CRUD：post 新建（服务端分配 ID）→ list/get → put 覆盖 → delete → 404。"""
-    created = client.post(
-        "/api/prompts",
-        json={"name": "h3", "description": "视频打标", "body": "你是打标助手。"},
-    )
-    pid = created.json()["id"]
-
-    listing = client.get("/api/prompts")
-    full = client.get(f"/api/prompts/{pid}")
-    put_again = client.put(
-        f"/api/prompts/{pid}", json={"description": "改", "body": "新版正文"}
-    )
-    full_again = client.get(f"/api/prompts/{pid}")
-    removed = client.delete(f"/api/prompts/{pid}")
-    missing = client.get(f"/api/prompts/{pid}")
-
-    assert created.status_code == 201
-    assert listing.status_code == 200
-    assert listing.json() == [
-        {
-            "id": pid,
-            "name": "h3",
-            "description": "视频打标",
-            "body_chars": len("你是打标助手。"),
-        }
-    ]
-    assert full.json()["body"] == "你是打标助手。"
-    assert put_again.status_code == 204
-    assert full_again.json()["body"] == "新版正文"
-    assert removed.status_code == 204
-    assert missing.status_code == 404
-
-
-def test_prompts_rename(client: TestClient) -> None:
-    """rename：204 且显示名更新、ID 不变（显示名允许重名，无冲突语义）；不存在 404。"""
-    pid = client.post(
-        "/api/prompts", json={"name": "old", "description": "d", "body": "正文"}
-    ).json()["id"]
-
-    renamed = client.post(f"/api/prompts/{pid}/rename", json={"new_name": "new"})
-    new_full = client.get(f"/api/prompts/{pid}")
-    by_new_name = client.get("/api/prompts/new")
-    missing = client.post("/api/prompts/ghost/rename", json={"new_name": "z"})
-
-    assert renamed.status_code == 204
-    assert new_full.json()["name"] == "new"
-    assert by_new_name.json()["id"] == pid
-    assert missing.status_code == 404
-
-
-def test_prompts_invalid_name_is_400(client: TestClient) -> None:
-    """显示名非法（纯空白）：400。"""
-    response = client.post(
-        "/api/prompts", json={"name": "   ", "description": "", "body": "x"}
-    )
-
-    assert response.status_code == 400
 
 
 def test_skill_save_roundtrip_and_conflict(client: TestClient) -> None:
@@ -863,7 +794,7 @@ def test_frontend_served_when_dir_has_index(
     local_client = TestClient(create_app(frontend_dir=tmp_path))
 
     page = local_client.get("/")
-    api = local_client.get("/api/prompts")
+    api = local_client.get("/api/strategies")
 
     assert page.status_code == 200
     assert "Dataset Factory" in page.text
@@ -1117,11 +1048,13 @@ def test_skills_import_upload_ambiguous_roots_is_400(client: TestClient) -> None
 
 def test_label_stream_sse(client: TestClient, fake_engine: FakeCompleter) -> None:
     """流式打标端点：SSE 事件序列 start → delta… → done，帧格式 event + data。"""
-    _save_prompt("p1", "你是打标助手。")
-
     response = client.post(
         "/api/label/stream",
-        json={"endpoint_id": "e-test", "prompt_id": "p1", "instruction": "描述它"},
+        json={
+            "endpoint_id": "e-test",
+            "prompt_body": "你是打标助手。",
+            "instruction": "描述它",
+        },
     )
 
     assert response.status_code == 200
@@ -1151,10 +1084,13 @@ def test_session_snapshot_exposes_persisted_reasoning(
         return LabelingEngine(ThinkingCompleter(), "test-model")
 
     monkeypatch.setattr(routes_labeling, "build_engine", fake_build)
-    _save_prompt("p1", "你是打标助手。")
     client.post(
         "/api/label/stream",
-        json={"endpoint_id": "e-test", "prompt_id": "p1", "instruction": "描述它"},
+        json={
+            "endpoint_id": "e-test",
+            "prompt_body": "你是打标助手。",
+            "instruction": "描述它",
+        },
     )
 
     messages = client.get("/api/sessions/latest").json()["messages"]
@@ -1184,10 +1120,13 @@ def test_label_stream_mid_stream_error_emits_error_frame(
 
     monkeypatch.setattr(routes_labeling, "build_engine", fake_build)
 
-    _save_prompt("p1", "你是打标助手。")
     response = client.post(
         "/api/label/stream",
-        json={"endpoint_id": "e-test", "prompt_id": "p1", "instruction": "x"},
+        json={
+            "endpoint_id": "e-test",
+            "prompt_body": "你是打标助手。",
+            "instruction": "x",
+        },
     )
 
     assert response.status_code == 200
@@ -1212,14 +1151,13 @@ def test_label_with_video_uses_video_params(
     client: TestClient, fake_engine: FakeCompleter
 ) -> None:
     """视频打标：video_base64 → VideoPart（fps / 帧上限随请求），走同一打标核心。"""
-    _save_prompt("p1", "你是打标助手。")
     payload = base64.b64encode(b"fake-mp4").decode("ascii")
 
     response = client.post(
         "/api/label",
         json={
             "endpoint_id": "e-test",
-            "prompt_id": "p1",
+            "prompt_body": "你是打标助手。",
             "instruction": "描述动作",
             "video_base64": payload,
             "video_name": "clip.mp4",
@@ -1246,7 +1184,7 @@ def test_label_with_fractional_fps_is_422(
         "/api/label",
         json={
             "endpoint_id": "e-test",
-            "prompt_id": "p1",
+            "prompt_body": "你是打标助手。",
             "instruction": "x",
             "video_base64": payload,
             "video_fps": 1.5,
@@ -1266,7 +1204,7 @@ def test_label_image_and_video_together_is_400(
         "/api/label",
         json={
             "endpoint_id": "e-test",
-            "prompt_id": "p1",
+            "prompt_body": "你是打标助手。",
             "instruction": "x",
             "image_base64": payload,
             "video_base64": payload,
@@ -1283,13 +1221,11 @@ class TestSessionOwnershipApi:
         self, client: TestClient, fake_engine: FakeCompleter
     ) -> None:
         """带 strategy_id 发送：会话盖上归属章；按桶查 latest 命中它、别的桶 404。"""
-        _save_prompt("h3", "你是打标助手。")
-
         first = client.post(
             "/api/label",
             json={
                 "endpoint_id": "e-test",
-                "prompt_id": "h3",
+                "prompt_body": "你是打标助手。",
                 "instruction": "一轮",
                 "strategy_id": "s-x",
             },
@@ -1314,12 +1250,11 @@ class TestSessionOwnershipApi:
         self, client: TestClient, fake_engine: FakeCompleter
     ) -> None:
         """改挂端点：把 __new__ 会话挂到新策略 id，旧桶随即查空。"""
-        _save_prompt("h3", "你是打标助手。")
         session_id = client.post(
             "/api/label",
             json={
                 "endpoint_id": "e-test",
-                "prompt_id": "h3",
+                "prompt_body": "你是打标助手。",
                 "instruction": "草稿轮",
                 "strategy_id": "__new__",
             },
@@ -1362,14 +1297,13 @@ class TestSessionOwnershipApi:
         )
 
         create_config("main", "https://api.example.com/v1", "test-model", api_key=None)
-        _save_prompt("h3", "你是打标助手。")
         created = client.post(
             "/api/strategies",
             json={
                 "name": "删除我",
                 "description": "",
                 "endpoint_id": "main",
-                "prompt_id": "h3",
+                "prompt_body": "你是打标助手。",
                 "skill_ids": [],
             },
         )
@@ -1379,7 +1313,7 @@ class TestSessionOwnershipApi:
             "/api/label",
             json={
                 "endpoint_id": "e-test",
-                "prompt_id": "h3",
+                "prompt_body": "你是打标助手。",
                 "instruction": "一轮",
                 "strategy_id": strategy_id,
             },
@@ -1403,12 +1337,11 @@ class TestSessionOwnershipApi:
         """会话有进行中轮次时删除被 409 拒绝；轮次结束后可删。"""
         from dataset_factory.labeling import active_session_ids
 
-        _save_prompt("h3", "你是打标助手。")
         session_id = client.post(
             "/api/label",
             json={
                 "endpoint_id": "e-test",
-                "prompt_id": "h3",
+                "prompt_body": "你是打标助手。",
                 "instruction": "一轮",
                 "strategy_id": "s-busy",
             },

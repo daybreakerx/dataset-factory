@@ -22,7 +22,6 @@ from dataset_factory.labeling import (
     LabelingEngine,
     MaterialOversizeError,
     MaterialReadError,
-    PromptNotSelectedError,
     SessionSettings,
     SettingsFormatError,
     StreamFinished,
@@ -36,12 +35,6 @@ from dataset_factory.llm import (
     StreamDelta,
     TextPart,
     VideoPart,
-)
-from dataset_factory.prompts import (
-    Prompt,
-    PromptNotFoundError,
-    read_prompt,
-    save_prompt,
 )
 from dataset_factory.sessions import (
     EnvelopeEvent,
@@ -66,11 +59,6 @@ from .conftest import FakeCompleter
 
 _SKILL_PACK = Path(__file__).parent / "fixtures" / "skill-pack"
 _MODEL = "test-model"
-
-
-def _save_prompt(name: str, body: str) -> None:
-    """往提示词库存一条测试提示词。"""
-    save_prompt(Prompt(name=name, description="测试提示词", body=body))
 
 
 def _import_skill() -> str:
@@ -116,14 +104,13 @@ def test_first_turn_assembles_system_skill_instruction_image(
     temp_data_root: Path, tmp_path: Path, fake_completer: FakeCompleter
 ) -> None:
     """首轮组装：system=提示词正文；user = <skill> 包裹全文 + 指令 + 图片字节。"""
-    _save_prompt("h3", "你是打标助手，输出一句话描述。")
     skill_name = _import_skill()
     skill_full = _skill_injection_text()
     image = _make_image(tmp_path / "cat.jpg", b"png!")
     engine = LabelingEngine(fake_completer, _MODEL)
 
     result = engine.label(
-        prompt_id="h3",
+        prompt_body="你是打标助手，输出一句话描述。",
         skill_ids=[skill_name],
         instruction="描述这张图",
         image=image,
@@ -147,10 +134,9 @@ def test_first_turn_without_skills_and_image(
     temp_data_root: Path, fake_completer: FakeCompleter
 ) -> None:
     """无 skill 无图的纯文本轮：user 消息只有指令文本块。"""
-    _save_prompt("h3", "你是打标助手。")
     engine = LabelingEngine(fake_completer, _MODEL)
 
-    engine.label(prompt_id="h3", instruction="纯文本打标")
+    engine.label(prompt_body="你是打标助手。", instruction="纯文本打标")
 
     user = fake_completer.calls[0][1]
     assert user.parts == (TextPart("纯文本打标"),)
@@ -160,11 +146,10 @@ def test_image_only_turn_allows_empty_instruction(
     temp_data_root: Path, tmp_path: Path, fake_completer: FakeCompleter
 ) -> None:
     """纯图轮（指令为空、任务说明在基础提示词里）：user 消息只含图片块。"""
-    _save_prompt("h3", "你是打标助手。")
     image = _make_image(tmp_path / "cat.jpg")
     engine = LabelingEngine(fake_completer, _MODEL)
 
-    engine.label(prompt_id="h3", instruction="", image=image)
+    engine.label(prompt_body="你是打标助手。", instruction="", image=image)
 
     assert fake_completer.calls[0][1].parts == (ImagePart(b"fake-png-bytes"),)
 
@@ -173,11 +158,10 @@ def test_video_turn_sends_video_part(
     temp_data_root: Path, fake_completer: FakeCompleter
 ) -> None:
     """视频轮：VideoPart 进当轮 user 消息（fps / 帧上限随附件一并下发）。"""
-    _save_prompt("h3", "你是打标助手。")
     engine = LabelingEngine(fake_completer, _MODEL)
 
     engine.label(
-        prompt_id="h3",
+        prompt_body="你是打标助手。",
         instruction="描述这个动作",
         video_bytes=b"fake-mp4-bytes",
         video_name="clip.mp4",
@@ -195,13 +179,12 @@ def test_video_and_image_together_raises(
     temp_data_root: Path, tmp_path: Path, fake_completer: FakeCompleter
 ) -> None:
     """视频与图片同轮提供 → ValueError（一期单素材/次）。"""
-    _save_prompt("h3", "你是打标助手。")
     engine = LabelingEngine(fake_completer, _MODEL)
     image = _make_image(tmp_path / "cat.jpg")
 
     with pytest.raises(ValueError, match="二选一"):
         engine.label(
-            prompt_id="h3",
+            prompt_body="你是打标助手。",
             instruction="x",
             image=image,
             video_bytes=b"mp4",
@@ -212,10 +195,11 @@ def test_label_stream_yields_events_and_persists(
     temp_data_root: Path, fake_completer: FakeCompleter
 ) -> None:
     """流式打标：事件 = Started → 增量… → Finished；终稿落盘、可恢复。"""
-    _save_prompt("h3", "你是打标助手。")
     engine = LabelingEngine(fake_completer, _MODEL)
 
-    events = list(engine.label_stream(prompt_id="h3", instruction="描述它"))
+    events = list(
+        engine.label_stream(prompt_body="你是打标助手。", instruction="描述它")
+    )
 
     assert isinstance(events[0], StreamStarted)
     deltas = [event for event in events if isinstance(event, StreamDelta)]
@@ -248,10 +232,11 @@ def test_label_stream_persists_reasoning_with_caption(
             yield StreamDelta(kind="content", text="瓷茶杯。")
 
     completer = _ThinkingCompleter()
-    _save_prompt("h3", "你是打标助手。")
     engine = LabelingEngine(completer, _MODEL)
 
-    events = list(engine.label_stream(prompt_id="h3", instruction="描述它"))
+    events = list(
+        engine.label_stream(prompt_body="你是打标助手。", instruction="描述它")
+    )
 
     finished = events[-1]
     assert isinstance(finished, StreamFinished)
@@ -277,13 +262,14 @@ def test_label_stream_blank_caption_persists_reasoning_partial(
             yield StreamDelta(kind="reasoning", text="帽子是红色的，")
 
     completer = _ReasoningOnlyCompleter()
-    _save_prompt("h3", "你是打标助手。")
     engine = LabelingEngine(completer, _MODEL)
 
     started: list[StreamStarted] = []
 
     def _drain() -> None:
-        for event in engine.label_stream(prompt_id="h3", instruction="描述它"):
+        for event in engine.label_stream(
+            prompt_body="你是打标助手。", instruction="描述它"
+        ):
             if isinstance(event, StreamStarted):
                 started.append(event)
 
@@ -313,11 +299,10 @@ def test_label_stream_client_disconnect_persists_partial_with_stop_reason(
             yield StreamDelta(kind="content", text="不应到达的第二帧")
 
     completer = _SlowCompleter()
-    _save_prompt("h3", "你是打标助手。")
     engine = LabelingEngine(completer, _MODEL)
 
     generator: Generator[StreamStarted | StreamDelta | StreamFinished, None, None] = (
-        engine.label_stream(prompt_id="h3", instruction="描述它")
+        engine.label_stream(prompt_body="你是打标助手。", instruction="描述它")
     )
     started = next(generator)
     assert isinstance(started, StreamStarted)
@@ -343,13 +328,14 @@ def test_label_stream_mid_stream_error_persists_reason_with_exception_text(
             raise LLMError("上游连接中断")
 
     completer = _BrokenCompleter()
-    _save_prompt("h3", "你是打标助手。")
     engine = LabelingEngine(completer, _MODEL)
 
     started: list[StreamStarted] = []
 
     def _drain() -> None:
-        for event in engine.label_stream(prompt_id="h3", instruction="描述它"):
+        for event in engine.label_stream(
+            prompt_body="你是打标助手。", instruction="描述它"
+        ):
             if isinstance(event, StreamStarted):
                 started.append(event)
 
@@ -374,13 +360,14 @@ def test_label_stream_fully_empty_raises_without_partial(
             return iter(())
 
     completer = _SilentCompleter()
-    _save_prompt("h3", "你是打标助手。")
     engine = LabelingEngine(completer, _MODEL)
 
     started: list[StreamStarted] = []
 
     def _drain() -> None:
-        for event in engine.label_stream(prompt_id="h3", instruction="描述它"):
+        for event in engine.label_stream(
+            prompt_body="你是打标助手。", instruction="描述它"
+        ):
             if isinstance(event, StreamStarted):
                 started.append(event)
 
@@ -404,11 +391,12 @@ def test_next_round_assembly_excludes_reasoning_text(
             yield StreamDelta(kind="content", text="一只白瓷茶杯。")
 
     completer = _ThinkingCompleter()
-    _save_prompt("h3", "你是打标助手。")
     engine = LabelingEngine(completer, _MODEL)
 
     finished: StreamFinished | None = None
-    for event in engine.label_stream(prompt_id="h3", instruction="描述它"):
+    for event in engine.label_stream(
+        prompt_body="你是打标助手。", instruction="描述它"
+    ):
         if isinstance(event, StreamFinished):
             finished = event
     assert finished is not None
@@ -416,7 +404,7 @@ def test_next_round_assembly_excludes_reasoning_text(
     list(
         engine.label_stream(
             session_id=finished.result.session_id,
-            prompt_id="h3",
+            prompt_body="你是打标助手。",
             instruction="再改改",
         )
     )
@@ -435,11 +423,10 @@ def test_events_recorded_in_order(
     temp_data_root: Path, tmp_path: Path, fake_completer: FakeCompleter
 ) -> None:
     """事件落盘顺序：settings → message(user) → envelope → message(assistant)。"""
-    _save_prompt("h3", "你是打标助手。")
     image = _make_image(tmp_path / "cat.jpg")
     engine = LabelingEngine(fake_completer, _MODEL)
 
-    result = engine.label(prompt_id="h3", instruction="打标", image=image)
+    result = engine.label(prompt_body="你是打标助手。", instruction="打标", image=image)
 
     events = read_events(result.session_id)
     assert _event_types(events) == ["settings", "message", "envelope", "message"]
@@ -457,14 +444,13 @@ def test_envelope_records_model_and_text_view(
     temp_data_root: Path, tmp_path: Path, fake_completer: FakeCompleter
 ) -> None:
     """信封内容：模型名 + 纯文本消息视图（图片是占位文本，不是 base64）。"""
-    _save_prompt("h3", "你是打标助手。")
     skill_name = _import_skill()
     skill_full = _skill_injection_text()
     image = _make_image(tmp_path / "cat.jpg")
     engine = LabelingEngine(fake_completer, _MODEL)
 
     result = engine.label(
-        prompt_id="h3",
+        prompt_body="你是打标助手。",
         skill_ids=[skill_name],
         instruction="打标",
         image=image,
@@ -491,7 +477,6 @@ def test_second_turn_replays_history_with_attachment_bytes(
     temp_data_root: Path, tmp_path: Path
 ) -> None:
     """第二轮迭代改写：历史附件以真字节跟随重发、按原角色回放、当轮重新注入 skill。"""
-    _save_prompt("h3", "你是打标助手。")
     skill_name = _import_skill()
     skill_full = _skill_injection_text()
     image = _make_image(tmp_path / "cat.jpg")
@@ -499,7 +484,7 @@ def test_second_turn_replays_history_with_attachment_bytes(
     engine = LabelingEngine(completer, _MODEL)
 
     first = engine.label(
-        prompt_id="h3",
+        prompt_body="你是打标助手。",
         skill_ids=[skill_name],
         instruction="描述这张图",
         image=image,
@@ -538,14 +523,13 @@ def test_second_turn_replays_history_video_with_suffix_mime(
     temp_data_root: Path, tmp_path: Path
 ) -> None:
     """历史视频附件按扩展名定 MIME、默认抽帧参数重发（当轮参数未随事件落盘）。"""
-    _save_prompt("h3", "你是打标助手。")
     video = tmp_path / "clip.webm"
     video.write_bytes(b"fake webm bytes")
     completer = FakeCompleter(replies=["第一轮回复", "第二轮回复"])
     engine = LabelingEngine(completer, _MODEL)
 
     first = engine.label(
-        prompt_id="h3",
+        prompt_body="你是打标助手。",
         instruction="描述这段视频",
         video_bytes=video.read_bytes(),
         video_name="clip.webm",
@@ -565,14 +549,12 @@ def test_settings_change_mid_session_appends_event(
     temp_data_root: Path, fake_completer: FakeCompleter
 ) -> None:
     """中途切换基础提示词与 skill 清单：追加新 settings 事件，下轮用新值组装。"""
-    _save_prompt("旧提示词", "旧底座。")
-    _save_prompt("新提示词", "新底座。")
     engine = LabelingEngine(fake_completer, _MODEL)
 
-    first = engine.label(prompt_id="旧提示词", instruction="第一轮")
+    first = engine.label(prompt_body="旧底座。", instruction="第一轮")
     second = engine.label(
         session_id=first.session_id,
-        prompt_id="新提示词",
+        prompt_body="新底座。",
         skill_ids=[],
         instruction="第二轮",
     )
@@ -583,8 +565,8 @@ def test_settings_change_mid_session_appends_event(
         if isinstance(event, SettingsEvent)
     ]
     assert [event.settings for event in settings_events] == [
-        {"prompt": read_prompt("旧提示词").id, "skills": []},
-        {"prompt": read_prompt("新提示词").id, "skills": []},
+        {"prompt_body": "旧底座。", "skills": []},
+        {"prompt_body": "新底座。", "skills": []},
     ]
     assert fake_completer.calls[1][0].parts == (TextPart("新底座。"),)
 
@@ -593,11 +575,12 @@ def test_settings_unchanged_appends_no_event(
     temp_data_root: Path, fake_completer: FakeCompleter
 ) -> None:
     """设置未变（显式传相同值）：不追加多余的 settings 事件。"""
-    _save_prompt("h3", "你是打标助手。")
     engine = LabelingEngine(fake_completer, _MODEL)
 
-    first = engine.label(prompt_id="h3", instruction="第一轮")
-    engine.label(session_id=first.session_id, prompt_id="h3", instruction="第二轮")
+    first = engine.label(prompt_body="你是打标助手。", instruction="第一轮")
+    engine.label(
+        session_id=first.session_id, prompt_body="你是打标助手。", instruction="第二轮"
+    )
 
     settings_events = [
         event
@@ -611,12 +594,13 @@ def test_disabled_skill_skipped_but_kept_in_settings(
     temp_data_root: Path, fake_completer: FakeCompleter
 ) -> None:
     """库级停用的 skill：注入时跳过（user 消息无 skill 块），但会话设置里保留勾选记录。"""
-    _save_prompt("h3", "你是打标助手。")
     skill_name = _import_skill()
     set_enabled(skill_name, enabled=False)
     engine = LabelingEngine(fake_completer, _MODEL)
 
-    result = engine.label(prompt_id="h3", skill_ids=[skill_name], instruction="打标")
+    result = engine.label(
+        prompt_body="你是打标助手。", skill_ids=[skill_name], instruction="打标"
+    )
 
     assert fake_completer.calls[0][1].parts == (TextPart("打标"),)
     settings_event = next(
@@ -625,53 +609,19 @@ def test_disabled_skill_skipped_but_kept_in_settings(
         if isinstance(event, SettingsEvent)
     )
     assert settings_event.settings == {
-        "prompt": read_prompt("h3").id,
+        "prompt_body": "你是打标助手。",
         "skills": [skill_name],
     }
-
-
-def test_missing_prompt_fails_loud(
-    temp_data_root: Path, fake_completer: FakeCompleter
-) -> None:
-    """基础提示词在库中不存在：PromptNotFoundError 冒泡（可操作报错，fail loud）。"""
-    engine = LabelingEngine(fake_completer, _MODEL)
-
-    with pytest.raises(PromptNotFoundError):
-        engine.label(prompt_id="不存在的提示词", instruction="打标")
-
-
-def test_new_session_without_prompt_rejected_before_create(
-    temp_data_root: Path, fake_completer: FakeCompleter
-) -> None:
-    """新会话不传基础提示词：报错且不留半成品会话（拦截在建会话之前）。"""
-    engine = LabelingEngine(fake_completer, _MODEL)
-
-    with pytest.raises(PromptNotSelectedError):
-        engine.label(instruction="打标")
-
-    assert list_sessions() == []
-
-
-def test_existing_session_without_any_prompt_rejected(
-    temp_data_root: Path, fake_completer: FakeCompleter
-) -> None:
-    """既有会话从未设置过提示词、本轮也不传：报 PromptNotSelectedError。"""
-    session_id = create_session()
-    engine = LabelingEngine(fake_completer, _MODEL)
-
-    with pytest.raises(PromptNotSelectedError):
-        engine.label(session_id=session_id, instruction="打标")
 
 
 def test_empty_turn_rejected(
     temp_data_root: Path, fake_completer: FakeCompleter
 ) -> None:
     """指令为空且无图：EmptyTurnError（没有任何可打标的内容）。"""
-    _save_prompt("h3", "你是打标助手。")
     engine = LabelingEngine(fake_completer, _MODEL)
 
     with pytest.raises(EmptyTurnError):
-        engine.label(prompt_id="h3", instruction="   ")
+        engine.label(prompt_body="你是打标助手。", instruction="   ")
 
 
 def test_unknown_session_fails_loud(
@@ -696,11 +646,10 @@ def test_llm_failure_keeps_envelope_for_review(
         def stream(self, messages: Sequence[Message]) -> Iterator[StreamDelta]:
             raise LLMError("模型不可用")
 
-    _save_prompt("h3", "你是打标助手。")
     engine = LabelingEngine(_FailingCompleter(), _MODEL)
 
     with pytest.raises(LLMError):
-        engine.label(prompt_id="h3", instruction="打标")
+        engine.label(prompt_body="你是打标助手。", instruction="打标")
 
     (session_id,) = list_sessions()
     events = read_events(session_id)
@@ -711,9 +660,8 @@ def test_broken_settings_event_fails_loud(
     temp_data_root: Path, fake_completer: FakeCompleter
 ) -> None:
     """设置事件结构非法（如 prompt 非字符串）：SettingsFormatError（fail loud）。"""
-    _save_prompt("h3", "你是打标助手。")
     session_id = create_session()
-    append_settings(session_id, {"prompt": 123, "skills": []})
+    append_settings(session_id, {"prompt_body": 123, "skills": []})
     engine = LabelingEngine(fake_completer, _MODEL)
 
     with pytest.raises(SettingsFormatError):
@@ -724,9 +672,8 @@ def test_broken_settings_skills_fails_loud(
     temp_data_root: Path, fake_completer: FakeCompleter
 ) -> None:
     """设置事件的 skills 字段不是字符串数组：SettingsFormatError（fail loud）。"""
-    _save_prompt("h3", "你是打标助手。")
     session_id = create_session()
-    append_settings(session_id, {"prompt": "h3", "skills": "不是列表"})
+    append_settings(session_id, {"prompt_body": "你是打标助手。", "skills": "不是列表"})
     engine = LabelingEngine(fake_completer, _MODEL)
 
     with pytest.raises(SettingsFormatError):
@@ -745,26 +692,24 @@ def test_attachment_read_failure_translated(
     def _missing_path(session_id: str, name: str) -> Path:
         return Path("Z:/不存在/cat.jpg")
 
-    _save_prompt("h3", "你是打标助手。")
     image = _make_image(tmp_path / "cat.jpg")
     monkeypatch.setattr(engine_module, "attachment_path", _missing_path)
     engine = LabelingEngine(fake_completer, _MODEL)
 
     with pytest.raises(AttachmentReadError):
-        engine.label(prompt_id="h3", instruction="打标", image=image)
+        engine.label(prompt_body="你是打标助手。", instruction="打标", image=image)
 
 
 def test_restore_returns_settings_and_history(
     temp_data_root: Path, tmp_path: Path, fake_completer: FakeCompleter
 ) -> None:
     """恢复会话：当前设置 + 按时间序的 user / assistant 历史消息（含附件名）。"""
-    _save_prompt("h3", "你是打标助手。")
     skill_name = _import_skill()
     image = _make_image(tmp_path / "cat.jpg")
     engine = LabelingEngine(fake_completer, _MODEL)
 
     first = engine.label(
-        prompt_id="h3",
+        prompt_body="你是打标助手。",
         skill_ids=[skill_name],
         instruction="描述这张图",
         image=image,
@@ -775,7 +720,7 @@ def test_restore_returns_settings_and_history(
 
     assert snapshot.session_id == first.session_id
     assert snapshot.settings == SessionSettings(
-        prompt_id=read_prompt("h3").id, skill_ids=(skill_name,)
+        prompt_body="你是打标助手。", skill_ids=(skill_name,)
     )
     assert [(m.role, m.text, m.attachment) for m in snapshot.messages] == [
         ("user", "描述这张图", "cat.jpg"),
@@ -799,13 +744,12 @@ def test_end_to_end_labeling_flow(
     temp_data_root: Path, tmp_path: Path, fake_completer: FakeCompleter
 ) -> None:
     """端到端：建提示词 → 导入 skill → 发图打标 → 迭代改写 → 恢复会话，全链路走通。"""
-    _save_prompt("h3-video", "你是 H3 视频打标助手，按官方格式输出 caption。")
     skill_name = _import_skill()
     image = _make_image(tmp_path / "素材图.jpg", b"real-image-bytes")
     engine = LabelingEngine(fake_completer, _MODEL)
 
     first = engine.label(
-        prompt_id="h3-video",
+        prompt_body="视频打标提示词。",
         skill_ids=[skill_name],
         instruction="给这张图打个标",
         image=image,
@@ -816,7 +760,7 @@ def test_end_to_end_labeling_flow(
     assert first.caption == "打标结果"
     assert second.caption == "打标结果"
     assert snapshot.settings == SessionSettings(
-        prompt_id=read_prompt("h3-video").id, skill_ids=(skill_name,)
+        prompt_body="视频打标提示词。", skill_ids=(skill_name,)
     )
     assert [m.role for m in snapshot.messages] == [
         "user",
@@ -837,33 +781,16 @@ def test_end_to_end_labeling_flow(
     ]
 
 
-def test_resume_with_missing_prompt_leaves_no_trace(
-    temp_data_root: Path, fake_completer: FakeCompleter
-) -> None:
-    """续接时传不存在的提示词名：报错且会话零痕迹（不落坏设置、不留孤儿消息），下轮照常。"""
-    _save_prompt("h3", "你是打标助手。")
-    engine = LabelingEngine(fake_completer, _MODEL)
-    first = engine.label(prompt_id="h3", instruction="第一轮")
-
-    with pytest.raises(PromptNotFoundError):
-        engine.label(session_id=first.session_id, prompt_id="不存在", instruction="改")
-
-    events = read_events(first.session_id)
-    assert _event_types(events) == ["settings", "message", "envelope", "message"]
-    resumed = engine.label(session_id=first.session_id, instruction="再改一次")
-    assert resumed.caption == "打标结果"
-    assert fake_completer.calls[-1][0].parts == (TextPart("你是打标助手。"),)
-
-
 def test_unknown_skill_name_fails_loud(
     temp_data_root: Path, fake_completer: FakeCompleter
 ) -> None:
     """勾选了库里不存在的 skill 名：SkillNotFoundError（fail loud；对比：库级停用才是静默跳过）。"""
-    _save_prompt("h3", "你是打标助手。")
     engine = LabelingEngine(fake_completer, _MODEL)
 
     with pytest.raises(SkillNotFoundError):
-        engine.label(prompt_id="h3", skill_ids=["拼错了"], instruction="打标")
+        engine.label(
+            prompt_body="你是打标助手。", skill_ids=["拼错了"], instruction="打标"
+        )
 
     assert list_sessions() == []
 
@@ -872,13 +799,12 @@ def test_corrupt_skill_package_not_selected_does_not_break_round(
     temp_data_root: Path, fake_completer: FakeCompleter
 ) -> None:
     """库里有一个损坏包但本轮没勾选它：打标轮不受影响（列表宽容降级，A8 回归）。"""
-    _save_prompt("h3", "你是打标助手。")
     bad_dir = temp_data_root / "skills" / "bad"
     bad_dir.mkdir(parents=True)
     (bad_dir / "SKILL.md").write_text("---\ndescription: x\n没有闭合", encoding="utf-8")
     engine = LabelingEngine(fake_completer, _MODEL)
 
-    engine.label(prompt_id="h3", instruction="纯文本打标")
+    engine.label(prompt_body="你是打标助手。", instruction="纯文本打标")
 
     assert fake_completer.calls[0][1].parts == (TextPart("纯文本打标"),)
 
@@ -887,14 +813,15 @@ def test_corrupt_skill_package_selected_fails_loud(
     temp_data_root: Path, fake_completer: FakeCompleter
 ) -> None:
     """勾选了损坏包：本轮明确拒绝（可读错误），不带病使用（A8 回归）。"""
-    _save_prompt("h3", "你是打标助手。")
     bad_dir = temp_data_root / "skills" / "bad"
     bad_dir.mkdir(parents=True)
     (bad_dir / "SKILL.md").write_text("---\ndescription: x\n没有闭合", encoding="utf-8")
     engine = LabelingEngine(fake_completer, _MODEL)
 
     with pytest.raises(SkillFormatError, match="未闭合"):
-        engine.label(prompt_id="h3", skill_ids=["bad"], instruction="打标")
+        engine.label(
+            prompt_body="你是打标助手。", skill_ids=["bad"], instruction="打标"
+        )
 
     assert list_sessions() == []
 

@@ -64,6 +64,7 @@ const EMPTY_CONFIG: EvalConfigPayload = {
   judge_strategy_id: null,
   mode: "dimension",
   dimensions: [],
+  low_score_threshold: 3.5,
 };
 
 const POLL_INTERVAL_MS = 1500;

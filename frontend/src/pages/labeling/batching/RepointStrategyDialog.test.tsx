@@ -20,7 +20,7 @@ const BROKEN = {
   name: "实验·极简",
   description: "",
   endpoint_id: "e-gone",
-  prompt_id: "p-caption-01",
+  prompt_body: "p-caption-01",
   skill_ids: ["sk-1", "sk-gone"],
   endpoint_name: "gone",
   prompt_name: "caption",
@@ -107,7 +107,6 @@ it("选齐现存资产后提交 rebind（只动引用位），成功后回报父
   await waitFor(() => expect(onRepointed).toHaveBeenCalledOnce());
   expect(api.rebindStrategy).toHaveBeenCalledExactlyOnceWith("lib2", {
     endpoint_id: "e-model-x1111",
-    prompt_id: "p-caption-01",
     skill_ids: ["sk-1"],
   });
 });

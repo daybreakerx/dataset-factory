@@ -16,7 +16,6 @@ from fastapi.testclient import TestClient
 
 from dataset_factory.api import create_app
 from dataset_factory.llm import create_config
-from dataset_factory.prompts import Prompt, save_prompt
 from dataset_factory.runs import RunJournal
 from dataset_factory.strategies import create_batch
 from dataset_factory.workdir import (
@@ -44,7 +43,6 @@ class Env:
 def env(tmp_path: Path, temp_data_root: Path) -> Env:
     """预置：端点 + 提示词 + 三张已登记素材（两图一视频）+ 批次 s1 + 注册表条目。"""
     create_config("main", "https://api.example.com/v1", "test-model", api_key=None)
-    save_prompt(Prompt(name="详细描述", description="d", body="你是打标助手。"))
     workdir = tmp_path / "photos"
     workdir.mkdir()
     source = tmp_path / "source"
@@ -58,7 +56,7 @@ def env(tmp_path: Path, temp_data_root: Path) -> Env:
         name="一号批",
         description="",
         endpoint_id="main",
-        prompt_id="详细描述",
+        prompt_body="你是打标助手。",
         skill_ids=[],
     )
     entry = WorkdirRegistry.register(workdir, title="")
@@ -91,7 +89,7 @@ def _add_second_batch(env: Env) -> None:
         name="二号批",
         description="",
         endpoint_id="main",
-        prompt_id="详细描述",
+        prompt_body="你是打标助手。",
         skill_ids=[],
     )
 

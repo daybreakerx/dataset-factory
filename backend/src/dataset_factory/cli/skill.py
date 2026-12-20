@@ -1,4 +1,4 @@
-"""Skill 库命令：``dsf skill import / list / files / read / enable / disable / rename / rm``——直连 skills 数据域。
+"""Skill 库命令：``dsf skill add / import / list / files / read / rm-file / enable / disable / rename / rm``——直连 skills 数据域。
 
 寻址口径（2026-09-23 ID 化）：skill 参数接受 **ID 或唯一显示名**（ID 优先），
 解析收敛在 _resolve_ref。
@@ -12,7 +12,9 @@ from typing import Annotated
 import typer
 
 from ..skills import (
+    create_skill,
     delete_skill,
+    delete_skill_file,
     import_skill,
     list_skill_files,
     list_skills,
@@ -48,6 +50,21 @@ def _resolve_ref(ref: str) -> str:
     raise typer.Exit(1)
 
 
+@app.command("add")
+@handle_domain_errors
+def skill_add(
+    name: Annotated[str, typer.Argument(help="新 skill 的显示名")],
+    description: Annotated[str, typer.Option("--desc", help="简短描述")] = "",
+    body: Annotated[str, typer.Option("--body", help="SKILL.md 正文")] = "",
+) -> None:
+    """直接新建一个空/自定义 Skill 包（自动生成 SKILL.md 骨架）。"""
+    created = create_skill(name, description=description, body=body)
+    typer.secho(
+        f"已新建 skill {created.name!r}（{created.id}）",
+        fg=typer.colors.GREEN,
+    )
+
+
 @app.command("import")
 @handle_domain_errors
 def skill_import(
@@ -69,7 +86,7 @@ def skill_list() -> None:
     """列出全部 skill（ID + 启用状态 + 描述）。"""
     skills = list_skills()
     if not skills:
-        typer.echo("（skill 库为空——dsf skill import <目录> 导入）")
+        typer.echo("（skill 库为空——dsf skill add <名称> 或 dsf skill import <目录>）")
         return
     for item in skills:
         state = "启用" if item.enabled else "停用"
@@ -112,6 +129,22 @@ def skill_read(
     """读技能包内一个可预览文件的文本内容（assets / scripts 不开放）。"""
     sid = _resolve_ref(ref)
     typer.echo(read_skill_file(sid, path))
+
+
+@app.command("rm-file")
+@handle_domain_errors
+def skill_rm_file(
+    ref: Annotated[str, typer.Argument(help="skill ID 或唯一显示名")],
+    path: Annotated[
+        str, typer.Argument(help="要删除的参考文件相对路径（references/...）")
+    ],
+    yes: Annotated[bool, typer.Option("--yes", "-y", help="跳过删除确认")] = False,
+) -> None:
+    """删除技能包内的参考文件（禁止删除主入口 SKILL.md）。"""
+    sid = _resolve_ref(ref)
+    confirm_or_abort(f"确认删除 skill {sid!r} 中的参考文件 {path!r}？", yes)
+    delete_skill_file(sid, path)
+    typer.secho(f"已删除参考文件 {path!r}", fg=typer.colors.GREEN)
 
 
 @app.command("disable")

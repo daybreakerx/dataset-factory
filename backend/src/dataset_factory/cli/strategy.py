@@ -1,19 +1,19 @@
 """跨目录复用策略库的管理命令。
 
-引用参数（--endpoint / --prompt / --skill）接受各资产的**稳定 ID 或唯一显示名**
-（2026-09-23 ID 化：显示名可改，ID 才是身份；解析收敛在 _endpoint_ref 等三个助手）。
+策略内嵌基础提示词正文（`prompt_body`），引用参数（`--endpoint` / `--skill`）接受各资产的
+**稳定 ID 或唯一显示名**；提示词正文通过 `--prompt-body` 或 `--prompt-file` 提供。
 
 ``use`` 子命令立「当前使用策略」指针——CLI 对话域（label / chat）的缺省语境，
 Web 不消费它（Web 的端点语境是策略页 chip 页内局部选择器，ADR 2026-09-30）。
 """
 
 from dataclasses import asdict
+from pathlib import Path
 from typing import Annotated
 
 import typer
 
 from ..llm import config_id_by_display_name, has_config
-from ..prompts import PromptNotFoundError, prompt_id_by_display_name, read_prompt
 from ..skills import SkillNotFoundError, get_skill, skill_id_by_display_name
 from ..strategies import (
     LibraryStrategy,
@@ -77,20 +77,6 @@ def _endpoint_ref(ref: str) -> str:
     return resolved
 
 
-def _prompt_ref(ref: str) -> str:
-    """提示词引用 → 提示词 ID（ID 优先，唯一显示名次之）。"""
-    try:
-        return read_prompt(ref).id
-    except PromptNotFoundError:
-        pass
-    resolved = prompt_id_by_display_name(ref)
-    if resolved is None:
-        raise typer.BadParameter(
-            f"提示词 {ref!r} 不存在（或显示名重名不唯一）；用 dsf prompt list 查看各条目的 ID。"
-        )
-    return resolved
-
-
 def _skill_ref(ref: str) -> str:
     """skill 引用 → skill ID（ID 优先，唯一显示名次之）。"""
     try:
@@ -111,22 +97,46 @@ def _skills_argument(skills: list[str] | None, clear: bool) -> list[str] | None:
     return [] if clear else skills
 
 
+def _read_prompt_body(prompt_body: str | None, prompt_file: Path | None) -> str | None:
+    """解析 `--prompt-body` / `--prompt-file`（两者互斥）。"""
+    if prompt_body is not None and prompt_file is not None:
+        raise typer.BadParameter("--prompt-body 与 --prompt-file 不能同时使用。")
+    if prompt_file is not None:
+        try:
+            return prompt_file.read_text(encoding="utf-8")
+        except OSError as exc:
+            raise typer.BadParameter(
+                f"无法读取提示词文件 {prompt_file}：{exc.strerror or exc}"
+            ) from exc
+    return prompt_body
+
+
 @app.command("add")
 @handle_domain_errors
 def add(
     name: str,
     endpoint: Annotated[str, typer.Option("--endpoint")],
-    prompt: Annotated[str, typer.Option("--prompt")],
+    prompt_body: Annotated[
+        str | None,
+        typer.Option(
+            "--prompt-body", help="内嵌基础提示词正文（与 --prompt-file 互斥）"
+        ),
+    ] = None,
+    prompt_file: Annotated[
+        Path | None,
+        typer.Option("--prompt-file", help="从文本文件读取基础提示词正文"),
+    ] = None,
     skills: Annotated[list[str] | None, typer.Option("--skill")] = None,
     description: Annotated[str, typer.Option("--desc")] = "",
 ) -> None:
-    """保存一份组合清单，引用的端点、提示词和 Skill 须已存在（参数 = ID 或唯一显示名）。"""
+    """保存一份策略，引用的端点和 Skill 须已存在（参数 = ID 或唯一显示名）。"""
+    resolved_prompt = _read_prompt_body(prompt_body, prompt_file)
     print_result(
         _view(
             create_strategy(
                 name=name,
                 endpoint_id=_endpoint_ref(endpoint),
-                prompt_id=_prompt_ref(prompt),
+                prompt_body="" if resolved_prompt is None else resolved_prompt,
                 skill_ids=[_skill_ref(skill) for skill in (skills or [])],
                 description=description,
             )
@@ -175,16 +185,26 @@ def edit(
     strategy_id: str,
     name: Annotated[str | None, typer.Option("--name")] = None,
     endpoint: Annotated[str | None, typer.Option("--endpoint")] = None,
-    prompt: Annotated[str | None, typer.Option("--prompt")] = None,
+    prompt_body: Annotated[
+        str | None,
+        typer.Option(
+            "--prompt-body", help="更新内嵌基础提示词正文（与 --prompt-file 互斥）"
+        ),
+    ] = None,
+    prompt_file: Annotated[
+        Path | None,
+        typer.Option("--prompt-file", help="从文本文件更新基础提示词正文"),
+    ] = None,
     skills: Annotated[list[str] | None, typer.Option("--skill")] = None,
     clear_skills: Annotated[bool, typer.Option("--clear-skills")] = False,
     description: Annotated[str | None, typer.Option("--desc")] = None,
 ) -> None:
     """只修改明确提供的字段，已有批次快照保持不变。"""
     selected_skills = _skills_argument(skills, clear_skills)
+    resolved_prompt = _read_prompt_body(prompt_body, prompt_file)
     if all(
         value is None
-        for value in (name, endpoint, prompt, selected_skills, description)
+        for value in (name, endpoint, resolved_prompt, selected_skills, description)
     ):
         raise typer.BadParameter("请至少提供一个要修改的字段。")
     current = get_strategy(strategy_id)
@@ -196,7 +216,9 @@ def edit(
                 endpoint_id=(
                     current.endpoint_id if endpoint is None else _endpoint_ref(endpoint)
                 ),
-                prompt_id=current.prompt_id if prompt is None else _prompt_ref(prompt),
+                prompt_body=(
+                    current.prompt_body if resolved_prompt is None else resolved_prompt
+                ),
                 skill_ids=(
                     current.skill_ids
                     if selected_skills is None
@@ -233,20 +255,18 @@ def remove(
 def rebind(
     strategy_id: str,
     endpoint: Annotated[str | None, typer.Option("--endpoint")] = None,
-    prompt: Annotated[str | None, typer.Option("--prompt")] = None,
     skills: Annotated[list[str] | None, typer.Option("--skill")] = None,
     clear_skills: Annotated[bool, typer.Option("--clear-skills")] = False,
 ) -> None:
     """重新指定缺失引用，未指定的引用保持原样。"""
     selected_skills = _skills_argument(skills, clear_skills)
-    if endpoint is None and prompt is None and selected_skills is None:
+    if endpoint is None and selected_skills is None:
         raise typer.BadParameter("请提供要重新指定的引用。")
     print_result(
         _view(
             rebind_strategy(
                 strategy_id,
                 endpoint_id=None if endpoint is None else _endpoint_ref(endpoint),
-                prompt_id=None if prompt is None else _prompt_ref(prompt),
                 skill_ids=(
                     None
                     if selected_skills is None

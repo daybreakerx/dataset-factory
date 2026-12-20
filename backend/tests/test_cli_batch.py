@@ -15,9 +15,8 @@ import pytest
 from typer.testing import CliRunner
 
 from dataset_factory.cli.main import app
-from dataset_factory.llm import Message, StreamDelta, create_config
+from dataset_factory.llm import Message, StreamDelta, create_config, delete_config
 from dataset_factory.llm.errors import LLMBadRequestError
-from dataset_factory.prompts import Prompt, delete_prompt, save_prompt
 from dataset_factory.strategies import create_strategy, list_batches
 from dataset_factory.strategies.batches import read_exclusions
 from dataset_factory.workdir import WorkdirRegistry, WorkdirStore, import_assets
@@ -32,7 +31,6 @@ runner = CliRunner()
 def prepared(tmp_path: Path, temp_data_root: Path) -> Path:
     """隔离数据根，真实导入两份素材并通过 CLI 创建批次。"""
     create_config("main", "https://api.example.com/v1", "test-model", api_key=None)
-    save_prompt(Prompt(name="caption", description="", body="Describe the image"))
     root = tmp_path / "work"
     root.mkdir()
     (root / "a.jpg").write_bytes(b"image-a")
@@ -49,8 +47,8 @@ def prepared(tmp_path: Path, temp_data_root: Path) -> Path:
             "First",
             "--endpoint",
             "main",
-            "--prompt",
-            "caption",
+            "--prompt-body",
+            "Describe the image",
         ],
     )
     assert result.exit_code == 0, result.stderr
@@ -162,7 +160,7 @@ def test_library_creation_edit_and_visibility(prepared: Path) -> None:
     library = create_strategy(
         name="Library",
         endpoint_id="main",
-        prompt_id="caption",
+        prompt_body="Describe the image",
         skill_ids=[],
         description="Reusable",
     )
@@ -303,15 +301,25 @@ def test_strategy_crud_and_missing_reference_rebind(
     )
     created = runner.invoke(
         app,
-        ["strategy", "add", "Reusable", "--endpoint", "main", "--prompt", "caption"],
+        [
+            "strategy",
+            "add",
+            "Reusable",
+            "--endpoint",
+            "main",
+            "--prompt-body",
+            "Describe the image",
+        ],
     )
     identity = json.loads(created.stdout)["id"]
-    delete_prompt("caption")
+    delete_config("main")
     missing = runner.invoke(app, ["strategy", "show", identity])
-    save_prompt(Prompt(name="replacement", description="", body="New prompt"))
+    create_config(
+        "replacement", "https://api.example.com/v1", "test-model", api_key=None
+    )
 
     rebound = runner.invoke(
-        app, ["strategy", "rebind", identity, "--prompt", "replacement"]
+        app, ["strategy", "rebind", identity, "--endpoint", "replacement"]
     )
     edited = runner.invoke(
         app,
@@ -353,7 +361,7 @@ def test_legacy_strategy_id_accepts_cli_option_terminator(
     entry = create_strategy(
         name="Legacy",
         endpoint_id="main",
-        prompt_id="caption",
+        prompt_body="Describe the image",
         skill_ids=[],
         description="",
     )

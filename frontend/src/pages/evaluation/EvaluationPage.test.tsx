@@ -32,6 +32,7 @@ const BASE_CONFIG: EvalConfigPayload = {
     { name: "准确性", kind: "score5" },
     { name: "无幻觉", kind: "binary" },
   ],
+  low_score_threshold: 3.5,
 };
 
 const BASE_SUMMARY: EvalSummaryView = {
@@ -85,6 +86,10 @@ const BASE_SUMMARY: EvalSummaryView = {
       total_items: 2,
     },
   ],
+  reviewed_count: 0,
+  low_score_count: 0,
+  pending_review_count: 0,
+  adopted_count: 0,
   items: [
     {
       item: "img1",
@@ -109,6 +114,10 @@ const BASE_SUMMARY: EvalSummaryView = {
         },
       ],
       human_pairwise: [],
+      reviewed: false,
+      adopted_seq: null,
+      note: "",
+      low_score: false,
     },
     {
       item: "img2",
@@ -125,6 +134,10 @@ const BASE_SUMMARY: EvalSummaryView = {
       },
       ai_pairwise: [],
       human_pairwise: [],
+      reviewed: false,
+      adopted_seq: null,
+      note: "",
+      low_score: false,
     },
   ],
 };
@@ -228,6 +241,7 @@ describe("EvaluationPage", () => {
       judge_strategy_id: null,
       mode: "dimension",
       dimensions: [],
+      low_score_threshold: 3.5,
     };
     vi.mocked(api.getEvalConfig).mockResolvedValue(emptyConfig);
     vi.mocked(api.getEvalSummary).mockResolvedValue({
@@ -278,6 +292,7 @@ describe("EvaluationPage", () => {
       judge_strategy_id: null,
       mode: "both",
       dimensions: [{ name: "描述准确", kind: "score5" }],
+      low_score_threshold: 3.5,
     });
   });
 

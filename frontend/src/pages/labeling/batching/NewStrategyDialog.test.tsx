@@ -22,10 +22,9 @@ const AVAILABLE = {
   name: "库策略",
   description: "",
   endpoint_id: "e-model-x1111",
-  prompt_id: "p-caption-01",
+  prompt_body: "p-caption-01",
   skill_ids: ["sk-1"],
   endpoint_name: "model",
-  prompt_name: "caption",
   body_chars: 12_400,
   available: true,
   missing_refs: [],
@@ -138,7 +137,7 @@ describe("新增策略弹窗", () => {
       type: "scratch",
       name: "新策略",
       endpoint_id: "e-model-x1111",
-      prompt_id: "p-caption-01",
+      prompt_body: "p-caption-01",
       skill_ids: [],
     });
     expect(api.startRun).not.toHaveBeenCalled();

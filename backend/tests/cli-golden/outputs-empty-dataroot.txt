@@ -3,15 +3,10 @@ $ dsf workdir list
 ---- 输出 ----
 []
 
-$ dsf prompt list
-退出码：0
----- 输出 ----
-pFIXEDID123	详细描述	通用主力——三到五句自然语言详细描述，覆盖主体到光影风格。
-
 $ dsf skill list
 退出码：0
 ---- 输出 ----
-（skill 库为空——dsf skill import <目录> 导入）
+（skill 库为空——dsf skill add <名称> 或 dsf skill import <目录>）
 
 $ dsf session list
 退出码：0
