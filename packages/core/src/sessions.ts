@@ -1,7 +1,7 @@
 import crypto from 'node:crypto'
 import fs from 'node:fs'
 import path from 'node:path'
-import { asc, desc, eq } from 'drizzle-orm'
+import { and, asc, desc, eq } from 'drizzle-orm'
 import type { CoreDb } from './db/index.js'
 import { type SessionMessageRow, type SessionRow, sessionMessages, sessions } from './db/schema.js'
 import type { DataPaths } from './paths.js'
@@ -108,6 +108,8 @@ export class SessionStore {
     sessionId: string
     role: 'user' | 'assistant'
     content: string
+    reasoning?: string | null
+    reasoningMs?: number | null
     imageRelPath?: string | null
     modelUsed?: string | null
     durationMs?: number | null
@@ -119,6 +121,8 @@ export class SessionStore {
       sessionId: input.sessionId,
       role: input.role,
       content: input.content,
+      reasoning: input.reasoning ?? null,
+      reasoningMs: input.reasoningMs ?? null,
       imageRelPath: input.imageRelPath ?? null,
       modelUsed: input.modelUsed ?? null,
       durationMs: input.durationMs ?? null,
@@ -131,14 +135,17 @@ export class SessionStore {
     return row
   }
 
-  markRuleApplied(messageId: string, suggestedRule?: string): void {
+  markRuleApplied(messageId: string, suggestedRule?: string, sessionId?: string): void {
+    const condition = sessionId
+      ? and(eq(sessionMessages.id, messageId), eq(sessionMessages.sessionId, sessionId))
+      : eq(sessionMessages.id, messageId)
     this.db
       .update(sessionMessages)
       .set({
         ruleApplied: true,
         ...(suggestedRule !== undefined ? { suggestedRule } : {}),
       })
-      .where(eq(sessionMessages.id, messageId))
+      .where(condition)
       .run()
   }
 

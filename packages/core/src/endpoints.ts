@@ -15,18 +15,40 @@ export const EndpointInputSchema = z.object({
   timeoutSec: z.number().int().min(5).max(600).optional(),
   maxTokens: z.number().int().min(1).max(128000).nullable().optional(),
   temperature: z.number().min(0).max(2).nullable().optional(),
+  enableThinking: z.boolean().nullable().optional(),
+  extraBody: z.record(z.string(), z.unknown()).nullable().optional(),
 })
 
 export type EndpointInput = z.infer<typeof EndpointInputSchema>
 
 export interface EndpointPublic extends EndpointRow {
   hasApiKey: boolean
+  extraBody: Record<string, unknown> | null
+}
+
+function parseExtraBodyJson(raw: string | null | undefined): Record<string, unknown> | null {
+  if (!raw || !raw.trim()) return null
+  try {
+    const parsed = JSON.parse(raw) as unknown
+    if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+      return parsed as Record<string, unknown>
+    }
+    return null
+  } catch {
+    return null
+  }
+}
+
+function serializeExtraBody(value: Record<string, unknown> | null | undefined): string | null {
+  if (!value || Object.keys(value).length === 0) return null
+  return JSON.stringify(value)
 }
 
 function toPublic(row: EndpointRow, secrets: SecretsStore): EndpointPublic {
   return {
     ...row,
     hasApiKey: secrets.has(row.id),
+    extraBody: parseExtraBodyJson(row.extraBodyJson),
   }
 }
 
@@ -74,6 +96,8 @@ export class EndpointStore {
       timeoutSec: parsed.timeoutSec ?? 60,
       maxTokens: parsed.maxTokens ?? null,
       temperature: parsed.temperature ?? null,
+      enableThinking: parsed.enableThinking ?? null,
+      extraBodyJson: serializeExtraBody(parsed.extraBody),
       createdAt: now,
       updatedAt: now,
     }
@@ -100,6 +124,10 @@ export class EndpointStore {
       timeoutSec: patch.timeoutSec ?? current.timeoutSec,
       maxTokens: patch.maxTokens === undefined ? current.maxTokens : patch.maxTokens,
       temperature: patch.temperature === undefined ? current.temperature : patch.temperature,
+      enableThinking:
+        patch.enableThinking === undefined ? current.enableThinking : patch.enableThinking,
+      extraBody:
+        patch.extraBody === undefined ? parseExtraBodyJson(current.extraBodyJson) : patch.extraBody,
     })
 
     const now = new Date().toISOString()
@@ -118,6 +146,8 @@ export class EndpointStore {
         timeoutSec: merged.timeoutSec ?? current.timeoutSec,
         maxTokens: merged.maxTokens ?? null,
         temperature: merged.temperature ?? null,
+        enableThinking: merged.enableThinking ?? null,
+        extraBodyJson: serializeExtraBody(merged.extraBody),
         updatedAt: now,
       })
       .where(eq(endpoints.id, id))

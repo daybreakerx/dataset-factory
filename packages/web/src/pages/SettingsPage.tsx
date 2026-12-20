@@ -10,6 +10,8 @@ interface SettingsPageProps {
   onToast: (kind: 'info' | 'ok' | 'bad', message: string) => void
 }
 
+type ThinkingModeOption = 'default' | 'on' | 'off'
+
 interface EndpointFormState {
   name: string
   baseUrl: string
@@ -17,6 +19,10 @@ interface EndpointFormState {
   apiKey: string
   concurrency: number
   timeoutSec: number
+  maxTokens: string
+  temperature: string
+  enableThinking: ThinkingModeOption
+  extraBodyText: string
 }
 
 const EMPTY_FORM: EndpointFormState = {
@@ -26,6 +32,46 @@ const EMPTY_FORM: EndpointFormState = {
   apiKey: '',
   concurrency: 4,
   timeoutSec: 60,
+  maxTokens: '',
+  temperature: '',
+  enableThinking: 'default',
+  extraBodyText: '',
+}
+
+function thinkingBoolToOption(val: boolean | null | undefined): ThinkingModeOption {
+  if (val === true) return 'on'
+  if (val === false) return 'off'
+  return 'default'
+}
+
+function thinkingOptionToBool(opt: ThinkingModeOption): boolean | null {
+  if (opt === 'on') return true
+  if (opt === 'off') return false
+  return null
+}
+
+function parseOptionalNumber(raw: string): number | null {
+  const trimmed = raw.trim()
+  if (!trimmed) return null
+  const num = Number(trimmed)
+  return Number.isFinite(num) ? num : Number.NaN
+}
+
+function parseOptionalExtraBody(raw: string): {
+  ok: boolean
+  value: Record<string, unknown> | null
+} {
+  const trimmed = raw.trim()
+  if (!trimmed) return { ok: true, value: null }
+  try {
+    const parsed = JSON.parse(trimmed) as unknown
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+      return { ok: false, value: null }
+    }
+    return { ok: true, value: parsed as Record<string, unknown> }
+  } catch {
+    return { ok: false, value: null }
+  }
 }
 
 export function SettingsPage({
@@ -60,6 +106,13 @@ export function SettingsPage({
       apiKey: '',
       concurrency: ep.concurrency,
       timeoutSec: ep.timeoutSec,
+      maxTokens: ep.maxTokens != null ? String(ep.maxTokens) : '',
+      temperature: ep.temperature != null ? String(ep.temperature) : '',
+      enableThinking: thinkingBoolToOption(ep.enableThinking),
+      extraBodyText:
+        ep.extraBody && Object.keys(ep.extraBody).length > 0
+          ? JSON.stringify(ep.extraBody, null, 2)
+          : '',
     })
     setExpandedId(ep.id)
   }
@@ -69,17 +122,37 @@ export function SettingsPage({
       onToast('bad', '请填写名称、模型 ID 和 Base URL')
       return
     }
+    const maxTokens = parseOptionalNumber(form.maxTokens)
+    if (maxTokens !== null && (!Number.isInteger(maxTokens) || maxTokens < 1)) {
+      onToast('bad', 'max_tokens 必须是正整数，或留空')
+      return
+    }
+    const temperature = parseOptionalNumber(form.temperature)
+    if (temperature !== null && (Number.isNaN(temperature) || temperature < 0 || temperature > 2)) {
+      onToast('bad', 'temperature 必须在 0 到 2 之间，或留空')
+      return
+    }
+    const extraBodyParsed = parseOptionalExtraBody(form.extraBodyText)
+    if (!extraBodyParsed.ok) {
+      onToast('bad', 'extra_body 必须是合法的 JSON 对象（例如 {"top_p": 0.9}），或留空')
+      return
+    }
+
     setSaving(true)
     try {
+      const common = {
+        name: form.name.trim(),
+        baseUrl: form.baseUrl.trim(),
+        model: form.model.trim(),
+        concurrency: Number(form.concurrency) || 4,
+        timeoutSec: Number(form.timeoutSec) || 60,
+        maxTokens,
+        temperature,
+        enableThinking: thinkingOptionToBool(form.enableThinking),
+        extraBody: extraBodyParsed.value,
+      }
       if (epId) {
-        const payload: Record<string, unknown> = {
-          name: form.name.trim(),
-          baseUrl: form.baseUrl.trim(),
-          model: form.model.trim(),
-          concurrency: Number(form.concurrency) || 4,
-          timeoutSec: Number(form.timeoutSec) || 60,
-        }
-        if (form.apiKey.trim()) payload.apiKey = form.apiKey.trim()
+        const payload = form.apiKey.trim() ? { ...common, apiKey: form.apiKey.trim() } : common
         const res = await apiClient.endpoints[':id'].$patch({
           param: { id: epId },
           json: payload,
@@ -90,12 +163,8 @@ export function SettingsPage({
       } else {
         const res = await apiClient.endpoints.$post({
           json: {
-            name: form.name.trim(),
-            baseUrl: form.baseUrl.trim(),
-            model: form.model.trim(),
+            ...common,
             apiKey: form.apiKey.trim() || undefined,
-            concurrency: Number(form.concurrency) || 4,
-            timeoutSec: Number(form.timeoutSec) || 60,
           },
         })
         await parseJson(res)
@@ -125,11 +194,11 @@ export function SettingsPage({
     setTestingId(id)
     try {
       const res = await apiClient.endpoints[':id'].test.$post({ param: { id } })
-      const data = await parseJson<{ ok: boolean; latencyMs: number; message: string }>(res)
+      const data = await parseJson<{ ok: boolean; latencyMs: number; error?: string }>(res)
       if (data.ok) {
         onToast('ok', `连接成功 · ${data.latencyMs}ms`)
       } else {
-        onToast('bad', `连接失败：${data.message}`)
+        onToast('bad', `连接失败：${data.error || '未知错误'}`)
       }
     } catch (err) {
       onToast('bad', err instanceof Error ? err.message : '测试连接失败')
@@ -162,6 +231,73 @@ export function SettingsPage({
       onToast('bad', '复制失败')
     }
   }
+
+  const renderEndpointAdvancedFields = (prefix: string) => (
+    <>
+      <div>
+        <label className="label" htmlFor={`${prefix}-max-tokens`}>
+          max_tokens（可选）
+        </label>
+        <input
+          id={`${prefix}-max-tokens`}
+          type="number"
+          min={1}
+          max={128000}
+          placeholder="留空由模型决定"
+          className="inp tnum"
+          value={form.maxTokens}
+          onChange={(e) => setForm((f) => ({ ...f, maxTokens: e.target.value }))}
+        />
+      </div>
+      <div>
+        <label className="label" htmlFor={`${prefix}-temp`}>
+          temperature（可选）
+        </label>
+        <input
+          id={`${prefix}-temp`}
+          type="number"
+          step="0.1"
+          min={0}
+          max={2}
+          placeholder="留空由模型决定"
+          className="inp tnum"
+          value={form.temperature}
+          onChange={(e) => setForm((f) => ({ ...f, temperature: e.target.value }))}
+        />
+      </div>
+      <div className="col-span-2">
+        <label className="label" htmlFor={`${prefix}-thinking`}>
+          思考模式（enable_thinking）
+        </label>
+        <select
+          id={`${prefix}-thinking`}
+          className="sel"
+          value={form.enableThinking}
+          onChange={(e) =>
+            setForm((f) => ({ ...f, enableThinking: e.target.value as ThinkingModeOption }))
+          }
+        >
+          <option value="default">默认（不传参数，兼容所有端点）</option>
+          <option value="on">开启思考（enable_thinking: true）</option>
+          <option value="off">关闭思考（enable_thinking: false）</option>
+        </select>
+      </div>
+      <div className="col-span-2">
+        <label className="label" htmlFor={`${prefix}-extra`}>
+          高级透传参数 extra_body（JSON 对象，可选）
+        </label>
+        <textarea
+          id={`${prefix}-extra`}
+          rows={3}
+          spellCheck={false}
+          className="ta mono text-[12.5px]"
+          placeholder={'例如 {"top_p": 0.9, "chat_template_kwargs": {"enable_thinking": true}}'}
+          value={form.extraBodyText}
+          onChange={(e) => setForm((f) => ({ ...f, extraBodyText: e.target.value }))}
+        />
+      </div>
+    </>
+  )
 
   return (
     <div className="wrap fade !max-w-[760px]">
@@ -240,6 +376,7 @@ export function SettingsPage({
                   }
                 />
               </div>
+              {renderEndpointAdvancedFields('add-ep')}
               <div className="col-span-2 flex justify-end gap-2 pt-1">
                 <button type="button" className="btn btn-sm" onClick={() => setAdding(false)}>
                   取消
@@ -281,6 +418,16 @@ export function SettingsPage({
                 <span className="min-w-0 flex-1 truncate">
                   <span>{ep.name}</span>
                   <span className="muted ml-2 text-[13px]">{ep.model}</span>
+                  {ep.enableThinking === true && (
+                    <span className="ml-2 rounded bg-[var(--acc-soft)] px-1.5 py-0.5 text-[11px] text-[var(--acc-ink)]">
+                      思考
+                    </span>
+                  )}
+                  {ep.enableThinking === false && (
+                    <span className="muted ml-2 rounded bg-[var(--active)] px-1.5 py-0.5 text-[11px]">
+                      关思考
+                    </span>
+                  )}
                 </span>
                 {!ep.hasApiKey && (
                   <span className="text-[12.5px] text-[var(--warn)]">未配置密钥</span>
@@ -355,6 +502,7 @@ export function SettingsPage({
                       }
                     />
                   </div>
+                  {renderEndpointAdvancedFields(`ep-${ep.id}`)}
                   <div className="col-span-2 flex items-center gap-2 pt-1">
                     <button
                       type="button"

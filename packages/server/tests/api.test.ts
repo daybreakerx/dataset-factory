@@ -36,13 +36,18 @@ describe('Hono server HTTP/SSE API & RPC contract', () => {
       deps: {
         testEndpointFn: async () => ({ ok: true, latencyMs: 12 }),
         summarizeRuleFn: async ({ instruction }) => `重点描述${instruction.slice(0, 12)}`,
-        streamTrialChatFn: async function* ({ endpoint }) {
-          yield '夜色中的街道，'
-          yield '霓虹灯倒映在湿润路面。'
+        streamTrialChatFn: async function* ({ endpoint, signal }) {
+          expect(signal).toBeInstanceOf(AbortSignal)
+          yield { kind: 'reasoning' as const, text: '先识别夜景主光源。' }
+          yield { kind: 'content' as const, text: '夜色中的街道，' }
+          yield { kind: 'content' as const, text: '霓虹灯倒映在湿润路面。' }
           return {
             fullText: '夜色中的街道，霓虹灯倒映在湿润路面。',
+            reasoning: '先识别夜景主光源。',
             durationMs: 35,
+            reasoningMs: 12,
             model: endpoint.model,
+            finishReason: 'stop',
           }
         },
       },
@@ -134,6 +139,8 @@ describe('Hono server HTTP/SSE API & RPC contract', () => {
     })
     expect(chatRes1.status).toBe(200)
     const sseText1 = await chatRes1.text()
+    expect(sseText1).toContain('event: reasoning')
+    expect(sseText1).toContain('先识别夜景主光源。')
     expect(sseText1).toContain('event: delta')
     expect(sseText1).toContain('event: done')
 
@@ -146,8 +153,15 @@ describe('Hono server HTTP/SSE API & RPC contract', () => {
     const sseText2 = await chatRes2.text()
     const doneMatch = sseText2.match(/event: done\ndata: (.+)\n/)
     expect(doneMatch).toBeTruthy()
-    const doneMsg = JSON.parse(doneMatch?.[1] ?? '{}') as { id: string; suggestedRule: string }
+    const doneMsg = JSON.parse(doneMatch?.[1] ?? '{}') as {
+      id: string
+      suggestedRule: string
+      reasoning: string | null
+      reasoningMs: number | null
+    }
     expect(doneMsg.suggestedRule).toBe('服装材质和颜色')
+    expect(doneMsg.reasoning).toBe('先识别夜景主光源。')
+    expect(doneMsg.reasoningMs).toBe(12)
 
     // Summarize & apply rule
     const sumRes = await app.request(`/api/sessions/${session.id}/summarize-rule`, {
@@ -169,6 +183,17 @@ describe('Hono server HTTP/SSE API & RPC contract', () => {
     expect(applyRes.status).toBe(200)
     const applied = (await applyRes.json()) as { strategy: { body: string } }
     expect(applied.strategy.body).toContain(rule)
+
+    // Reject applying a message ID that does not belong to the session
+    const badApplyRes = await app.request(
+      `/api/sessions/${session.id}/messages/msg_wrong/apply-rule`,
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ rule }),
+      },
+    )
+    expect(badApplyRes.status).toBe(404)
   })
 
   it('serves workspace thumbnails, handles eval reviews, and downloads LoRA export zip', async () => {

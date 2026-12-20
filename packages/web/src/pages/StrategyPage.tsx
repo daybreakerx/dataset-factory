@@ -12,6 +12,7 @@ import {
   Pencil,
   Plus,
   Sparkles,
+  Square,
   Trash2,
   X,
 } from 'lucide-react'
@@ -31,6 +32,7 @@ import { BrandLogo } from '../components/BrandLogo.js'
 import { ConfirmModal } from '../components/ConfirmModal.js'
 
 interface StrategyPageProps {
+  active?: boolean
   strategy: StrategyItem | null
   endpoints: EndpointItem[]
   skills: SkillSummary[]
@@ -48,6 +50,7 @@ function formatTime(iso: string): string {
 }
 
 export function StrategyPage({
+  active = true,
   strategy,
   endpoints,
   skills,
@@ -64,6 +67,9 @@ export function StrategyPage({
   const [pendingImageName, setPendingImageName] = useState<string>('')
   const [uploadingImage, setUploadingImage] = useState(false)
   const [streamingText, setStreamingText] = useState<string | null>(null)
+  const [streamingReasoning, setStreamingReasoning] = useState<string | null>(null)
+  const [expandedReasoningIds, setExpandedReasoningIds] = useState<Record<string, boolean>>({})
+  const [streamingReasoningExpanded, setStreamingReasoningExpanded] = useState(true)
   const [sending, setSending] = useState(false)
   const [summarizingId, setSummarizingId] = useState<string | null>(null)
   const [editingRuleId, setEditingRuleId] = useState<string | null>(null)
@@ -205,6 +211,7 @@ export function StrategyPage({
       setSaveState('idle')
       setDraftRules({})
       setEditingRuleId(null)
+      setExpandedReasoningIds({})
       setPendingImagePath(null)
       setPendingImageName('')
       setOpenMenu(null)
@@ -220,7 +227,7 @@ export function StrategyPage({
 
   // Ctrl+S / Cmd+S immediate save
   useEffect(() => {
-    if (!strategy) return
+    if (!active || !strategy) return
     const onKeyDown = (e: KeyboardEvent) => {
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 's') {
         e.preventDefault()
@@ -229,7 +236,7 @@ export function StrategyPage({
     }
     window.addEventListener('keydown', onKeyDown)
     return () => window.removeEventListener('keydown', onKeyDown)
-  }, [strategy, name, description, endpointId, skillIds, body, persistStrategy])
+  }, [active, strategy, name, description, endpointId, skillIds, body, persistStrategy])
 
   const strategyId = strategy?.id ?? null
 
@@ -260,10 +267,10 @@ export function StrategyPage({
 
   const messageCount = session?.messages.length ?? 0
   useEffect(() => {
-    if (messageCount > 0 || streamingText !== null) {
+    if (active && (messageCount > 0 || streamingText !== null || streamingReasoning !== null)) {
       chatEndRef.current?.scrollIntoView?.({ behavior: 'smooth' })
     }
-  }, [messageCount, streamingText])
+  }, [active, messageCount, streamingText, streamingReasoning])
 
   const defaultEndpoint = useMemo(
     () => endpoints.find((e) => e.isDefault) ?? endpoints[0] ?? null,
@@ -406,11 +413,21 @@ export function StrategyPage({
     }
   }
 
+  const handleStopStream = () => {
+    abortRef.current?.abort()
+    abortRef.current = null
+    setStreamingText(null)
+    setStreamingReasoning(null)
+    setSending(false)
+  }
+
   const handleSend = async () => {
     if (!session || sending) return
     if (!inputText.trim() && !pendingImagePath) return
     setSending(true)
     setStreamingText('')
+    setStreamingReasoning('')
+    setStreamingReasoningExpanded(true)
     const textToSend = inputText
     const imageToSend = pendingImagePath
     setInputText('')
@@ -433,6 +450,10 @@ export function StrategyPage({
             if (ctrl.signal.aborted) return
             setSession((prev) => (prev ? { ...prev, messages: [...prev.messages, msg] } : prev))
           },
+          onReasoning: (chunk) => {
+            if (ctrl.signal.aborted) return
+            setStreamingReasoning((prev) => (prev ?? '') + chunk)
+          },
           onDelta: (chunk) => {
             if (ctrl.signal.aborted) return
             setStreamingText((prev) => (prev ?? '') + chunk)
@@ -440,11 +461,13 @@ export function StrategyPage({
           onDone: (msg) => {
             if (ctrl.signal.aborted) return
             setStreamingText(null)
+            setStreamingReasoning(null)
             setSession((prev) => (prev ? { ...prev, messages: [...prev.messages, msg] } : prev))
           },
           onError: (errorMsg) => {
             if (ctrl.signal.aborted) return
             setStreamingText(null)
+            setStreamingReasoning(null)
             onToast('bad', errorMsg)
           },
         },
@@ -455,9 +478,12 @@ export function StrategyPage({
         onToast('bad', err instanceof Error ? err.message : '发送失败')
       }
     } finally {
-      setStreamingText(null)
-      setSending(false)
-      abortRef.current = null
+      if (abortRef.current === ctrl) {
+        setStreamingText(null)
+        setStreamingReasoning(null)
+        setSending(false)
+        abortRef.current = null
+      }
     }
   }
 
@@ -683,7 +709,7 @@ export function StrategyPage({
         {/* Messages Stream */}
         <div className="flex-1 overflow-auto">
           <div className="mx-auto max-w-[720px] space-y-7 px-6 pb-6">
-            {messages.length === 0 && streamingText === null && (
+            {messages.length === 0 && streamingText === null && streamingReasoning === null && (
               <div className="pt-20 text-center">
                 <button
                   type="button"
@@ -730,6 +756,37 @@ export function StrategyPage({
                     <BrandLogo size={24} />
                   </div>
                   <div className="min-w-0 flex-1">
+                    {m.reasoning && (
+                      <div className="mb-2.5">
+                        <button
+                          type="button"
+                          className="muted flex items-center gap-1.5 text-[12px] hover:text-[var(--t1)]"
+                          onClick={() =>
+                            setExpandedReasoningIds((prev) => ({
+                              ...prev,
+                              [m.id]: !prev[m.id],
+                            }))
+                          }
+                        >
+                          <ChevronDown
+                            className={`h-3.5 w-3.5 transition ${
+                              expandedReasoningIds[m.id] ? '' : '-rotate-90'
+                            }`}
+                          />
+                          <span>
+                            思考过程
+                            {m.reasoningMs != null
+                              ? ` · ${(m.reasoningMs / 1000).toFixed(1)}s`
+                              : ''}
+                          </span>
+                        </button>
+                        {expandedReasoningIds[m.id] && (
+                          <div className="muted mt-1.5 rounded-lg border-l-2 border-[var(--line-2)] bg-[var(--hover)] px-3 py-2 text-[12.5px] leading-[1.7] whitespace-pre-wrap">
+                            {m.reasoning}
+                          </div>
+                        )}
+                      </div>
+                    )}
                     <div className="text-[14.5px] leading-[1.85] whitespace-pre-wrap">
                       {m.content}
                     </div>
@@ -831,23 +888,44 @@ export function StrategyPage({
               )
             })}
 
-            {streamingText !== null && (
+            {(streamingText !== null || streamingReasoning !== null) && (
               <div className="flex gap-3">
                 <div className="mt-0.5 shrink-0">
                   <BrandLogo size={24} />
                 </div>
                 <div className="min-w-0 flex-1">
+                  {streamingReasoning && (
+                    <div className="mb-2.5">
+                      <button
+                        type="button"
+                        className="muted flex items-center gap-1.5 text-[12px] hover:text-[var(--t1)]"
+                        onClick={() => setStreamingReasoningExpanded((v) => !v)}
+                      >
+                        <ChevronDown
+                          className={`h-3.5 w-3.5 transition ${
+                            streamingReasoningExpanded ? '' : '-rotate-90'
+                          }`}
+                        />
+                        <span>{streamingText ? '思考过程' : '思考中…'}</span>
+                      </button>
+                      {streamingReasoningExpanded && (
+                        <div className="muted mt-1.5 rounded-lg border-l-2 border-[var(--line-2)] bg-[var(--hover)] px-3 py-2 text-[12.5px] leading-[1.7] whitespace-pre-wrap">
+                          {streamingReasoning}
+                        </div>
+                      )}
+                    </div>
+                  )}
                   {streamingText ? (
                     <div className="text-[14.5px] leading-[1.85] whitespace-pre-wrap">
                       {streamingText}
                     </div>
-                  ) : (
+                  ) : !streamingReasoning ? (
                     <div className="typing flex h-6 items-center gap-1">
                       <span />
                       <span />
                       <span />
                     </div>
-                  )}
+                  ) : null}
                 </div>
               </div>
             )}
@@ -926,15 +1004,27 @@ export function StrategyPage({
                   {isOverridden && effectiveEndpoint ? ` · 临时用 ${effectiveEndpoint.model}` : ''}
                 </span>
                 <div className="flex-1" />
-                <button
-                  type="button"
-                  className="grid h-8 w-8 place-items-center rounded-xl bg-[var(--acc)] text-white transition hover:bg-[var(--acc-2)] disabled:opacity-45"
-                  aria-label="发送"
-                  disabled={sending || (!inputText.trim() && !pendingImagePath)}
-                  onClick={() => void handleSend()}
-                >
-                  <ArrowUp className="h-4 w-4" />
-                </button>
+                {sending ? (
+                  <button
+                    type="button"
+                    className="grid h-8 w-8 place-items-center rounded-xl bg-[var(--hover)] text-[var(--t1)] transition hover:bg-[var(--active)]"
+                    aria-label="停止生成"
+                    title="停止生成"
+                    onClick={handleStopStream}
+                  >
+                    <Square className="h-3.5 w-3.5 fill-current" />
+                  </button>
+                ) : (
+                  <button
+                    type="button"
+                    className="grid h-8 w-8 place-items-center rounded-xl bg-[var(--acc)] text-white transition hover:bg-[var(--acc-2)] disabled:opacity-45"
+                    aria-label="发送"
+                    disabled={!inputText.trim() && !pendingImagePath}
+                    onClick={() => void handleSend()}
+                  >
+                    <ArrowUp className="h-4 w-4" />
+                  </button>
+                )}
               </div>
             </div>
           </div>

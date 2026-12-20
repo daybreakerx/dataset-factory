@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { App } from '../src/App.js'
 import { getAttachmentUrl, getWorkspaceMediaUrl } from '../src/api.js'
@@ -273,7 +273,8 @@ describe('Dataset Factory v2 Web Workbench (v4 visual alignment)', () => {
     await waitFor(() => {
       expect(screen.getByText('001.png')).toBeInTheDocument()
     })
-    expect(screen.queryByText('技能库')).not.toBeInTheDocument()
+    const sidebar = container.querySelector('aside') as HTMLElement
+    expect(within(sidebar).queryByText('技能库')).not.toBeInTheDocument()
 
     // Clicking a minimalist tile opens the slide-over drawer with its caption
     fireEvent.click(screen.getByText('001.png'))
@@ -294,5 +295,16 @@ describe('Dataset Factory v2 Web Workbench (v4 visual alignment)', () => {
       expect(screen.getByText('SiliconFlow')).toBeInTheDocument()
       expect(screen.getByText('/tmp/mock-home')).toBeInTheDocument()
     })
+
+    // Return to Strategy page and verify keep-alive preserves draft input
+    fireEvent.click(screen.getByRole('button', { name: '策略' }))
+    await waitFor(() => {
+      expect(screen.getByDisplayValue('详细自然描述')).toBeVisible()
+    })
+    const composer = screen.getByPlaceholderText('告诉模型怎么改，例如：颜色写得更具体一些')
+    fireEvent.change(composer, { target: { value: '保留未发送的草稿' } })
+    fireEvent.click(screen.getByRole('button', { name: '设置' }))
+    fireEvent.click(screen.getByRole('button', { name: '策略' }))
+    expect(composer).toHaveValue('保留未发送的草稿')
   })
 })

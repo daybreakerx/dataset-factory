@@ -23,6 +23,8 @@ CREATE TABLE IF NOT EXISTS endpoints (
   timeout_sec INTEGER NOT NULL DEFAULT 60,
   max_tokens INTEGER,
   temperature REAL,
+  enable_thinking INTEGER,
+  extra_body_json TEXT,
   created_at TEXT NOT NULL,
   updated_at TEXT NOT NULL
 );
@@ -79,6 +81,8 @@ CREATE TABLE IF NOT EXISTS session_messages (
   session_id TEXT NOT NULL REFERENCES sessions(id) ON DELETE CASCADE,
   role TEXT NOT NULL,
   content TEXT NOT NULL,
+  reasoning TEXT,
+  reasoning_ms INTEGER,
   image_rel_path TEXT,
   model_used TEXT,
   duration_ms INTEGER,
@@ -125,6 +129,25 @@ CREATE TABLE IF NOT EXISTS eval_reviews (
 CREATE UNIQUE INDEX IF NOT EXISTS uq_eval_reviews_ws_rel ON eval_reviews(workspace_id, rel_path);
 `
 
+function ensureColumn(
+  sqlite: Database.Database,
+  table: string,
+  column: string,
+  definition: string,
+): void {
+  const rows = sqlite.pragma(`table_info(${table})`) as Array<{ name: string }>
+  if (!rows.some((r) => r.name === column)) {
+    sqlite.exec(`ALTER TABLE ${table} ADD COLUMN ${column} ${definition}`)
+  }
+}
+
+export function ensureSchemaMigrations(sqlite: Database.Database): void {
+  ensureColumn(sqlite, 'endpoints', 'enable_thinking', 'INTEGER')
+  ensureColumn(sqlite, 'endpoints', 'extra_body_json', 'TEXT')
+  ensureColumn(sqlite, 'session_messages', 'reasoning', 'TEXT')
+  ensureColumn(sqlite, 'session_messages', 'reasoning_ms', 'INTEGER')
+}
+
 export function openDatabase(paths: DataPaths): DbHandle {
   ensureDataDirs(paths)
   const sqlite = new Database(paths.dbFile)
@@ -132,6 +155,7 @@ export function openDatabase(paths: DataPaths): DbHandle {
   sqlite.pragma('foreign_keys = ON')
   sqlite.pragma('busy_timeout = 5000')
   sqlite.exec(INIT_SQL)
+  ensureSchemaMigrations(sqlite)
 
   const db = drizzle(sqlite, { schema })
   recoverInterruptedRuns(db)

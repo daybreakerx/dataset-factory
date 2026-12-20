@@ -10,6 +10,7 @@ import {
 import { ConfirmModal } from '../components/ConfirmModal.js'
 
 interface SkillLibraryViewProps {
+  active?: boolean
   skills: SkillSummary[]
   strategies: StrategyItem[]
   initialSkillId?: string | null
@@ -21,6 +22,7 @@ interface SkillLibraryViewProps {
 }
 
 export function SkillLibraryView({
+  active = true,
   skills,
   strategies,
   initialSkillId,
@@ -160,7 +162,7 @@ export function SkillLibraryView({
 
   // Ctrl+S / Cmd+S immediate save
   useEffect(() => {
-    if (!detail) return
+    if (!active || !detail) return
     const onKeyDown = (e: KeyboardEvent) => {
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 's') {
         e.preventDefault()
@@ -169,7 +171,7 @@ export function SkillLibraryView({
     }
     window.addEventListener('keydown', onKeyDown)
     return () => window.removeEventListener('keydown', onKeyDown)
-  }, [detail, activeFile, fileContent, persistFile])
+  }, [active, detail, activeFile, fileContent, persistFile])
 
   const referencingStrategies = useMemo(() => {
     if (!selectedId) return []

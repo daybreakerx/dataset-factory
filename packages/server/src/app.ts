@@ -82,7 +82,7 @@ export function createApiRoutes(ctx: CoreContext, deps: ServerDeps = {}) {
       const ep = ctx.endpoints.get(c.req.param('id'))
       if (!ep) return c.json({ error: 'Endpoint not found' }, 404)
       const apiKey = ctx.secrets.get(ep.id)
-      const result = await testConnFn(ep, apiKey)
+      const result = await testConnFn(ep, apiKey, c.req.raw.signal)
       return c.json(result)
     })
 
@@ -280,38 +280,93 @@ export function createApiRoutes(ctx: CoreContext, deps: ServerDeps = {}) {
         const allSecrets = ctx.secrets.listAllValues()
 
         return streamSSE(c, async (stream) => {
-          await stream.writeSSE({ event: 'user', data: JSON.stringify(userMsg) })
+          const upstreamAbort = new AbortController()
+          const onClientAbort = () => upstreamAbort.abort()
+          if (c.req.raw.signal.aborted) {
+            upstreamAbort.abort()
+            return
+          }
+          c.req.raw.signal.addEventListener('abort', onClientAbort, { once: true })
+          stream.onAbort(onClientAbort)
+
+          let gen: ReturnType<typeof trialChatFn> | null = null
           try {
-            const gen = trialChatFn({
+            await stream.writeSSE({ event: 'user', data: JSON.stringify(userMsg) })
+            gen = trialChatFn({
               endpoint,
               apiKey,
               systemPrompt,
               turns,
+              signal: upstreamAbort.signal,
             })
             let next = await gen.next()
             while (!next.done) {
-              await stream.writeSSE({
-                event: 'delta',
-                data: JSON.stringify({ text: next.value }),
-              })
+              if (upstreamAbort.signal.aborted) return
+              const chunk = next.value
+              if (chunk.kind === 'reasoning') {
+                await stream.writeSSE({
+                  event: 'reasoning',
+                  data: JSON.stringify({ text: chunk.text }),
+                })
+              } else {
+                await stream.writeSSE({
+                  event: 'delta',
+                  data: JSON.stringify({ text: chunk.text }),
+                })
+              }
               next = await gen.next()
             }
+            if (upstreamAbort.signal.aborted) return
             const finalResult = next.value
+            if (!finalResult.fullText.trim()) {
+              const reasonHint =
+                finalResult.finishReason === 'length' && finalResult.reasoning
+                  ? '模型输出被 max_tokens 截断，思考过程耗尽了输出预算；请调大 max_tokens 或关闭思考模式'
+                  : finalResult.finishReason === 'length'
+                    ? '模型输出被 max_tokens 截断，未返回正文内容；请调大 max_tokens'
+                    : finalResult.finishReason
+                      ? `模型没有返回正文内容（finish_reason=${finalResult.finishReason}）`
+                      : '模型没有返回正文内容'
+              await stream.writeSSE({
+                event: 'error',
+                data: JSON.stringify({ error: reasonHint }),
+              })
+              return
+            }
             const assistantMsg = ctx.sessions.appendMessage({
               sessionId,
               role: 'assistant',
               content: finalResult.fullText,
+              reasoning: finalResult.reasoning || null,
+              reasoningMs: finalResult.reasoningMs,
               modelUsed: finalResult.model,
               durationMs: finalResult.durationMs,
               suggestedRule: !isFirstUserTurn && body.content.trim() ? body.content.trim() : null,
             })
             await stream.writeSSE({ event: 'done', data: JSON.stringify(assistantMsg) })
           } catch (err) {
+            if (upstreamAbort.signal.aborted) return
             const rawMsg = err instanceof Error ? err.message : String(err)
             await stream.writeSSE({
               event: 'error',
               data: JSON.stringify({ error: redactSecrets(rawMsg, allSecrets) }),
             })
+          } finally {
+            c.req.raw.signal.removeEventListener('abort', onClientAbort)
+            if (upstreamAbort.signal.aborted && gen) {
+              try {
+                await gen.return({
+                  fullText: '',
+                  reasoning: '',
+                  durationMs: 0,
+                  reasoningMs: null,
+                  model: endpoint.model,
+                  finishReason: null,
+                })
+              } catch {
+                // ignore generator cleanup errors after abort
+              }
+            }
           }
         })
       },
@@ -334,6 +389,7 @@ export function createApiRoutes(ctx: CoreContext, deps: ServerDeps = {}) {
           apiKey: ctx.secrets.get(endpoint.id),
           instruction: c.req.valid('json').instruction,
           existingPrompt: strategy.body,
+          signal: c.req.raw.signal,
         })
         return c.json({ rule })
       },
@@ -347,6 +403,10 @@ export function createApiRoutes(ctx: CoreContext, deps: ServerDeps = {}) {
         const strategy = ctx.strategies.get(session.strategyId)
         if (!strategy) return c.json({ error: 'Strategy not found' }, 404)
 
+        const messageId = c.req.param('messageId')
+        if (!session.messages.some((m) => m.id === messageId)) {
+          return c.json({ error: 'Message not found in session' }, 404)
+        }
         const { rule } = c.req.valid('json')
         let nextBody = strategy.body
         if (!nextBody.includes(rule)) {
@@ -356,7 +416,7 @@ export function createApiRoutes(ctx: CoreContext, deps: ServerDeps = {}) {
           ...strategy,
           body: nextBody,
         })
-        ctx.sessions.markRuleApplied(c.req.param('messageId'), rule)
+        ctx.sessions.markRuleApplied(messageId, rule, session.id)
         return c.json({ strategy: saved, rule })
       },
     )
@@ -567,6 +627,7 @@ export function createApiRoutes(ctx: CoreContext, deps: ServerDeps = {}) {
         const body = c.req.valid('json')
         const result = await ctx.evalService.runEvaluation(c.req.param('id'), {
           rescoreAll: body?.rescoreAll ?? false,
+          signal: c.req.raw.signal,
         })
         return c.json(result)
       },
@@ -639,7 +700,7 @@ export function createApp(
       const reqPath = c.req.path === '/' ? '/index.html' : c.req.path
       const candidate = path.resolve(absStatic, `.${reqPath}`)
       if (
-        candidate.startsWith(absStatic) &&
+        (candidate === absStatic || candidate.startsWith(`${absStatic}${path.sep}`)) &&
         fs.existsSync(candidate) &&
         fs.statSync(candidate).isFile()
       ) {
