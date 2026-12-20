@@ -1,0 +1,11 @@
+{
+  "name": "@dataset-factory/cli",
+  "version": "2.0.0-alpha.1",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "echo 'cli build scheduled for M2'",
+    "typecheck": "echo 'cli typecheck scheduled for M2'",
+    "test": "echo 'cli tests scheduled for M2'"
+  }
+}
