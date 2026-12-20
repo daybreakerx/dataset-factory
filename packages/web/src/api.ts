@@ -57,10 +57,124 @@ export interface TrialSession {
   messages: SessionMessage[]
 }
 
+export interface WorkspaceItem {
+  id: string
+  name: string
+  rootPath: string
+  createdAt: string
+  updatedAt: string
+}
+
+export interface BatchStats {
+  total: number
+  done: number
+  queued: number
+  running: number
+  failed: number
+  missing: number
+  valid: number
+  progressPct: number
+}
+
+export interface BatchWithStats {
+  id: string
+  workspaceId: string
+  name: string
+  tag: string
+  strategyId: string
+  status: string
+  createdAt: string
+  updatedAt: string
+  stats: BatchStats
+}
+
+export interface BatchItemRecord {
+  id: string
+  batchId: string
+  relPath: string
+  status: 'queued' | 'running' | 'done' | 'failed' | 'missing'
+  caption: string
+  error: string
+  durationMs: number | null
+  promptTokens: number | null
+  completionTokens: number | null
+  modelUsed: string | null
+  strategyName: string | null
+  updatedAt: string
+}
+
+export interface EvalDimension {
+  id: string
+  name: string
+  weight: number
+  enabled: boolean
+  rubric1: string
+  rubric2: string
+  rubric3: string
+}
+
+export interface EvalConfig {
+  workspaceId: string
+  endpointId: string | null
+  dimensions: EvalDimension[]
+  batchIds: string[]
+  lowScoreThreshold: number
+  flagAnyOnePoint: boolean
+  updatedAt: string
+}
+
+export interface EvalBatchSummary {
+  batchId: string
+  batchName: string
+  avgScore: number
+  scoredCount: number
+  onePointCount: number
+  threePointRate: number
+  dimAverages: Record<string, number>
+}
+
+export interface EvalItemScoreDetail {
+  batchId: string
+  weightedScore: number
+  dimScores: Record<string, number>
+  hasOnePoint: boolean
+  comment: string
+  modelUsed: string
+}
+
+export interface EvalItemRowSummary {
+  relPath: string
+  isLowScore: boolean
+  reviewed: boolean
+  adoptedBatchId: string | null
+  note: string
+  scoresByBatch: Record<string, EvalItemScoreDetail>
+}
+
+export interface EvalSummary {
+  config: EvalConfig
+  totalItems: number
+  scoredItems: number
+  lowScoreCount: number
+  pendingReviewCount: number
+  reviewedCount: number
+  adoptedCount: number
+  bestBatchId: string | null
+  weakestDimId: string | null
+  batches: EvalBatchSummary[]
+  items: EvalItemRowSummary[]
+}
+
 export function getAttachmentUrl(imageRelPath: string): string {
   const [sessionId = '', ...rest] = imageRelPath.split('/')
   const encodedRest = rest.map((seg) => encodeURIComponent(seg)).join('/')
   return `/api/sessions/${encodeURIComponent(sessionId)}/attachments/${encodedRest}`
+}
+
+export function getWorkspaceMediaUrl(workspaceId: string, relPath: string, thumb = false): string {
+  const params = new URLSearchParams({ path: relPath })
+  if (thumb) params.set('thumb', '1')
+  return `/api/workspaces/${encodeURIComponent(workspaceId)}/media?${params.toString()}`
 }
 
 export async function parseJson<T>(res: Response): Promise<T> {

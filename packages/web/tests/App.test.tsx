@@ -1,7 +1,7 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { App } from '../src/App.js'
-import { getAttachmentUrl } from '../src/api.js'
+import { getAttachmentUrl, getWorkspaceMediaUrl } from '../src/api.js'
 
 function mockJsonResponse(body: unknown, status = 200) {
   return new Response(JSON.stringify(body), {
@@ -10,9 +10,23 @@ function mockJsonResponse(body: unknown, status = 200) {
   })
 }
 
-describe('Dataset Factory v2 Web Shell (M3)', () => {
+class MockEventSource {
+  url: string
+  listeners: Record<string, Array<(e: MessageEvent) => void>> = {}
+  constructor(url: string) {
+    this.url = url
+  }
+  addEventListener(type: string, cb: (e: MessageEvent) => void) {
+    this.listeners[type] = this.listeners[type] ?? []
+    this.listeners[type].push(cb)
+  }
+  close() {}
+}
+
+describe('Dataset Factory v2 Web Workbench (M3 + M4)', () => {
   beforeEach(() => {
     window.localStorage.clear()
+    vi.stubGlobal('EventSource', MockEventSource)
     vi.stubGlobal(
       'fetch',
       vi.fn(async (input: RequestInfo | URL) => {
@@ -94,6 +108,127 @@ describe('Dataset Factory v2 Web Shell (M3)', () => {
             ],
           })
         }
+        if (url.endsWith('/api/workspaces')) {
+          return mockJsonResponse({
+            items: [
+              {
+                id: 'ws_1',
+                name: '人像数据集',
+                rootPath: '/data/portraits',
+                createdAt: '2026-12-20T00:00:00Z',
+              },
+            ],
+          })
+        }
+        if (url.endsWith('/api/workspaces/ws_1/batches')) {
+          return mockJsonResponse({
+            items: [
+              {
+                id: 'bat_1',
+                workspaceId: 'ws_1',
+                name: '批次 A',
+                tag: 'A',
+                strategyId: 'detailed-caption',
+                strategySnapshot: '客观描述画面内容。',
+                status: 'completed',
+                createdAt: '2026-12-20T00:00:00Z',
+                stats: { total: 2, queued: 0, running: 0, done: 2, failed: 0, missing: 0 },
+              },
+            ],
+          })
+        }
+        if (url.endsWith('/api/batches/bat_1/items')) {
+          return mockJsonResponse({
+            batch: {
+              id: 'bat_1',
+              workspaceId: 'ws_1',
+              name: '批次 A',
+              tag: 'A',
+              strategyId: 'detailed-caption',
+              strategySnapshot: '客观描述画面内容。',
+              status: 'completed',
+              createdAt: '2026-12-20T00:00:00Z',
+              stats: { total: 2, queued: 0, running: 0, done: 2, failed: 0, missing: 0 },
+            },
+            items: [
+              {
+                id: 'item_1',
+                batchId: 'bat_1',
+                relPath: '001.png',
+                mediaType: 'image',
+                fileSize: 1024,
+                mtimeMs: 1700000000000,
+                status: 'done',
+                caption: '阳光下的女孩肖像，背景虚化自然。',
+                error: null,
+                modelUsed: 'Qwen3.5-4B',
+                durationMs: 420,
+                updatedAt: '2026-12-20T00:00:00Z',
+              },
+            ],
+          })
+        }
+        if (url.endsWith('/api/workspaces/ws_1/eval')) {
+          return mockJsonResponse({
+            config: {
+              workspaceId: 'ws_1',
+              endpointId: 'ep_1',
+              batchIds: ['bat_1'],
+              lowScoreThreshold: 2.0,
+              flagAnyOnePoint: true,
+              updatedAt: '2026-12-20T00:00:00Z',
+              dimensions: [
+                {
+                  id: 'accuracy',
+                  name: '内容准确',
+                  weight: 1,
+                  enabled: true,
+                  rubric1: '明显幻觉或漏主体',
+                  rubric2: '主体正确但有细节偏差',
+                  rubric3: '准确且无幻觉',
+                },
+              ],
+            },
+            totalItems: 1,
+            scoredItems: 1,
+            lowScoreCount: 0,
+            pendingReviewCount: 0,
+            reviewedCount: 0,
+            adoptedCount: 0,
+            bestBatchId: 'bat_1',
+            weakestDimId: 'accuracy',
+            batches: [
+              {
+                batchId: 'bat_1',
+                batchName: '批次 A',
+                scoredCount: 1,
+                avgScore: 2.6,
+                onePointCount: 0,
+                threePointRate: 1,
+                dimAverages: { accuracy: 2.6 },
+              },
+            ],
+            items: [
+              {
+                relPath: '001.png',
+                isLowScore: false,
+                reviewed: false,
+                adoptedBatchId: null,
+                note: '',
+                scoresByBatch: {
+                  bat_1: {
+                    batchId: 'bat_1',
+                    weightedScore: 2.6,
+                    dimScores: { accuracy: 3 },
+                    hasOnePoint: false,
+                    comment: '描述准确细致',
+                    modelUsed: 'Qwen3.5-4B',
+                  },
+                },
+              },
+            ],
+          })
+        }
         return mockJsonResponse({})
       }),
     )
@@ -103,13 +238,16 @@ describe('Dataset Factory v2 Web Shell (M3)', () => {
     vi.unstubAllGlobals()
   })
 
-  it('builds safe session attachment URLs matching server routes', () => {
+  it('builds safe attachment and workspace media URLs matching server routes', () => {
     expect(getAttachmentUrl('ses_1/sample photo.png')).toBe(
       '/api/sessions/ses_1/attachments/sample%20photo.png',
     )
+    expect(getWorkspaceMediaUrl('ws_1', 'sub/01 photo.png', true)).toBe(
+      '/api/workspaces/ws_1/media?path=sub%2F01+photo.png&thumb=1',
+    )
   })
 
-  it('renders strategy workbench with attachment preview, switches to skill library and settings, and toggles theme', async () => {
+  it('navigates across Strategy, Labeling, Evaluation, Skill Library, and Settings', async () => {
     const { container } = render(<App />)
 
     await waitFor(() => {
@@ -123,6 +261,21 @@ describe('Dataset Factory v2 Web Shell (M3)', () => {
     expect(appDiv).toHaveAttribute('data-theme', 'dark')
     fireEvent.click(screen.getByTitle('切换主题'))
     expect(appDiv).toHaveAttribute('data-theme', 'light')
+
+    // Switch to Labeling tab
+    fireEvent.click(screen.getByRole('button', { name: '标注' }))
+    await waitFor(() => {
+      expect(screen.getByText('001.png')).toBeInTheDocument()
+      expect(screen.getByText('阳光下的女孩肖像，背景虚化自然。')).toBeInTheDocument()
+    })
+
+    // Switch to Evaluation tab
+    fireEvent.click(screen.getByRole('button', { name: '评估' }))
+    await waitFor(() => {
+      expect(screen.getByText(/3 分制质检评测/)).toBeInTheDocument()
+      expect(screen.getAllByText(/2\.60/).length).toBeGreaterThan(0)
+      expect(screen.getAllByText(/3 分率 100%/).length).toBeGreaterThan(0)
+    })
 
     // Open Skill Library from sidebar bottom
     fireEvent.click(screen.getByText('技能库'))
