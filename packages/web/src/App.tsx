@@ -157,6 +157,12 @@ export function App() {
     void refreshBatches(activeWorkspaceId)
   }, [activeWorkspaceId, refreshBatches])
 
+  useEffect(() => {
+    if (!strategies.some((s) => s.id === newBatchStrategyId)) {
+      setNewBatchStrategyId(strategies[0]?.id ?? '')
+    }
+  }, [strategies, newBatchStrategyId])
+
   const activeStrategy = strategies.find((s) => s.id === activeStrategyId) ?? null
   const activeWorkspace = workspaces.find((w) => w.id === activeWorkspaceId) ?? null
   const activeBatch = batches.find((b) => b.id === activeBatchId) ?? null
@@ -194,7 +200,7 @@ export function App() {
         },
       })
       const created = await parseJson<WorkspaceItem>(res)
-      setWorkspaces((prev) => [created, ...prev])
+      setWorkspaces((prev) => [...prev, created])
       setActiveWorkspaceId(created.id)
       setNewWsPath('')
       setNewWsName('')

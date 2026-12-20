@@ -12,7 +12,7 @@ import {
   Trash2,
   X,
 } from 'lucide-react'
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
   type BatchItemRecord,
   type BatchWithStats,
@@ -53,14 +53,21 @@ export function EvaluationPage({ workspace, batches, endpoints, onToast }: Evalu
   const [savingReview, setSavingReview] = useState(false)
 
   const workspaceId = workspace?.id ?? null
+  const activeWorkspaceIdRef = useRef<string | null>(workspaceId)
+  const loadSeqRef = useRef(0)
+  const lastSyncedRelPathRef = useRef<string | null>(null)
+  activeWorkspaceIdRef.current = workspaceId
 
   const loadSummary = useCallback(
     async (wsId: string) => {
+      const seq = ++loadSeqRef.current
       try {
         const res = await apiClient.workspaces[':id'].eval.$get({ param: { id: wsId } })
         const data = await parseJson<EvalSummary>(res)
+        if (activeWorkspaceIdRef.current !== wsId || loadSeqRef.current !== seq) return
         setSummary(data)
       } catch (err) {
+        if (activeWorkspaceIdRef.current !== wsId || loadSeqRef.current !== seq) return
         onToast('bad', err instanceof Error ? err.message : '加载评测数据失败')
       }
     },
@@ -69,9 +76,10 @@ export function EvaluationPage({ workspace, batches, endpoints, onToast }: Evalu
 
   useEffect(() => {
     setSelectedRelPath(null)
+    lastSyncedRelPathRef.current = null
     setConfigOpen(false)
+    setSummary(null)
     if (!workspaceId) {
-      setSummary(null)
       return
     }
     void loadSummary(workspaceId)
@@ -122,7 +130,11 @@ export function EvaluationPage({ workspace, batches, endpoints, onToast }: Evalu
   const selectedRow = selectedIndex >= 0 ? (filteredItems[selectedIndex] ?? null) : null
 
   useEffect(() => {
-    if (selectedRow) setDraftNote(selectedRow.note)
+    const nextRelPath = selectedRow?.relPath ?? null
+    if (nextRelPath !== lastSyncedRelPathRef.current) {
+      lastSyncedRelPathRef.current = nextRelPath
+      if (selectedRow) setDraftNote(selectedRow.note)
+    }
   }, [selectedRow])
 
   useEffect(() => {
@@ -133,6 +145,7 @@ export function EvaluationPage({ workspace, batches, endpoints, onToast }: Evalu
         target &&
         (target.tagName === 'TEXTAREA' || target.tagName === 'INPUT' || target.isContentEditable)
       if (e.key === 'Escape') {
+        if (clearOpen || configOpen) return
         setSelectedRelPath(null)
         return
       }
@@ -147,7 +160,7 @@ export function EvaluationPage({ workspace, batches, endpoints, onToast }: Evalu
     }
     window.addEventListener('keydown', onKeyDown)
     return () => window.removeEventListener('keydown', onKeyDown)
-  }, [selectedRelPath, selectedIndex, filteredItems])
+  }, [selectedRelPath, selectedIndex, filteredItems, clearOpen, configOpen])
 
   if (!workspace) {
     return (
@@ -198,6 +211,10 @@ export function EvaluationPage({ workspace, batches, endpoints, onToast }: Evalu
 
   const handleSaveConfig = async () => {
     if (!draftConfig) return
+    if (!draftConfig.dimensions.some((d) => d.enabled)) {
+      onToast('bad', '至少需要启用一个评分维度')
+      return
+    }
     setSavingConfig(true)
     try {
       const res = await apiClient.workspaces[':id'].eval.config.$put({

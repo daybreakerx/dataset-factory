@@ -82,7 +82,7 @@ export interface BatchWithStats {
   name: string
   tag: string
   strategyId: string
-  status: string
+  status: 'idle' | 'running' | 'paused' | 'completed'
   createdAt: string
   updatedAt: string
   stats: BatchStats

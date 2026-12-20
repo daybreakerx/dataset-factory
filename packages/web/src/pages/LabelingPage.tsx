@@ -11,7 +11,7 @@ import {
   Trash2,
   X,
 } from 'lucide-react'
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
   type BatchItemRecord,
   type BatchWithStats,
@@ -67,15 +67,22 @@ export function LabelingPage({
   const [savingCaption, setSavingCaption] = useState(false)
 
   const batchId = batch?.id ?? null
+  const activeBatchIdRef = useRef<string | null>(batchId)
+  const loadSeqRef = useRef(0)
+  const lastSyncedItemIdRef = useRef<string | null>(null)
+  activeBatchIdRef.current = batchId
 
   const loadItems = useCallback(
     async (id: string) => {
+      const seq = ++loadSeqRef.current
       try {
         const res = await apiClient.batches[':id'].items.$get({ param: { id } })
         const data = await parseJson<{ batch: BatchWithStats; items: BatchItemRecord[] }>(res)
+        if (activeBatchIdRef.current !== id || loadSeqRef.current !== seq) return
         setLiveBatch(data.batch)
         setItems(data.items)
       } catch (err) {
+        if (activeBatchIdRef.current !== id || loadSeqRef.current !== seq) return
         onToast('bad', err instanceof Error ? err.message : '加载批次图片失败')
       }
     },
@@ -88,8 +95,9 @@ export function LabelingPage({
 
   useEffect(() => {
     setSelectedItemId(null)
+    lastSyncedItemIdRef.current = null
+    setItems([])
     if (!batchId) {
-      setItems([])
       setRunning(false)
       return
     }
@@ -208,8 +216,12 @@ export function LabelingPage({
   const selectedItem = selectedIndex >= 0 ? (filteredItems[selectedIndex] ?? null) : null
 
   useEffect(() => {
-    if (selectedItem) {
-      setDraftCaption(selectedItem.caption)
+    const nextId = selectedItem?.id ?? null
+    if (nextId !== lastSyncedItemIdRef.current) {
+      lastSyncedItemIdRef.current = nextId
+      if (selectedItem) {
+        setDraftCaption(selectedItem.caption)
+      }
     }
   }, [selectedItem])
 
@@ -222,6 +234,7 @@ export function LabelingPage({
         target &&
         (target.tagName === 'TEXTAREA' || target.tagName === 'INPUT' || target.isContentEditable)
       if (e.key === 'Escape') {
+        if (deleteOpen) return
         setSelectedItemId(null)
         return
       }
@@ -236,7 +249,7 @@ export function LabelingPage({
     }
     window.addEventListener('keydown', onKeyDown)
     return () => window.removeEventListener('keydown', onKeyDown)
-  }, [selectedItemId, selectedIndex, filteredItems])
+  }, [selectedItemId, selectedIndex, filteredItems, deleteOpen])
 
   if (!workspace) {
     return (

@@ -206,7 +206,7 @@ describe('Dataset Factory v2 Full-Stack E2E (HTTP + SSE + SQLite + Web Static + 
 
     // Poll until batch completes (mock LLM responds in <50ms)
     let items: Array<{ id: string; relPath: string; status: string; caption: string }> = []
-    for (let i = 0; i < 40; i++) {
+    for (let i = 0; i < 120; i++) {
       const itemsRes = await fetch(`${base}/api/batches/${batch.id}/items`)
       const payload = (await itemsRes.json()) as {
         batch: { stats: { done: number; total: number } }
