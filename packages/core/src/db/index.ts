@@ -55,6 +55,8 @@ CREATE TABLE IF NOT EXISTS batch_items (
   rel_path TEXT NOT NULL,
   status TEXT NOT NULL DEFAULT 'queued',
   caption TEXT NOT NULL DEFAULT '',
+  reasoning TEXT,
+  reasoning_ms INTEGER,
   error TEXT NOT NULL DEFAULT '',
   duration_ms INTEGER,
   prompt_tokens INTEGER,
@@ -136,6 +138,7 @@ function ensureColumn(
   definition: string,
 ): void {
   const rows = sqlite.pragma(`table_info(${table})`) as Array<{ name: string }>
+  if (rows.length === 0) return
   if (!rows.some((r) => r.name === column)) {
     sqlite.exec(`ALTER TABLE ${table} ADD COLUMN ${column} ${definition}`)
   }
@@ -146,6 +149,8 @@ export function ensureSchemaMigrations(sqlite: Database.Database): void {
   ensureColumn(sqlite, 'endpoints', 'extra_body_json', 'TEXT')
   ensureColumn(sqlite, 'session_messages', 'reasoning', 'TEXT')
   ensureColumn(sqlite, 'session_messages', 'reasoning_ms', 'INTEGER')
+  ensureColumn(sqlite, 'batch_items', 'reasoning', 'TEXT')
+  ensureColumn(sqlite, 'batch_items', 'reasoning_ms', 'INTEGER')
 }
 
 export function openDatabase(paths: DataPaths): DbHandle {
@@ -170,7 +175,7 @@ export function openDatabase(paths: DataPaths): DbHandle {
 export function recoverInterruptedRuns(db: CoreDb): void {
   const now = new Date().toISOString()
   db.update(schema.batchItems)
-    .set({ status: 'queued', updatedAt: now })
+    .set({ status: 'queued', reasoning: null, reasoningMs: null, updatedAt: now })
     .where(eq(schema.batchItems.status, 'running'))
     .run()
 

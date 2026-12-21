@@ -6,6 +6,7 @@ import sharp from 'sharp'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import {
   type EndpointRow,
+  LabelImageError,
   buildExtraBody,
   createCoreContext,
   ensureSchemaMigrations,
@@ -140,24 +141,76 @@ describe('LLM thinking mode, extra_body, and SQLite migrations', () => {
     expect(reqOpts).toEqual({ signal: ac.signal })
   })
 
-  it('reports actionable error when thinking exhausts max_tokens in labelImage', async () => {
-    mockCreate.mockResolvedValueOnce({
-      model: 'qwen-vl-thinking',
-      choices: [
-        {
-          finish_reason: 'length',
-          message: { content: '', reasoning_content: '一直在思考……' },
-        },
-      ],
+  it('streams reasoning and content in labelImage with onDelta and opportunistic usage', async () => {
+    mockCreate.mockImplementationOnce(async function* () {
+      yield {
+        model: 'qwen-vl-thinking',
+        choices: [{ delta: { reasoning_content: '先看构图，' }, finish_reason: null }],
+      }
+      yield {
+        model: 'qwen-vl-thinking',
+        choices: [{ delta: { reasoning_content: '再看色彩。' }, finish_reason: null }],
+      }
+      yield {
+        model: 'qwen-vl-thinking',
+        choices: [{ delta: { content: '纯蓝色方块的极简画面。' }, finish_reason: 'stop' }],
+        usage: { prompt_tokens: 120, completion_tokens: 34 },
+      }
     })
 
-    await expect(
-      labelImage({
+    const deltas: Array<{ kind: string; text: string }> = []
+    const ac = new AbortController()
+    const res = await labelImage({
+      endpoint: makeEndpoint({ enableThinking: true }),
+      systemPrompt: 'sys',
+      absImagePath: tmpImgPath,
+      signal: ac.signal,
+      onDelta: (d) => deltas.push(d),
+    })
+
+    expect(deltas).toEqual([
+      { kind: 'reasoning', text: '先看构图，' },
+      { kind: 'reasoning', text: '再看色彩。' },
+      { kind: 'content', text: '纯蓝色方块的极简画面。' },
+    ])
+    expect(res.caption).toBe('纯蓝色方块的极简画面。')
+    expect(res.reasoning).toBe('先看构图，再看色彩。')
+    expect(res.reasoningMs).not.toBeNull()
+    expect(res.promptTokens).toBe(120)
+    expect(res.completionTokens).toBe(34)
+
+    const [payload, reqOpts] = mockCreate.mock.calls[0] ?? []
+    expect(payload).toMatchObject({
+      model: 'qwen-vl-thinking',
+      stream: true,
+      enable_thinking: true,
+    })
+    expect(payload).not.toHaveProperty('stream_options')
+    expect(reqOpts).toEqual({ signal: ac.signal })
+  })
+
+  it('reports actionable LabelImageError with partial reasoning when thinking exhausts max_tokens', async () => {
+    mockCreate.mockImplementationOnce(async function* () {
+      yield {
+        model: 'qwen-vl-thinking',
+        choices: [{ delta: { reasoning_content: '一直在思考……' }, finish_reason: 'length' }],
+      }
+    })
+
+    try {
+      await labelImage({
         endpoint: makeEndpoint({ maxTokens: 128, enableThinking: true }),
         systemPrompt: 'sys',
         absImagePath: tmpImgPath,
-      }),
-    ).rejects.toThrow(/max_tokens|思考过程/)
+      })
+      expect.unreachable('expected labelImage to throw LabelImageError')
+    } catch (err) {
+      expect(err).toBeInstanceOf(LabelImageError)
+      const labelErr = err as LabelImageError
+      expect(labelErr.message).toMatch(/max_tokens|思考过程/)
+      expect(labelErr.reasoning).toBe('一直在思考……')
+      expect(labelErr.reasoningMs).not.toBeNull()
+    }
   })
 
   it('applies endpoint thinking and extraBody settings in testEndpointConnection', async () => {
@@ -208,7 +261,7 @@ describe('LLM thinking mode, extra_body, and SQLite migrations', () => {
     expect(extraPayload.max_tokens).toBeGreaterThanOrEqual(2048)
   })
 
-  it('migrates legacy v2 SQLite tables idempotently and persists endpoint/session thinking fields', () => {
+  it('migrates legacy v2 SQLite tables idempotently and persists endpoint/session/batch thinking fields', () => {
     const dbPath = path.join(tmpData, 'data.db')
     const raw = new Database(dbPath)
     raw.exec(`
@@ -237,9 +290,28 @@ describe('LLM thinking mode, extra_body, and SQLite migrations', () => {
         rule_applied INTEGER NOT NULL DEFAULT 0,
         created_at TEXT NOT NULL
       );
+      CREATE TABLE batch_items (
+        id TEXT PRIMARY KEY,
+        batch_id TEXT NOT NULL,
+        rel_path TEXT NOT NULL,
+        status TEXT NOT NULL DEFAULT 'queued',
+        caption TEXT NOT NULL DEFAULT '',
+        error TEXT NOT NULL DEFAULT '',
+        duration_ms INTEGER,
+        prompt_tokens INTEGER,
+        completion_tokens INTEGER,
+        model_used TEXT,
+        strategy_name TEXT,
+        updated_at TEXT NOT NULL
+      );
     `)
     ensureSchemaMigrations(raw)
     ensureSchemaMigrations(raw) // idempotent second run
+    const batchItemCols = (raw.pragma('table_info(batch_items)') as Array<{ name: string }>).map(
+      (c) => c.name,
+    )
+    expect(batchItemCols).toContain('reasoning')
+    expect(batchItemCols).toContain('reasoning_ms')
     raw.close()
 
     const ctx = createCoreContext(tmpData)

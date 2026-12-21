@@ -42,6 +42,7 @@ export {
   type ExportDatasetResult,
 } from './exporter.js'
 export {
+  LabelImageError,
   buildExtraBody,
   buildSystemPrompt,
   evaluateCaption,
@@ -61,6 +62,7 @@ export {
 export { ensureDataDirs, getDataPaths, resolveDataDir, type DataPaths } from './paths.js'
 export {
   BatchRunner,
+  type ActiveStreamSnapshot,
   type BatchEventListener,
   type BatchRunEvent,
   type BatchRunnerDeps,
