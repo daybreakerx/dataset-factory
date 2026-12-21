@@ -10,7 +10,13 @@ import { StrategyStore } from './strategies.js'
 import { WorkspaceStore } from './workspaces.js'
 
 export * from './db/schema.js'
-export { openDatabase, recoverInterruptedRuns, type CoreDb, type DbHandle } from './db/index.js'
+export {
+  ensureSchemaMigrations,
+  openDatabase,
+  recoverInterruptedRuns,
+  type CoreDb,
+  type DbHandle,
+} from './db/index.js'
 export {
   EndpointInputSchema,
   EndpointStore,
@@ -36,6 +42,7 @@ export {
   type ExportDatasetResult,
 } from './exporter.js'
 export {
+  buildExtraBody,
   buildSystemPrompt,
   evaluateCaption,
   imageFileToDataUrl,
@@ -46,6 +53,8 @@ export {
   type EvalDimension,
   type EvaluateCaptionResult,
   type LabelImageResult,
+  type StreamChatDelta,
+  type StreamTrialChatResult,
   type TestConnectionResult,
   type TrialChatTurn,
 } from './llm.js'

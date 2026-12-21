@@ -10,6 +10,8 @@ export const endpoints = sqliteTable('endpoints', {
   timeoutSec: integer('timeout_sec').notNull().default(60),
   maxTokens: integer('max_tokens'),
   temperature: real('temperature'),
+  enableThinking: integer('enable_thinking', { mode: 'boolean' }),
+  extraBodyJson: text('extra_body_json'),
   createdAt: text('created_at').notNull(),
   updatedAt: text('updated_at').notNull(),
 })
@@ -89,6 +91,8 @@ export const sessionMessages = sqliteTable(
       .references(() => sessions.id, { onDelete: 'cascade' }),
     role: text('role', { enum: ['user', 'assistant'] }).notNull(),
     content: text('content').notNull(),
+    reasoning: text('reasoning'),
+    reasoningMs: integer('reasoning_ms'),
     imageRelPath: text('image_rel_path'),
     modelUsed: text('model_used'),
     durationMs: integer('duration_ms'),

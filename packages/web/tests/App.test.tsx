@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { App } from '../src/App.js'
 import { getAttachmentUrl, getWorkspaceMediaUrl } from '../src/api.js'
@@ -24,7 +24,12 @@ class MockEventSource {
 }
 
 describe('Dataset Factory v2 Web Workbench (v4 visual alignment)', () => {
+  let evalRequestCount = 0
+  let itemsRequestCount = 0
+
   beforeEach(() => {
+    evalRequestCount = 0
+    itemsRequestCount = 0
     window.localStorage.clear()
     vi.stubGlobal('EventSource', MockEventSource)
     vi.stubGlobal(
@@ -138,6 +143,7 @@ describe('Dataset Factory v2 Web Workbench (v4 visual alignment)', () => {
           })
         }
         if (url.endsWith('/api/batches/bat_1/items')) {
+          itemsRequestCount++
           return mockJsonResponse({
             batch: {
               id: 'bat_1',
@@ -169,6 +175,7 @@ describe('Dataset Factory v2 Web Workbench (v4 visual alignment)', () => {
           })
         }
         if (url.endsWith('/api/workspaces/ws_1/eval')) {
+          evalRequestCount++
           return mockJsonResponse({
             config: {
               workspaceId: 'ws_1',
@@ -273,7 +280,8 @@ describe('Dataset Factory v2 Web Workbench (v4 visual alignment)', () => {
     await waitFor(() => {
       expect(screen.getByText('001.png')).toBeInTheDocument()
     })
-    expect(screen.queryByText('技能库')).not.toBeInTheDocument()
+    const sidebar = container.querySelector('aside') as HTMLElement
+    expect(within(sidebar).queryByText('技能库')).not.toBeInTheDocument()
 
     // Clicking a minimalist tile opens the slide-over drawer with its caption
     fireEvent.click(screen.getByText('001.png'))
@@ -293,6 +301,46 @@ describe('Dataset Factory v2 Web Workbench (v4 visual alignment)', () => {
     await waitFor(() => {
       expect(screen.getByText('SiliconFlow')).toBeInTheDocument()
       expect(screen.getByText('/tmp/mock-home')).toBeInTheDocument()
+    })
+
+    // Return to Strategy page and verify keep-alive preserves draft input
+    fireEvent.click(screen.getByRole('button', { name: '策略' }))
+    await waitFor(() => {
+      expect(screen.getByDisplayValue('详细自然描述')).toBeVisible()
+    })
+    const composer = screen.getByPlaceholderText('告诉模型怎么改，例如：颜色写得更具体一些')
+    fireEvent.change(composer, { target: { value: '保留未发送的草稿' } })
+    fireEvent.click(screen.getByRole('button', { name: '设置' }))
+    fireEvent.click(screen.getByRole('button', { name: '策略' }))
+    expect(composer).toHaveValue('保留未发送的草稿')
+  })
+
+  it('refreshes keep-alive Labeling and Evaluation data when returning to the page', async () => {
+    render(<App />)
+    await waitFor(() => {
+      expect(screen.getByDisplayValue('详细自然描述')).toBeInTheDocument()
+    })
+
+    fireEvent.click(screen.getByRole('button', { name: '打标' }))
+    await waitFor(() => {
+      expect(screen.getByText('001.png')).toBeInTheDocument()
+    })
+    const itemsBefore = itemsRequestCount
+    fireEvent.click(screen.getByRole('button', { name: '设置' }))
+    fireEvent.click(screen.getByRole('button', { name: '打标' }))
+    await waitFor(() => {
+      expect(itemsRequestCount).toBeGreaterThan(itemsBefore)
+    })
+
+    fireEvent.click(screen.getByRole('button', { name: '评测' }))
+    await waitFor(() => {
+      expect(screen.getAllByText(/2\.60/).length).toBeGreaterThan(0)
+    })
+    const evalBefore = evalRequestCount
+    fireEvent.click(screen.getByRole('button', { name: '设置' }))
+    fireEvent.click(screen.getByRole('button', { name: '评测' }))
+    await waitFor(() => {
+      expect(evalRequestCount).toBeGreaterThan(evalBefore)
     })
   })
 })

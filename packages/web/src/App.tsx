@@ -42,6 +42,12 @@ export function App() {
   })
   const [activePage, setActivePage] = useState<PageKey>('strategy')
   const [strategyView, setStrategyView] = useState<StrategySubView>('chat')
+  const [visitedViews, setVisitedViews] = useState({
+    skills: false,
+    labeling: false,
+    evaluation: false,
+    settings: false,
+  })
 
   const [dataDir, setDataDir] = useState('')
   const [endpoints, setEndpoints] = useState<EndpointItem[]>([])
@@ -184,6 +190,24 @@ export function App() {
   useEffect(() => {
     void refreshAll()
   }, [refreshAll])
+
+  useEffect(() => {
+    setVisitedViews((prev) => {
+      if (activePage === 'strategy' && strategyView === 'skills' && !prev.skills) {
+        return { ...prev, skills: true }
+      }
+      if (activePage === 'labeling' && !prev.labeling) {
+        return { ...prev, labeling: true }
+      }
+      if (activePage === 'evaluation' && !prev.evaluation) {
+        return { ...prev, evaluation: true }
+      }
+      if (activePage === 'settings' && !prev.settings) {
+        return { ...prev, settings: true }
+      }
+      return prev
+    })
+  }, [activePage, strategyView])
 
   useEffect(() => {
     void refreshBatches(activeWorkspaceId)
@@ -602,10 +626,15 @@ export function App() {
         </div>
       </aside>
 
-      {/* Main Content */}
-      <main className="min-h-0 overflow-auto">
-        {activePage === 'strategy' && strategyView === 'chat' && (
+      {/* Main Content (keep visited views mounted to preserve drafts, scroll, and active streams) */}
+      <main className="min-h-0 overflow-hidden">
+        <div
+          className={
+            activePage === 'strategy' && strategyView === 'chat' ? 'h-full overflow-auto' : 'hidden'
+          }
+        >
           <StrategyPage
+            active={activePage === 'strategy' && strategyView === 'chat'}
             strategy={activeStrategy}
             endpoints={endpoints}
             skills={skills}
@@ -615,53 +644,70 @@ export function App() {
             onOpenSkill={handleOpenSkill}
             onToast={pushToast}
           />
+        </div>
+
+        {(visitedViews.skills || (activePage === 'strategy' && strategyView === 'skills')) && (
+          <div
+            className={
+              activePage === 'strategy' && strategyView === 'skills'
+                ? 'h-full overflow-auto'
+                : 'hidden'
+            }
+          >
+            <SkillLibraryView
+              active={activePage === 'strategy' && strategyView === 'skills'}
+              skills={skills}
+              strategies={strategies}
+              initialSkillId={focusedSkillId}
+              backStrategy={activeStrategy}
+              onBackToStrategy={() => setStrategyView('chat')}
+              onSelectStrategy={handlePickStrategy}
+              onRefreshAll={refreshAll}
+              onToast={pushToast}
+            />
+          </div>
         )}
 
-        {activePage === 'strategy' && strategyView === 'skills' && (
-          <SkillLibraryView
-            skills={skills}
-            strategies={strategies}
-            initialSkillId={focusedSkillId}
-            backStrategy={activeStrategy}
-            onBackToStrategy={() => setStrategyView('chat')}
-            onSelectStrategy={handlePickStrategy}
-            onRefreshAll={refreshAll}
-            onToast={pushToast}
-          />
+        {(visitedViews.labeling || activePage === 'labeling') && (
+          <div className={activePage === 'labeling' ? 'h-full overflow-auto' : 'hidden'}>
+            <LabelingPage
+              active={activePage === 'labeling'}
+              workspace={activeWorkspace}
+              batch={activeBatch}
+              strategies={strategies}
+              endpoints={endpoints}
+              onBatchChanged={() => refreshBatches(activeWorkspaceId)}
+              onBatchDeleted={handleBatchDeleted}
+              onOpenNewWorkspace={() => setShowNewWorkspace(true)}
+              onOpenNewBatch={() => setShowNewBatch(true)}
+              onToast={pushToast}
+            />
+          </div>
         )}
 
-        {activePage === 'labeling' && (
-          <LabelingPage
-            workspace={activeWorkspace}
-            batch={activeBatch}
-            strategies={strategies}
-            endpoints={endpoints}
-            onBatchChanged={() => refreshBatches(activeWorkspaceId)}
-            onBatchDeleted={handleBatchDeleted}
-            onOpenNewWorkspace={() => setShowNewWorkspace(true)}
-            onOpenNewBatch={() => setShowNewBatch(true)}
-            onToast={pushToast}
-          />
+        {(visitedViews.evaluation || activePage === 'evaluation') && (
+          <div className={activePage === 'evaluation' ? 'h-full overflow-auto' : 'hidden'}>
+            <EvaluationPage
+              active={activePage === 'evaluation'}
+              workspace={activeWorkspace}
+              batches={batches}
+              endpoints={endpoints}
+              onOpenNewWorkspace={() => setShowNewWorkspace(true)}
+              onGoToLabeling={handleGoToLabelingBatch}
+              onToast={pushToast}
+            />
+          </div>
         )}
 
-        {activePage === 'evaluation' && (
-          <EvaluationPage
-            workspace={activeWorkspace}
-            batches={batches}
-            endpoints={endpoints}
-            onOpenNewWorkspace={() => setShowNewWorkspace(true)}
-            onGoToLabeling={handleGoToLabelingBatch}
-            onToast={pushToast}
-          />
-        )}
-
-        {activePage === 'settings' && (
-          <SettingsPage
-            endpoints={endpoints}
-            dataDir={dataDir}
-            onRefreshEndpoints={refreshEndpoints}
-            onToast={pushToast}
-          />
+        {(visitedViews.settings || activePage === 'settings') && (
+          <div className={activePage === 'settings' ? 'h-full overflow-auto' : 'hidden'}>
+            <SettingsPage
+              endpoints={endpoints}
+              dataDir={dataDir}
+              onRefreshEndpoints={refreshEndpoints}
+              onToast={pushToast}
+            />
+          </div>
         )}
       </main>
 

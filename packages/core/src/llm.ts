@@ -3,6 +3,8 @@ import path from 'node:path'
 import OpenAI from 'openai'
 import type {
   ChatCompletionContentPart,
+  ChatCompletionCreateParamsNonStreaming,
+  ChatCompletionCreateParamsStreaming,
   ChatCompletionMessageParam,
 } from 'openai/resources/chat/completions'
 import { z } from 'zod'
@@ -45,6 +47,20 @@ export interface TrialChatTurn {
   absImagePath?: string | null
 }
 
+export interface StreamChatDelta {
+  kind: 'reasoning' | 'content'
+  text: string
+}
+
+export interface StreamTrialChatResult {
+  fullText: string
+  reasoning: string
+  durationMs: number
+  reasoningMs: number | null
+  model: string
+  finishReason: string | null
+}
+
 const MIME_BY_EXT: Record<string, string> = {
   '.jpg': 'image/jpeg',
   '.jpeg': 'image/jpeg',
@@ -55,11 +71,56 @@ const MIME_BY_EXT: Record<string, string> = {
   '.avif': 'image/avif',
 }
 
+const RESERVED_EXTRA_BODY_KEYS = new Set(['model', 'messages', 'stream'])
+
 export function imageFileToDataUrl(absImagePath: string): string {
   const ext = path.extname(absImagePath).toLowerCase()
   const mime = MIME_BY_EXT[ext] ?? 'image/jpeg'
   const buf = fs.readFileSync(absImagePath)
   return `data:${mime};base64,${buf.toString('base64')}`
+}
+
+export function buildExtraBody(endpoint: EndpointRow): Record<string, unknown> | undefined {
+  const extra: Record<string, unknown> = {}
+  if (endpoint.extraBodyJson?.trim()) {
+    try {
+      const parsed = JSON.parse(endpoint.extraBodyJson) as unknown
+      if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+        for (const [k, v] of Object.entries(parsed as Record<string, unknown>)) {
+          if (!RESERVED_EXTRA_BODY_KEYS.has(k)) {
+            extra[k] = v
+          }
+        }
+      }
+    } catch {
+      // Ignore malformed stored extra_body_json instead of crashing calls
+    }
+  }
+  if (endpoint.enableThinking !== null && endpoint.enableThinking !== undefined) {
+    extra.enable_thinking = endpoint.enableThinking
+  }
+  return Object.keys(extra).length > 0 ? extra : undefined
+}
+
+function extractReasoningText(source: unknown): string {
+  if (!source || typeof source !== 'object') return ''
+  const record = source as Record<string, unknown>
+  if (typeof record.reasoning_content === 'string') return record.reasoning_content
+  if (typeof record.reasoning === 'string') return record.reasoning
+  return ''
+}
+
+function formatEmptyContentError(finishReason: string | null, hasReasoning: boolean): string {
+  if (finishReason === 'length' && hasReasoning) {
+    return '模型输出被 max_tokens 截断，思考过程耗尽了输出预算；请调大 max_tokens 或关闭思考模式'
+  }
+  if (finishReason === 'length') {
+    return '模型输出被 max_tokens 截断，未返回正文内容；请调大 max_tokens'
+  }
+  if (finishReason) {
+    return `模型没有返回描述内容（finish_reason=${finishReason}）`
+  }
+  return '模型没有返回描述内容'
 }
 
 function createClient(endpoint: EndpointRow, apiKey?: string): OpenAI {
@@ -78,6 +139,16 @@ export function buildSystemPrompt(strategyBody: string, skillContext: string): s
   return `${trimmedBody}\n\n---\n\n以下是必须遵守的参考技能规范：\n\n${trimmedSkills}`
 }
 
+function isThinkingEnabled(extraBody: Record<string, unknown> | undefined): boolean {
+  if (extraBody?.enable_thinking === true) return true
+  const templateKwargs = extraBody?.chat_template_kwargs
+  return Boolean(
+    templateKwargs &&
+      typeof templateKwargs === 'object' &&
+      (templateKwargs as Record<string, unknown>).enable_thinking === true,
+  )
+}
+
 export async function testEndpointConnection(
   endpoint: EndpointRow,
   apiKey?: string,
@@ -85,15 +156,15 @@ export async function testEndpointConnection(
 ): Promise<TestConnectionResult> {
   const started = Date.now()
   const client = createClient(endpoint, apiKey)
+  const extraBody = buildExtraBody(endpoint)
+  const payload = {
+    ...(extraBody ?? {}),
+    model: endpoint.model,
+    messages: [{ role: 'user', content: 'ping' }],
+    max_tokens: 1,
+  } as ChatCompletionCreateParamsNonStreaming
   try {
-    await client.chat.completions.create(
-      {
-        model: endpoint.model,
-        messages: [{ role: 'user', content: 'ping' }],
-        max_tokens: 1,
-      },
-      { signal },
-    )
+    await client.chat.completions.create(payload, { signal })
     return { ok: true, latencyMs: Date.now() - started }
   } catch (err) {
     const rawMsg = err instanceof Error ? err.message : String(err)
@@ -129,19 +200,23 @@ export async function labelImage(params: {
     ],
   })
 
-  const response = await client.chat.completions.create(
-    {
-      model: params.endpoint.model,
-      messages,
-      ...(params.endpoint.maxTokens != null ? { max_tokens: params.endpoint.maxTokens } : {}),
-      ...(params.endpoint.temperature != null ? { temperature: params.endpoint.temperature } : {}),
-    },
-    { signal: params.signal },
-  )
+  const extraBody = buildExtraBody(params.endpoint)
+  const payload = {
+    ...(extraBody ?? {}),
+    model: params.endpoint.model,
+    messages,
+    ...(params.endpoint.maxTokens != null ? { max_tokens: params.endpoint.maxTokens } : {}),
+    ...(params.endpoint.temperature != null ? { temperature: params.endpoint.temperature } : {}),
+  } as ChatCompletionCreateParamsNonStreaming
 
-  const caption = response.choices[0]?.message?.content?.trim() ?? ''
+  const response = await client.chat.completions.create(payload, { signal: params.signal })
+
+  const choice = response.choices[0]
+  const caption = choice?.message?.content?.trim() ?? ''
   if (!caption) {
-    throw new Error('模型没有返回描述内容')
+    const finishReason = choice?.finish_reason ?? null
+    const hasReasoning = extractReasoningText(choice?.message).trim().length > 0
+    throw new Error(formatEmptyContentError(finishReason, hasReasoning))
   }
 
   return {
@@ -159,7 +234,7 @@ export async function* streamTrialChat(params: {
   systemPrompt: string
   turns: TrialChatTurn[]
   signal?: AbortSignal
-}): AsyncGenerator<string, { fullText: string; durationMs: number; model: string }> {
+}): AsyncGenerator<StreamChatDelta, StreamTrialChatResult> {
   const started = Date.now()
   const client = createClient(params.endpoint, params.apiKey)
 
@@ -182,32 +257,58 @@ export async function* streamTrialChat(params: {
     }
   }
 
-  const stream = await client.chat.completions.create(
-    {
-      model: params.endpoint.model,
-      messages,
-      stream: true,
-      ...(params.endpoint.maxTokens != null ? { max_tokens: params.endpoint.maxTokens } : {}),
-      ...(params.endpoint.temperature != null ? { temperature: params.endpoint.temperature } : {}),
-    },
-    { signal: params.signal },
-  )
+  const extraBody = buildExtraBody(params.endpoint)
+  const payload = {
+    ...(extraBody ?? {}),
+    model: params.endpoint.model,
+    messages,
+    stream: true,
+    ...(params.endpoint.maxTokens != null ? { max_tokens: params.endpoint.maxTokens } : {}),
+    ...(params.endpoint.temperature != null ? { temperature: params.endpoint.temperature } : {}),
+  } as ChatCompletionCreateParamsStreaming
+
+  const stream = await client.chat.completions.create(payload, { signal: params.signal })
 
   let fullText = ''
+  let reasoning = ''
+  let reasoningMs: number | null = null
   let model = params.endpoint.model
+  let finishReason: string | null = null
+
   for await (const chunk of stream) {
     if (chunk.model) model = chunk.model
-    const delta = chunk.choices[0]?.delta?.content
-    if (delta) {
-      fullText += delta
-      yield delta
+    const choice = chunk.choices[0]
+    if (choice?.finish_reason) {
+      finishReason = String(choice.finish_reason)
     }
+    const delta = choice?.delta
+    const reasoningChunk = extractReasoningText(delta)
+    if (reasoningChunk) {
+      reasoning += reasoningChunk
+      yield { kind: 'reasoning', text: reasoningChunk }
+    }
+    const contentChunk = delta?.content
+    if (contentChunk) {
+      if (reasoning && reasoningMs === null) {
+        reasoningMs = Date.now() - started
+      }
+      fullText += contentChunk
+      yield { kind: 'content', text: contentChunk }
+    }
+  }
+
+  const durationMs = Date.now() - started
+  if (reasoning && reasoningMs === null) {
+    reasoningMs = durationMs
   }
 
   return {
     fullText: fullText.trim(),
-    durationMs: Date.now() - started,
+    reasoning: reasoning.trim(),
+    durationMs,
+    reasoningMs,
     model,
+    finishReason,
   }
 }
 
@@ -219,25 +320,30 @@ export async function summarizeRule(params: {
   signal?: AbortSignal
 }): Promise<string> {
   const client = createClient(params.endpoint, params.apiKey)
-  const response = await client.chat.completions.create(
-    {
-      model: params.endpoint.model,
-      temperature: 0.2,
-      max_tokens: 120,
-      messages: [
-        {
-          role: 'system',
-          content:
-            '你是提示词整理助手。请把用户对图片描述的修改意见提炼成一条可直接追加到打标提示词里的简洁中文规则。要求：一句话、不超过 40 字、不要序号、不要引号、不要多余解释。',
-        },
-        {
-          role: 'user',
-          content: `现有提示词：\n${params.existingPrompt}\n\n用户修改意见：\n${params.instruction}\n\n请输出提炼后的单条规则：`,
-        },
-      ],
-    },
-    { signal: params.signal },
-  )
+  const extraBody = buildExtraBody(params.endpoint)
+  const minBudget = isThinkingEnabled(extraBody) ? 2048 : 1024
+  const maxTokens =
+    params.endpoint.maxTokens != null ? Math.max(params.endpoint.maxTokens, minBudget) : minBudget
+
+  const payload = {
+    ...(extraBody ?? {}),
+    model: params.endpoint.model,
+    temperature: 0.2,
+    max_tokens: maxTokens,
+    messages: [
+      {
+        role: 'system',
+        content:
+          '你是提示词整理助手。请把用户对图片描述的修改意见提炼成一条可直接追加到打标提示词里的简洁中文规则。要求：一句话、不超过 40 字、不要序号、不要引号、不要多余解释。',
+      },
+      {
+        role: 'user',
+        content: `现有提示词：\n${params.existingPrompt}\n\n用户修改意见：\n${params.instruction}\n\n请输出提炼后的单条规则：`,
+      },
+    ],
+  } as ChatCompletionCreateParamsNonStreaming
+
+  const response = await client.chat.completions.create(payload, { signal: params.signal })
   const rule = response.choices[0]?.message?.content?.trim() ?? ''
   if (!rule) {
     return params.instruction.trim()
@@ -286,36 +392,44 @@ export async function evaluateCaption(params: {
 
   const client = createClient(params.endpoint, params.apiKey)
   const dataUrl = imageFileToDataUrl(params.absImagePath)
+  const extraBody = buildExtraBody(params.endpoint)
 
-  const response = await client.chat.completions.create(
-    {
-      model: params.endpoint.model,
-      temperature: 0,
-      messages: [
-        {
-          role: 'system',
-          content: [
-            '你是严格的 LoRA 训练图片描述质检裁判。请对照原图与给定描述，按 3 分制（仅允许整数 1、2、3）逐维度打分，并给出简短中文评语。',
-            '评分维度与标准：',
-            rubricText,
-            '',
-            '严格只输出如下 JSON 格式，不要输出任何额外文字：',
-            `{"scores": {${enabledDims.map((d) => `"${d.id}": 1|2|3`).join(', ')}}, "comment": "一句话指出主要优缺点或硬伤"}`,
-          ].join('\n'),
-        },
-        {
-          role: 'user',
-          content: [
-            { type: 'text', text: `待评测描述：\n${params.caption}` },
-            { type: 'image_url', image_url: { url: dataUrl } },
-          ],
-        },
-      ],
-    },
-    { signal: params.signal },
-  )
+  const payload = {
+    ...(extraBody ?? {}),
+    model: params.endpoint.model,
+    temperature: 0,
+    ...(params.endpoint.maxTokens != null ? { max_tokens: params.endpoint.maxTokens } : {}),
+    messages: [
+      {
+        role: 'system',
+        content: [
+          '你是严格的 LoRA 训练图片描述质检裁判。请对照原图与给定描述，按 3 分制（仅允许整数 1、2、3）逐维度打分，并给出简短中文评语。',
+          '评分维度与标准：',
+          rubricText,
+          '',
+          '严格只输出如下 JSON 格式，不要输出任何额外文字：',
+          `{"scores": {${enabledDims.map((d) => `"${d.id}": 1|2|3`).join(', ')}}, "comment": "一句话指出主要优缺点或硬伤"}`,
+        ].join('\n'),
+      },
+      {
+        role: 'user',
+        content: [
+          { type: 'text', text: `待评测描述：\n${params.caption}` },
+          { type: 'image_url', image_url: { url: dataUrl } },
+        ],
+      },
+    ],
+  } as ChatCompletionCreateParamsNonStreaming
 
-  const rawText = response.choices[0]?.message?.content?.trim() ?? ''
+  const response = await client.chat.completions.create(payload, { signal: params.signal })
+
+  const choice = response.choices[0]
+  const rawText = choice?.message?.content?.trim() ?? ''
+  if (!rawText) {
+    const finishReason = choice?.finish_reason ?? null
+    const hasReasoning = extractReasoningText(choice?.message).trim().length > 0
+    throw new Error(formatEmptyContentError(finishReason, hasReasoning))
+  }
   const parsed = EvalResponseSchema.parse(extractJsonObject(rawText))
 
   const dimScores: Record<string, 1 | 2 | 3> = {}

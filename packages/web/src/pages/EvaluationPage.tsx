@@ -28,6 +28,7 @@ import {
 import { ConfirmModal } from '../components/ConfirmModal.js'
 
 interface EvaluationPageProps {
+  active?: boolean
   workspace: WorkspaceItem | null
   batches: BatchWithStats[]
   endpoints: EndpointItem[]
@@ -39,6 +40,7 @@ interface EvaluationPageProps {
 type ReviewTab = 'pending' | 'reviewed' | 'all'
 
 export function EvaluationPage({
+  active = true,
   workspace,
   batches,
   endpoints,
@@ -68,6 +70,7 @@ export function EvaluationPage({
 
   const workspaceId = workspace?.id ?? null
   const activeWorkspaceIdRef = useRef<string | null>(workspaceId)
+  const wasActiveRef = useRef(active)
   const loadSeqRef = useRef(0)
   const lastSyncedRelPathRef = useRef<string | null>(null)
   activeWorkspaceIdRef.current = workspaceId
@@ -107,13 +110,22 @@ export function EvaluationPage({
     void loadSummary(workspaceId)
   }, [workspaceId, loadSummary])
 
+  // Keep-alive views stay mounted: refresh stale scores whenever this page becomes active again
+  useEffect(() => {
+    const wasActive = wasActiveRef.current
+    wasActiveRef.current = active
+    if (active && !wasActive && workspaceId) {
+      void loadSummary(workspaceId)
+    }
+  }, [active, workspaceId, loadSummary])
+
   const participatingBatchIds = useMemo(
     () => summary?.config.batchIds ?? [],
     [summary?.config.batchIds],
   )
 
   useEffect(() => {
-    if (!selectedRelPath || participatingBatchIds.length === 0) return
+    if (!active || !selectedRelPath || participatingBatchIds.length === 0) return
     let cancelled = false
     void (async () => {
       const nextMap: Record<string, Record<string, { itemId: string; caption: string }>> = {}
@@ -137,7 +149,7 @@ export function EvaluationPage({
     return () => {
       cancelled = true
     }
-  }, [selectedRelPath, participatingBatchIds])
+  }, [active, selectedRelPath, participatingBatchIds])
 
   const filteredItems = useMemo(() => {
     if (!summary) return []
@@ -171,7 +183,7 @@ export function EvaluationPage({
   )
 
   useEffect(() => {
-    if (!selectedRelPath && !configOpen) return
+    if (!active || (!selectedRelPath && !configOpen)) return
     const onKeyDown = (e: KeyboardEvent) => {
       const target = e.target as HTMLElement | null
       const isTyping =
@@ -195,7 +207,7 @@ export function EvaluationPage({
     }
     window.addEventListener('keydown', onKeyDown)
     return () => window.removeEventListener('keydown', onKeyDown)
-  }, [selectedRelPath, configOpen, clearOpen, navReview])
+  }, [active, selectedRelPath, configOpen, clearOpen, navReview])
 
   if (!workspace) {
     return (
@@ -322,6 +334,7 @@ export function EvaluationPage({
         param: { id: workspace.id },
         json: {
           relPath: selectedRow.relPath,
+          reviewed: true,
           adoptedBatchId: selectedRow.adoptedBatchId,
           note: draftNote,
         },
@@ -728,7 +741,7 @@ export function EvaluationPage({
                     {summary.batches.map((b) => {
                       const s = row.scoresByBatch[b.batchId]
                       const isBad =
-                        Boolean(s?.hasOnePoint) ||
+                        (summary.config.flagAnyOnePoint && Boolean(s?.hasOnePoint)) ||
                         (s != null && s.weightedScore < summary.config.lowScoreThreshold)
                       return (
                         <span
@@ -816,7 +829,7 @@ export function EvaluationPage({
                   const adopted = selectedRow.adoptedBatchId === b.batchId
                   const captionText = itemsByBatch[b.batchId]?.[selectedRow.relPath]?.caption ?? ''
                   const isBad =
-                    Boolean(detail?.hasOnePoint) ||
+                    (summary.config.flagAnyOnePoint && Boolean(detail?.hasOnePoint)) ||
                     (detail != null && detail.weightedScore < summary.config.lowScoreThreshold)
                   return (
                     <div

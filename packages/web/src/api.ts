@@ -13,6 +13,8 @@ export interface EndpointItem {
   timeoutSec: number
   maxTokens: number | null
   temperature: number | null
+  enableThinking?: boolean | null
+  extraBody?: Record<string, unknown> | null
   hasApiKey: boolean
 }
 
@@ -41,6 +43,8 @@ export interface SessionMessage {
   sessionId: string
   role: 'user' | 'assistant'
   content: string
+  reasoning?: string | null
+  reasoningMs?: number | null
   imageRelPath: string | null
   modelUsed: string | null
   durationMs: number | null
@@ -187,6 +191,7 @@ export async function parseJson<T>(res: Response): Promise<T> {
 
 export interface StreamChatCallbacks {
   onUser?: (msg: SessionMessage) => void
+  onReasoning?: (text: string) => void
   onDelta?: (text: string) => void
   onDone?: (msg: SessionMessage) => void
   onError?: (error: string) => void
@@ -238,6 +243,7 @@ export async function streamSessionChat(
         try {
           const parsed = JSON.parse(raw)
           if (currentEvent === 'user') callbacks.onUser?.(parsed as SessionMessage)
+          else if (currentEvent === 'reasoning') callbacks.onReasoning?.(String(parsed.text ?? ''))
           else if (currentEvent === 'delta') callbacks.onDelta?.(String(parsed.text ?? ''))
           else if (currentEvent === 'done') callbacks.onDone?.(parsed as SessionMessage)
           else if (currentEvent === 'error') callbacks.onError?.(String(parsed.error ?? '未知错误'))

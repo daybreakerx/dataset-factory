@@ -27,6 +27,7 @@ import {
 import { ConfirmModal } from '../components/ConfirmModal.js'
 
 interface LabelingPageProps {
+  active?: boolean
   workspace: WorkspaceItem | null
   batch: BatchWithStats | null
   strategies: StrategyItem[]
@@ -41,6 +42,7 @@ interface LabelingPageProps {
 type ItemTab = 'all' | 'done' | 'pending' | 'problem'
 
 export function LabelingPage({
+  active = true,
   workspace,
   batch,
   strategies,
@@ -67,6 +69,7 @@ export function LabelingPage({
 
   const batchId = batch?.id ?? null
   const activeBatchIdRef = useRef<string | null>(batchId)
+  const wasActiveRef = useRef(active)
   const loadSeqRef = useRef(0)
   const lastSyncedItemIdRef = useRef<string | null>(null)
   const lastSyncedCaptionRef = useRef<string | null>(null)
@@ -115,6 +118,15 @@ export function LabelingPage({
     }
     void loadItems(batchId)
   }, [batchId, loadItems])
+
+  // Keep-alive views stay mounted: refresh items on re-activation in case SSE events were missed
+  useEffect(() => {
+    const wasActive = wasActiveRef.current
+    wasActiveRef.current = active
+    if (active && !wasActive && batchId) {
+      void loadItems(batchId)
+    }
+  }, [active, batchId, loadItems])
 
   // Subscribe to SSE progress events for active batch
   useEffect(() => {
@@ -280,7 +292,7 @@ export function LabelingPage({
 
   // Keyboard shortcuts J / K / ArrowRight / ArrowLeft / Esc
   useEffect(() => {
-    if (!selectedItemId) return
+    if (!active || !selectedItemId) return
     const onKeyDown = (e: KeyboardEvent) => {
       const target = e.target as HTMLElement | null
       const isTyping =
@@ -300,7 +312,7 @@ export function LabelingPage({
     }
     window.addEventListener('keydown', onKeyDown)
     return () => window.removeEventListener('keydown', onKeyDown)
-  }, [selectedItemId, deleteOpen, navItem])
+  }, [active, selectedItemId, deleteOpen, navItem])
 
   if (!workspace) {
     return (
@@ -371,10 +383,15 @@ export function LabelingPage({
     setSyncing(true)
     try {
       const res = await apiClient.batches[':id'].sync.$post({ param: { id: liveBatch.id } })
-      const data = await parseJson<{ added: number; missing: number; restored: number }>(res)
+      const data = await parseJson<{
+        sync: { added: number; missing: number; restored: number; total: number }
+      }>(res)
       await loadItems(liveBatch.id)
       await onBatchChanged()
-      onToast('ok', `同步完成：新增 ${data.added}，缺失 ${data.missing}，恢复 ${data.restored}`)
+      onToast(
+        'ok',
+        `同步完成：新增 ${data.sync.added}，缺失 ${data.sync.missing}，恢复 ${data.sync.restored}`,
+      )
     } catch (err) {
       onToast('bad', err instanceof Error ? err.message : '刷新目录失败')
     } finally {
@@ -388,10 +405,10 @@ export function LabelingPage({
       const res = await apiClient.batches[':id']['retry-failed'].$post({
         param: { id: liveBatch.id },
       })
-      const data = await parseJson<{ retried: number }>(res)
+      const data = await parseJson<{ requeued: number }>(res)
       await loadItems(liveBatch.id)
       await onBatchChanged()
-      onToast('ok', `已将 ${data.retried} 张失败图片重新加入队列`)
+      onToast('ok', `已将 ${data.requeued} 张失败图片重新加入队列`)
     } catch (err) {
       onToast('bad', err instanceof Error ? err.message : '重试失败项出错')
     } finally {
@@ -401,7 +418,7 @@ export function LabelingPage({
 
   const handleExportZip = () => {
     setMoreMenuOpen(false)
-    window.open(`/api/batches/${encodeURIComponent(liveBatch.id)}/export`, '_blank')
+    window.open(`/api/batches/${encodeURIComponent(liveBatch.id)}/export.zip`, '_blank')
   }
 
   const handleSaveCaption = async () => {
