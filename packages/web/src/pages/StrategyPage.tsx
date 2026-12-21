@@ -102,7 +102,9 @@ export function StrategyPage({
     }
   } | null>(null)
   const fileInputRef = useRef<HTMLInputElement | null>(null)
-  const chatEndRef = useRef<HTMLDivElement | null>(null)
+  const messagesContainerRef = useRef<HTMLDivElement | null>(null)
+  const shouldFollowRef = useRef(true)
+  const lastScrollTopRef = useRef(0)
   const bodyRef = useRef<HTMLTextAreaElement | null>(null)
   const abortRef = useRef<AbortController | null>(null)
 
@@ -203,6 +205,7 @@ export function StrategyPage({
     if (loadedStrategyIdRef.current !== strategy.id) {
       flushPendingSave()
       loadedStrategyIdRef.current = strategy.id
+      shouldFollowRef.current = true
       setName(strategy.name)
       setDescription(strategy.description)
       setEndpointId(strategy.endpointId)
@@ -245,6 +248,7 @@ export function StrategyPage({
       setSession(null)
       return
     }
+    shouldFollowRef.current = true
     let cancelled = false
     void (async () => {
       try {
@@ -266,11 +270,35 @@ export function StrategyPage({
   }, [strategyId, onToast])
 
   const messageCount = session?.messages.length ?? 0
+  const sessionId = session?.id ?? null
+
+  // Only keep pinning to the bottom while the user is already near it; never fight user scrolling.
+  // Direct scrollTop updates avoid stacking smooth-scroll animations on every streamed chunk.
   useEffect(() => {
-    if (active && (messageCount > 0 || streamingText !== null || streamingReasoning !== null)) {
-      chatEndRef.current?.scrollIntoView?.({ behavior: 'smooth' })
+    if (!active || !sessionId || !shouldFollowRef.current) return
+    if (messageCount > 0 || streamingText !== null || streamingReasoning !== null) {
+      const el = messagesContainerRef.current
+      if (el) {
+        el.scrollTop = el.scrollHeight
+        // Keep our own bottom-pin scroll from being mistaken for a user upward scroll
+        lastScrollTopRef.current = el.scrollTop
+      }
     }
-  }, [active, messageCount, streamingText, streamingReasoning])
+  }, [active, sessionId, messageCount, streamingText, streamingReasoning])
+
+  const handleMessagesScroll = () => {
+    const el = messagesContainerRef.current
+    if (!el) return
+    const distanceToBottom = el.scrollHeight - el.scrollTop - el.clientHeight
+    const scrolledUp = el.scrollTop < lastScrollTopRef.current
+    lastScrollTopRef.current = el.scrollTop
+    if (scrolledUp) {
+      // Any deliberate upward scroll releases the bottom pin immediately
+      shouldFollowRef.current = false
+    } else if (distanceToBottom <= 24) {
+      shouldFollowRef.current = true
+    }
+  }
 
   const defaultEndpoint = useMemo(
     () => endpoints.find((e) => e.isDefault) ?? endpoints[0] ?? null,
@@ -373,6 +401,7 @@ export function StrategyPage({
         param: { id: strategy.id },
       })
       const fresh = await parseJson<TrialSession>(res)
+      shouldFollowRef.current = true
       setSession(fresh)
       setPendingImagePath(null)
       setPendingImageName('')
@@ -425,6 +454,7 @@ export function StrategyPage({
     if (!session || sending) return
     if (!inputText.trim() && !pendingImagePath) return
     setSending(true)
+    shouldFollowRef.current = true
     setStreamingText('')
     setStreamingReasoning('')
     setStreamingReasoningExpanded(true)
@@ -707,7 +737,11 @@ export function StrategyPage({
         </div>
 
         {/* Messages Stream */}
-        <div className="flex-1 overflow-auto">
+        <div
+          ref={messagesContainerRef}
+          onScroll={handleMessagesScroll}
+          className="flex-1 overflow-auto"
+        >
           <div className="mx-auto max-w-[720px] space-y-7 px-6 pb-6">
             {messages.length === 0 && streamingText === null && streamingReasoning === null && (
               <div className="pt-20 text-center">
@@ -929,7 +963,6 @@ export function StrategyPage({
                 </div>
               </div>
             )}
-            <div ref={chatEndRef} />
           </div>
         </div>
 
