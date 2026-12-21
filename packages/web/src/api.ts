@@ -98,6 +98,8 @@ export interface BatchItemRecord {
   relPath: string
   status: 'queued' | 'running' | 'done' | 'failed' | 'missing'
   caption: string
+  reasoning?: string | null
+  reasoningMs?: number | null
   error: string
   durationMs: number | null
   promptTokens: number | null
@@ -255,4 +257,11 @@ export async function streamSessionChat(
       }
     }
   }
+}
+
+export interface ActiveBatchStream {
+  itemId: string
+  relPath: string
+  reasoning: string
+  caption: string
 }

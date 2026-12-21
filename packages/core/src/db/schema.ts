@@ -55,6 +55,8 @@ export const batchItems = sqliteTable(
       .notNull()
       .default('queued'),
     caption: text('caption').notNull().default(''),
+    reasoning: text('reasoning'),
+    reasoningMs: integer('reasoning_ms'),
     error: text('error').notNull().default(''),
     durationMs: integer('duration_ms'),
     promptTokens: integer('prompt_tokens'),

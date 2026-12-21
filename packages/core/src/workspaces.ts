@@ -180,7 +180,7 @@ export class WorkspaceStore {
     const now = new Date().toISOString()
     const res = this.db
       .update(batchItems)
-      .set({ status: 'queued', error: '', updatedAt: now })
+      .set({ status: 'queued', error: '', reasoning: null, reasoningMs: null, updatedAt: now })
       .where(and(eq(batchItems.batchId, batchId), eq(batchItems.status, 'failed')))
       .run()
     return res.changes
@@ -190,7 +190,14 @@ export class WorkspaceStore {
     const now = new Date().toISOString()
     this.db
       .update(batchItems)
-      .set({ status: 'queued', error: '', caption: '', updatedAt: now })
+      .set({
+        status: 'queued',
+        error: '',
+        caption: '',
+        reasoning: null,
+        reasoningMs: null,
+        updatedAt: now,
+      })
       .where(and(eq(batchItems.id, itemId), eq(batchItems.batchId, batchId)))
       .run()
     const updated = this.db

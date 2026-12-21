@@ -544,7 +544,11 @@ export function createApiRoutes(ctx: CoreContext, deps: ServerDeps = {}) {
         })
         await stream.writeSSE({
           event: 'connected',
-          data: JSON.stringify({ batchId, running: ctx.runner.isRunning(batchId) }),
+          data: JSON.stringify({
+            batchId,
+            running: ctx.runner.isRunning(batchId),
+            activeStreams: ctx.runner.getActiveStreams(batchId),
+          }),
         })
         if (c.req.raw.signal.aborted) {
           cleanup()

@@ -6,10 +6,12 @@ import { unzipSync } from 'fflate'
 import sharp from 'sharp'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import {
+  type BatchRunEvent,
   BatchRunner,
   type CoreContext,
   DEFAULT_EVAL_DIMENSIONS,
   EvalService,
+  LabelImageError,
   batchItems,
   batches,
   computeWeightedScore,
@@ -246,5 +248,156 @@ describe('core pipeline (scanner, thumbs, runner, 3-point eval, exporter)', () =
     expect(names).toHaveLength(6)
     const capForA01 = new TextDecoder().decode(unzipped['01.txt'])
     expect(capForA01).toBe('B:a/01.png')
+  })
+
+  it('streams item_delta events, tracks activeStreams, persists reasoning on done/failed, and clears on requeue/recovery', async () => {
+    const ep = ctx.endpoints.create({
+      name: 'Streaming Mock',
+      baseUrl: 'http://127.0.0.1:9999/v1',
+      model: 'mock-thinking-vl',
+      concurrency: 1,
+    })
+    const ws = ctx.workspaces.createWorkspace({ rootPath: tmpImages })
+    const batch = ctx.workspaces.createBatch({
+      workspaceId: ws.id,
+      name: '流式思考测试',
+      strategyId: 'detailed-caption',
+    })
+
+    let observedActiveCount = 0
+    const runner = new BatchRunner({
+      db: ctx.db,
+      endpoints: ctx.endpoints,
+      secrets: ctx.secrets,
+      strategies: ctx.strategies,
+      skills: ctx.skills,
+      deltaThrottleMs: 0,
+      labelImageFn: async ({ absImagePath, onDelta }) => {
+        onDelta?.({ kind: 'reasoning', text: '观察主体，' })
+        onDelta?.({ kind: 'reasoning', text: '分析光线。' })
+        observedActiveCount = Math.max(
+          observedActiveCount,
+          runner.getActiveStreams(batch.id).length,
+        )
+        if (absImagePath.endsWith('02.png')) {
+          throw new LabelImageError('模型输出被 max_tokens 截断', '观察主体，分析光线。', 180)
+        }
+        onDelta?.({ kind: 'content', text: '清晰的主体描述。' })
+        return {
+          caption: '清晰的主体描述。',
+          reasoning: '观察主体，分析光线。',
+          reasoningMs: 120,
+          durationMs: 250,
+          promptTokens: 50,
+          completionTokens: 25,
+          model: ep.model,
+        }
+      },
+    })
+
+    const events: BatchRunEvent[] = []
+    const unsub = runner.subscribe(batch.id, (e) => events.push(e))
+    await runner.startBatch(batch.id)
+    unsub()
+
+    expect(observedActiveCount).toBe(1)
+    expect(runner.getActiveStreams(batch.id)).toEqual([])
+    expect(
+      events.some((e) => e.type === 'item_delta' && e.reasoningDelta?.includes('观察主体')),
+    ).toBe(true)
+    expect(
+      events.some((e) => e.type === 'item_delta' && e.captionDelta?.includes('清晰的主体描述')),
+    ).toBe(true)
+
+    // Ensure no item_delta ever arrives after item_done for the same item
+    const doneIndices = new Map<string, number>()
+    events.forEach((evt, idx) => {
+      if (evt.type === 'item_done') doneIndices.set(evt.itemId, idx)
+      if (evt.type === 'item_delta') {
+        const doneAt = doneIndices.get(evt.itemId)
+        expect(doneAt).toBeUndefined()
+      }
+    })
+
+    const allItems = ctx.workspaces.listBatchItems(batch.id)
+    const doneItem = allItems.find((i) => i.status === 'done')
+    const failedItem = allItems.find((i) => i.status === 'failed')
+    expect(doneItem?.reasoning).toBe('观察主体，分析光线。')
+    expect(doneItem?.reasoningMs).toBe(120)
+    expect(failedItem?.reasoning).toBe('观察主体，分析光线。')
+    expect(failedItem?.reasoningMs).toBe(180)
+
+    // Requeue clears persisted reasoning
+    if (!doneItem || !failedItem) throw new Error('expected done & failed items')
+    const requeued = ctx.workspaces.requeueItem(batch.id, doneItem.id)
+    expect(requeued.reasoning).toBeNull()
+    expect(requeued.reasoningMs).toBeNull()
+
+    // Crash recovery clears reasoning on stuck running items
+    ctx.db
+      .update(batchItems)
+      .set({ status: 'running', reasoning: '残留思考', reasoningMs: 99 })
+      .where(eq(batchItems.id, failedItem.id))
+      .run()
+    recoverInterruptedRuns(ctx.db)
+    const recovered = ctx.workspaces.listBatchItems(batch.id).find((i) => i.id === failedItem.id)
+    expect(recovered?.status).toBe('queued')
+    expect(recovered?.reasoning).toBeNull()
+    expect(recovered?.reasoningMs).toBeNull()
+  })
+
+  it('reverts item to queued without emitting item_done when paused mid-stream', async () => {
+    const ep = ctx.endpoints.create({
+      name: 'Pause Mid-Stream Mock',
+      baseUrl: 'http://127.0.0.1:9999/v1',
+      model: 'mock-thinking-vl',
+      concurrency: 1,
+    })
+    const ws = ctx.workspaces.createWorkspace({ rootPath: tmpImages })
+    const batch = ctx.workspaces.createBatch({
+      workspaceId: ws.id,
+      name: '中途暂停测试',
+      strategyId: 'detailed-caption',
+    })
+
+    const runner = new BatchRunner({
+      db: ctx.db,
+      endpoints: ctx.endpoints,
+      secrets: ctx.secrets,
+      strategies: ctx.strategies,
+      skills: ctx.skills,
+      deltaThrottleMs: 0,
+      labelImageFn: async ({ onDelta }) => {
+        onDelta?.({ kind: 'reasoning', text: '思考片段' })
+        onDelta?.({ kind: 'content', text: '半截描述1 ' })
+        runner.pauseBatch(batch.id)
+        // Simulate silent resolution after abort
+        return {
+          caption: '半截描述1',
+          reasoning: '思考片段',
+          reasoningMs: 10,
+          durationMs: 20,
+          promptTokens: null,
+          completionTokens: null,
+          model: ep.model,
+        }
+      },
+    })
+
+    const events: BatchRunEvent[] = []
+    const unsub = runner.subscribe(batch.id, (e) => events.push(e))
+    await runner.startBatch(batch.id)
+    unsub()
+
+    expect(events.some((e) => e.type === 'item_started')).toBe(true)
+    expect(events.some((e) => e.type === 'batch_paused')).toBe(true)
+    expect(events.some((e) => e.type === 'item_done')).toBe(false)
+    expect(runner.getActiveStreams(batch.id)).toEqual([])
+
+    const items = ctx.workspaces.listBatchItems(batch.id)
+    expect(items.every((i) => i.status === 'queued')).toBe(true)
+    expect(items.every((i) => i.caption === '')).toBe(true)
+    expect(items.every((i) => i.reasoning === null)).toBe(true)
+    expect(items.every((i) => i.reasoningMs === null)).toBe(true)
   })
 })

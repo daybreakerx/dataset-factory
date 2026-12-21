@@ -1,5 +1,6 @@
 import {
   AlertCircle,
+  ChevronDown,
   ChevronLeft,
   ChevronRight,
   Download,
@@ -15,6 +16,7 @@ import {
 } from 'lucide-react'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
+  type ActiveBatchStream,
   type BatchItemRecord,
   type BatchWithStats,
   type EndpointItem,
@@ -41,6 +43,12 @@ interface LabelingPageProps {
 
 type ItemTab = 'all' | 'done' | 'pending' | 'problem'
 
+interface LiveItemStream {
+  itemId: string
+  reasoning: string
+  caption: string
+}
+
 export function LabelingPage({
   active = true,
   workspace,
@@ -66,14 +74,20 @@ export function LabelingPage({
   const [selectedItemId, setSelectedItemId] = useState<string | null>(null)
   const [draftCaption, setDraftCaption] = useState('')
   const [savingCaption, setSavingCaption] = useState(false)
+  const [selectedStream, setSelectedStream] = useState<LiveItemStream | null>(null)
+  const [expandedReasoningIds, setExpandedReasoningIds] = useState<Record<string, boolean>>({})
+  const [liveReasoningExpanded, setLiveReasoningExpanded] = useState(true)
 
   const batchId = batch?.id ?? null
   const activeBatchIdRef = useRef<string | null>(batchId)
+  const selectedItemIdRef = useRef<string | null>(selectedItemId)
+  const liveStreamsRef = useRef<Map<string, { reasoning: string; caption: string }>>(new Map())
   const wasActiveRef = useRef(active)
   const loadSeqRef = useRef(0)
   const lastSyncedItemIdRef = useRef<string | null>(null)
   const lastSyncedCaptionRef = useRef<string | null>(null)
   activeBatchIdRef.current = batchId
+  selectedItemIdRef.current = selectedItemId
 
   useEffect(() => {
     if (!moreMenuOpen) return
@@ -107,6 +121,10 @@ export function LabelingPage({
 
   useEffect(() => {
     setSelectedItemId(null)
+    setSelectedStream(null)
+    setExpandedReasoningIds({})
+    setLiveReasoningExpanded(true)
+    liveStreamsRef.current.clear()
     lastSyncedItemIdRef.current = null
     lastSyncedCaptionRef.current = null
     setItems([])
@@ -118,6 +136,21 @@ export function LabelingPage({
     }
     void loadItems(batchId)
   }, [batchId, loadItems])
+
+  // Sync live stream view when user selects another item in the drawer
+  useEffect(() => {
+    setLiveReasoningExpanded(true)
+    if (!selectedItemId) {
+      setSelectedStream(null)
+      return
+    }
+    const existing = liveStreamsRef.current.get(selectedItemId)
+    setSelectedStream(
+      existing
+        ? { itemId: selectedItemId, reasoning: existing.reasoning, caption: existing.caption }
+        : null,
+    )
+  }, [selectedItemId])
 
   // Keep-alive views stay mounted: refresh items on re-activation in case SSE events were missed
   useEffect(() => {
@@ -132,11 +165,35 @@ export function LabelingPage({
   useEffect(() => {
     if (!batchId || typeof EventSource === 'undefined') return
     const es = new EventSource(`/api/batches/${encodeURIComponent(batchId)}/events`)
+    let connectedOnce = false
 
     const handleConnected = (e: MessageEvent) => {
       try {
-        const data = JSON.parse(e.data) as { running?: boolean }
+        const data = JSON.parse(e.data) as {
+          running?: boolean
+          activeStreams?: ActiveBatchStream[]
+        }
         setRunning(Boolean(data.running))
+        liveStreamsRef.current.clear()
+        if (Array.isArray(data.activeStreams)) {
+          for (const stream of data.activeStreams) {
+            liveStreamsRef.current.set(stream.itemId, {
+              reasoning: stream.reasoning ?? '',
+              caption: stream.caption ?? '',
+            })
+          }
+        }
+        const currentSel = selectedItemIdRef.current
+        if (currentSel) {
+          const hit = liveStreamsRef.current.get(currentSel)
+          setSelectedStream(
+            hit ? { itemId: currentSel, reasoning: hit.reasoning, caption: hit.caption } : null,
+          )
+        }
+        if (connectedOnce) {
+          void loadItems(batchId)
+        }
+        connectedOnce = true
       } catch {
         // ignore
       }
@@ -145,9 +202,41 @@ export function LabelingPage({
     const handleItemStarted = (e: MessageEvent) => {
       try {
         const data = JSON.parse(e.data) as { itemId: string }
+        liveStreamsRef.current.set(data.itemId, { reasoning: '', caption: '' })
+        if (selectedItemIdRef.current === data.itemId) {
+          setLiveReasoningExpanded(true)
+          setSelectedStream({ itemId: data.itemId, reasoning: '', caption: '' })
+        }
         setItems((prev) =>
-          prev.map((it) => (it.id === data.itemId ? { ...it, status: 'running', error: '' } : it)),
+          prev.map((it) =>
+            it.id === data.itemId
+              ? { ...it, status: 'running', error: '', reasoning: null, reasoningMs: null }
+              : it,
+          ),
         )
+      } catch {
+        // ignore
+      }
+    }
+    const handleItemDelta = (e: MessageEvent) => {
+      try {
+        const data = JSON.parse(e.data) as {
+          itemId: string
+          reasoningDelta?: string
+          captionDelta?: string
+        }
+        const entry = liveStreamsRef.current.get(data.itemId) ?? { reasoning: '', caption: '' }
+        if (data.reasoningDelta) entry.reasoning += data.reasoningDelta
+        if (data.captionDelta) entry.caption += data.captionDelta
+        liveStreamsRef.current.set(data.itemId, entry)
+
+        if (selectedItemIdRef.current === data.itemId) {
+          setSelectedStream({
+            itemId: data.itemId,
+            reasoning: entry.reasoning,
+            caption: entry.caption,
+          })
+        }
       } catch {
         // ignore
       }
@@ -157,7 +246,14 @@ export function LabelingPage({
         const data = JSON.parse(e.data) as {
           itemId: string
           caption: string
+          reasoning?: string | null
+          reasoningMs?: number | null
+          modelUsed?: string
           durationMs: number
+        }
+        liveStreamsRef.current.delete(data.itemId)
+        if (selectedItemIdRef.current === data.itemId) {
+          setSelectedStream(null)
         }
         setItems((prev) =>
           prev.map((it) =>
@@ -166,6 +262,9 @@ export function LabelingPage({
                   ...it,
                   status: 'done',
                   caption: data.caption,
+                  reasoning: data.reasoning ?? null,
+                  reasoningMs: data.reasoningMs ?? null,
+                  modelUsed: data.modelUsed ?? it.modelUsed,
                   durationMs: data.durationMs,
                   error: '',
                 }
@@ -178,10 +277,27 @@ export function LabelingPage({
     }
     const handleItemFailed = (e: MessageEvent) => {
       try {
-        const data = JSON.parse(e.data) as { itemId: string; error: string }
+        const data = JSON.parse(e.data) as {
+          itemId: string
+          error: string
+          reasoning?: string | null
+          reasoningMs?: number | null
+        }
+        liveStreamsRef.current.delete(data.itemId)
+        if (selectedItemIdRef.current === data.itemId) {
+          setSelectedStream(null)
+        }
         setItems((prev) =>
           prev.map((it) =>
-            it.id === data.itemId ? { ...it, status: 'failed', error: data.error } : it,
+            it.id === data.itemId
+              ? {
+                  ...it,
+                  status: 'failed',
+                  error: data.error,
+                  reasoning: data.reasoning ?? null,
+                  reasoningMs: data.reasoningMs ?? null,
+                }
+              : it,
           ),
         )
       } catch {
@@ -189,6 +305,8 @@ export function LabelingPage({
       }
     }
     const handleStopped = () => {
+      liveStreamsRef.current.clear()
+      setSelectedStream(null)
       setRunning(false)
       void loadItems(batchId)
       void onBatchChanged()
@@ -197,6 +315,7 @@ export function LabelingPage({
     es.addEventListener('connected', handleConnected as EventListener)
     es.addEventListener('batch_started', handleStarted as EventListener)
     es.addEventListener('item_started', handleItemStarted as EventListener)
+    es.addEventListener('item_delta', handleItemDelta as EventListener)
     es.addEventListener('item_done', handleItemDone as EventListener)
     es.addEventListener('item_failed', handleItemFailed as EventListener)
     es.addEventListener('batch_paused', handleStopped as EventListener)
@@ -470,6 +589,38 @@ export function LabelingPage({
   const allDone = stats.valid > 0 && stats.done >= stats.valid && stats.failed === 0
   const hasPartialProgress = stats.done > 0 && stats.pending > 0
   const captionDirty = selectedItem != null && draftCaption !== selectedItem.caption
+  const activeDrawerStream =
+    selectedItem && selectedStream?.itemId === selectedItem.id ? selectedStream : null
+
+  const renderPersistedReasoning = (item: BatchItemRecord) => {
+    if (!item.reasoning) return null
+    const expanded = Boolean(expandedReasoningIds[item.id])
+    return (
+      <div className="mb-3.5">
+        <button
+          type="button"
+          className="muted flex items-center gap-1.5 text-[12px] hover:text-[var(--t1)]"
+          onClick={() =>
+            setExpandedReasoningIds((prev) => ({
+              ...prev,
+              [item.id]: !prev[item.id],
+            }))
+          }
+        >
+          <ChevronDown className={`h-3.5 w-3.5 transition ${expanded ? '' : '-rotate-90'}`} />
+          <span>
+            思考过程
+            {item.reasoningMs != null ? ` · ${(item.reasoningMs / 1000).toFixed(1)}s` : ''}
+          </span>
+        </button>
+        {expanded && (
+          <div className="muted mt-1.5 max-h-[220px] overflow-auto rounded-lg border-l-2 border-[var(--line-2)] bg-[var(--hover)] px-3 py-2 text-[12.5px] leading-[1.7] whitespace-pre-wrap">
+            {item.reasoning}
+          </div>
+        )}
+      </div>
+    )
+  }
 
   let statusLine: React.ReactNode
   if (running) {
@@ -786,6 +937,7 @@ export function LabelingPage({
               <div className="mt-5">
                 {selectedItem.status === 'done' ? (
                   <>
+                    {renderPersistedReasoning(selectedItem)}
                     <label className="label" htmlFor="item-caption-ta">
                       描述
                     </label>
@@ -843,6 +995,9 @@ export function LabelingPage({
                             : '打标失败')}
                       </span>
                     </div>
+                    {selectedItem.status === 'failed' && selectedItem.reasoning && (
+                      <div className="mt-4">{renderPersistedReasoning(selectedItem)}</div>
+                    )}
                     {selectedItem.status === 'failed' && (
                       <button
                         type="button"
@@ -854,16 +1009,52 @@ export function LabelingPage({
                       </button>
                     )}
                   </>
+                ) : selectedItem.status === 'running' ? (
+                  <div className="space-y-3.5">
+                    {activeDrawerStream?.reasoning && (
+                      <div>
+                        <button
+                          type="button"
+                          className="muted flex items-center gap-1.5 text-[12px] hover:text-[var(--t1)]"
+                          onClick={() => setLiveReasoningExpanded((v) => !v)}
+                        >
+                          <ChevronDown
+                            className={`h-3.5 w-3.5 transition ${
+                              liveReasoningExpanded ? '' : '-rotate-90'
+                            }`}
+                          />
+                          <span>{activeDrawerStream.caption ? '思考过程' : '正在思考…'}</span>
+                        </button>
+                        {liveReasoningExpanded && (
+                          <div className="muted mt-1.5 max-h-[220px] overflow-auto rounded-lg border-l-2 border-[var(--line-2)] bg-[var(--hover)] px-3 py-2 text-[12.5px] leading-[1.7] whitespace-pre-wrap">
+                            {activeDrawerStream.reasoning}
+                          </div>
+                        )}
+                      </div>
+                    )}
+
+                    {activeDrawerStream?.caption ? (
+                      <div>
+                        <div className="muted mb-1.5 flex items-center gap-1.5 text-[12px]">
+                          <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                          <span>正在生成描述…</span>
+                        </div>
+                        <div className="max-h-[240px] overflow-auto rounded-xl border border-[var(--line-2)] bg-[var(--hover)] px-3.5 py-2.5 text-[13.5px] leading-[1.75] whitespace-pre-wrap">
+                          {activeDrawerStream.caption}
+                        </div>
+                      </div>
+                    ) : (
+                      <div className="muted flex items-center gap-2 text-[13.5px]">
+                        <Loader2 className="h-4 w-4 animate-spin" />
+                        <span>
+                          {activeDrawerStream?.reasoning ? '等待生成最终描述…' : '正在生成描述…'}
+                        </span>
+                      </div>
+                    )}
+                  </div>
                 ) : (
                   <div className="muted flex items-center gap-2 text-[13.5px]">
-                    {selectedItem.status === 'running' ? (
-                      <>
-                        <Loader2 className="h-4 w-4 animate-spin" />
-                        <span>正在生成描述…</span>
-                      </>
-                    ) : (
-                      <span>还在排队，轮到它时会自动打标</span>
-                    )}
+                    <span>还在排队，轮到它时会自动打标</span>
                   </div>
                 )}
               </div>

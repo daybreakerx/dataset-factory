@@ -23,10 +23,23 @@ export interface EvalDimension {
 
 export interface LabelImageResult {
   caption: string
+  reasoning?: string | null
+  reasoningMs?: number | null
   durationMs: number
   promptTokens: number | null
   completionTokens: number | null
   model: string
+}
+
+export class LabelImageError extends Error {
+  constructor(
+    message: string,
+    readonly reasoning: string | null = null,
+    readonly reasoningMs: number | null = null,
+  ) {
+    super(message)
+    this.name = 'LabelImageError'
+  }
 }
 
 export interface EvaluateCaptionResult {
@@ -183,6 +196,7 @@ export async function labelImage(params: {
   userPrompt?: string
   absImagePath: string
   signal?: AbortSignal
+  onDelta?: (delta: StreamChatDelta) => void
 }): Promise<LabelImageResult> {
   const started = Date.now()
   const client = createClient(params.endpoint, params.apiKey)
@@ -205,26 +219,133 @@ export async function labelImage(params: {
     ...(extraBody ?? {}),
     model: params.endpoint.model,
     messages,
+    stream: true,
     ...(params.endpoint.maxTokens != null ? { max_tokens: params.endpoint.maxTokens } : {}),
     ...(params.endpoint.temperature != null ? { temperature: params.endpoint.temperature } : {}),
-  } as ChatCompletionCreateParamsNonStreaming
+  } as ChatCompletionCreateParamsStreaming
 
-  const response = await client.chat.completions.create(payload, { signal: params.signal })
+  const createAbortError = () => new DOMException('The operation was aborted.', 'AbortError')
+  if (params.signal?.aborted) {
+    throw createAbortError()
+  }
 
-  const choice = response.choices[0]
-  const caption = choice?.message?.content?.trim() ?? ''
+  const requestController = new AbortController()
+  const onExternalAbort = () => requestController.abort()
+  params.signal?.addEventListener('abort', onExternalAbort, { once: true })
+
+  const idleTimeoutMs = params.endpoint.timeoutSec > 0 ? params.endpoint.timeoutSec * 1000 : 0
+  let idleTimedOut = false
+  let idleTimer: ReturnType<typeof setTimeout> | null = null
+
+  const clearIdleTimer = () => {
+    if (idleTimer !== null) {
+      clearTimeout(idleTimer)
+      idleTimer = null
+    }
+  }
+  const resetIdleTimer = () => {
+    clearIdleTimer()
+    if (idleTimeoutMs > 0) {
+      idleTimer = setTimeout(() => {
+        idleTimedOut = true
+        requestController.abort()
+      }, idleTimeoutMs)
+    }
+  }
+  const formatIdleTimeoutError = () =>
+    new Error(`流式输出超时（超过 ${params.endpoint.timeoutSec}s 未收到新数据）`)
+
+  let fullText = ''
+  let reasoning = ''
+  let reasoningMs: number | null = null
+  let model = params.endpoint.model
+  let finishReason: string | null = null
+  let promptTokens: number | null = null
+  let completionTokens: number | null = null
+
+  try {
+    resetIdleTimer()
+    const stream = await client.chat.completions.create(payload, {
+      signal: requestController.signal,
+    })
+    resetIdleTimer()
+
+    for await (const chunk of stream) {
+      if (params.signal?.aborted) {
+        throw createAbortError()
+      }
+      if (idleTimedOut) {
+        throw formatIdleTimeoutError()
+      }
+      if (chunk.model) model = chunk.model
+      if (chunk.usage) {
+        promptTokens = chunk.usage.prompt_tokens ?? promptTokens
+        completionTokens = chunk.usage.completion_tokens ?? completionTokens
+      }
+      const choice = chunk.choices[0]
+      if (choice?.finish_reason) {
+        finishReason = String(choice.finish_reason)
+      }
+      const delta = choice?.delta
+      const reasoningChunk = extractReasoningText(delta)
+      if (reasoningChunk) {
+        resetIdleTimer()
+        reasoning += reasoningChunk
+        params.onDelta?.({ kind: 'reasoning', text: reasoningChunk })
+      }
+      const contentChunk = delta?.content
+      if (contentChunk) {
+        resetIdleTimer()
+        if (reasoning && reasoningMs === null) {
+          reasoningMs = Date.now() - started
+        }
+        fullText += contentChunk
+        params.onDelta?.({ kind: 'content', text: contentChunk })
+      }
+    }
+
+    if (params.signal?.aborted) {
+      throw createAbortError()
+    }
+    if (idleTimedOut) {
+      throw formatIdleTimeoutError()
+    }
+  } catch (err) {
+    if (params.signal?.aborted) {
+      throw createAbortError()
+    }
+    if (idleTimedOut) {
+      throw formatIdleTimeoutError()
+    }
+    throw err
+  } finally {
+    clearIdleTimer()
+    params.signal?.removeEventListener('abort', onExternalAbort)
+  }
+
+  const durationMs = Date.now() - started
+  const trimmedReasoning = reasoning.trim()
+  if (trimmedReasoning && reasoningMs === null) {
+    reasoningMs = durationMs
+  }
+
+  const caption = fullText.trim()
   if (!caption) {
-    const finishReason = choice?.finish_reason ?? null
-    const hasReasoning = extractReasoningText(choice?.message).trim().length > 0
-    throw new Error(formatEmptyContentError(finishReason, hasReasoning))
+    throw new LabelImageError(
+      formatEmptyContentError(finishReason, trimmedReasoning.length > 0),
+      trimmedReasoning || null,
+      trimmedReasoning ? reasoningMs : null,
+    )
   }
 
   return {
     caption,
-    durationMs: Date.now() - started,
-    promptTokens: response.usage?.prompt_tokens ?? null,
-    completionTokens: response.usage?.completion_tokens ?? null,
-    model: response.model || params.endpoint.model,
+    reasoning: trimmedReasoning || null,
+    reasoningMs: trimmedReasoning ? reasoningMs : null,
+    durationMs,
+    promptTokens,
+    completionTokens,
+    model,
   }
 }
 

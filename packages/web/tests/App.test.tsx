@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { App } from '../src/App.js'
 import { getAttachmentUrl, getWorkspaceMediaUrl } from '../src/api.js'
@@ -10,11 +10,20 @@ function mockJsonResponse(body: unknown, status = 200) {
   })
 }
 
+const mockEventSources: MockEventSource[] = []
+
 class MockEventSource {
   url: string
   listeners: Record<string, Array<(e: MessageEvent) => void>> = {}
   constructor(url: string) {
     this.url = url
+    mockEventSources.push(this)
+  }
+  emit(type: string, data: unknown) {
+    const evt = new MessageEvent(type, { data: JSON.stringify(data) })
+    act(() => {
+      for (const cb of this.listeners[type] ?? []) cb(evt)
+    })
   }
   addEventListener(type: string, cb: (e: MessageEvent) => void) {
     this.listeners[type] = this.listeners[type] ?? []
@@ -30,6 +39,7 @@ describe('Dataset Factory v2 Web Workbench (v4 visual alignment)', () => {
   beforeEach(() => {
     evalRequestCount = 0
     itemsRequestCount = 0
+    mockEventSources.length = 0
     window.localStorage.clear()
     vi.stubGlobal('EventSource', MockEventSource)
     vi.stubGlobal(
@@ -342,5 +352,69 @@ describe('Dataset Factory v2 Web Workbench (v4 visual alignment)', () => {
     await waitFor(() => {
       expect(evalRequestCount).toBeGreaterThan(evalBefore)
     })
+  })
+
+  it('renders live streaming reasoning/caption in LabelingPage drawer and collapsible persisted reasoning when done', async () => {
+    render(<App />)
+    await waitFor(() => {
+      expect(screen.getByDisplayValue('详细自然描述')).toBeInTheDocument()
+    })
+
+    fireEvent.click(screen.getByRole('button', { name: '打标' }))
+    await waitFor(() => {
+      expect(screen.getByText('001.png')).toBeInTheDocument()
+    })
+
+    // Open detail drawer for 001.png
+    fireEvent.click(screen.getByText('001.png'))
+    await waitFor(() => {
+      expect(screen.getByDisplayValue('阳光下的女孩肖像，背景虚化自然。')).toBeInTheDocument()
+    })
+
+    const es = mockEventSources.at(-1)
+    expect(es).toBeDefined()
+
+    // Simulate item_started -> item_delta (reasoning + caption) -> item_done
+    es?.emit('item_started', { itemId: 'item_1', relPath: '001.png' })
+    await waitFor(() => {
+      expect(screen.getByText('正在生成描述…')).toBeInTheDocument()
+    })
+
+    es?.emit('item_delta', {
+      itemId: 'item_1',
+      relPath: '001.png',
+      reasoningDelta: '先分析主体光影。',
+    })
+    await waitFor(() => {
+      expect(screen.getByText('正在思考…')).toBeInTheDocument()
+      expect(screen.getByText('先分析主体光影。')).toBeInTheDocument()
+    })
+
+    es?.emit('item_delta', {
+      itemId: 'item_1',
+      relPath: '001.png',
+      captionDelta: '柔和自然光下的人像特写。',
+    })
+    await waitFor(() => {
+      expect(screen.getByText('柔和自然光下的人像特写。')).toBeInTheDocument()
+    })
+
+    es?.emit('item_done', {
+      itemId: 'item_1',
+      relPath: '001.png',
+      caption: '柔和自然光下的人像特写。',
+      reasoning: '先分析主体光影。',
+      reasoningMs: 1400,
+      modelUsed: 'Qwen3.5-4B',
+      durationMs: 2600,
+    })
+
+    await waitFor(() => {
+      expect(screen.getByText('思考过程 · 1.4s')).toBeInTheDocument()
+    })
+    // Collapsed by default when done, expands on click
+    expect(screen.queryByText('先分析主体光影。')).not.toBeInTheDocument()
+    fireEvent.click(screen.getByText('思考过程 · 1.4s'))
+    expect(screen.getByText('先分析主体光影。')).toBeInTheDocument()
   })
 })
