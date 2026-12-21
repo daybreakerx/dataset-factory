@@ -282,6 +282,22 @@ export class BatchRunner {
             },
           })
 
+          if (signal.aborted) {
+            clearFlushTimer()
+            this.deleteActiveStream(batchId, item.id)
+            db.update(batchItems)
+              .set({
+                status: 'queued',
+                error: '',
+                reasoning: null,
+                reasoningMs: null,
+                updatedAt: new Date().toISOString(),
+              })
+              .where(eq(batchItems.id, item.id))
+              .run()
+            return
+          }
+
           flushPendingDeltas()
           this.deleteActiveStream(batchId, item.id)
 

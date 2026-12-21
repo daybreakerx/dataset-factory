@@ -224,7 +224,36 @@ export async function labelImage(params: {
     ...(params.endpoint.temperature != null ? { temperature: params.endpoint.temperature } : {}),
   } as ChatCompletionCreateParamsStreaming
 
-  const stream = await client.chat.completions.create(payload, { signal: params.signal })
+  const createAbortError = () => new DOMException('The operation was aborted.', 'AbortError')
+  if (params.signal?.aborted) {
+    throw createAbortError()
+  }
+
+  const requestController = new AbortController()
+  const onExternalAbort = () => requestController.abort()
+  params.signal?.addEventListener('abort', onExternalAbort, { once: true })
+
+  const idleTimeoutMs = params.endpoint.timeoutSec > 0 ? params.endpoint.timeoutSec * 1000 : 0
+  let idleTimedOut = false
+  let idleTimer: ReturnType<typeof setTimeout> | null = null
+
+  const clearIdleTimer = () => {
+    if (idleTimer !== null) {
+      clearTimeout(idleTimer)
+      idleTimer = null
+    }
+  }
+  const resetIdleTimer = () => {
+    clearIdleTimer()
+    if (idleTimeoutMs > 0) {
+      idleTimer = setTimeout(() => {
+        idleTimedOut = true
+        requestController.abort()
+      }, idleTimeoutMs)
+    }
+  }
+  const formatIdleTimeoutError = () =>
+    new Error(`流式输出超时（超过 ${params.endpoint.timeoutSec}s 未收到新数据）`)
 
   let fullText = ''
   let reasoning = ''
@@ -234,30 +263,64 @@ export async function labelImage(params: {
   let promptTokens: number | null = null
   let completionTokens: number | null = null
 
-  for await (const chunk of stream) {
-    if (chunk.model) model = chunk.model
-    if (chunk.usage) {
-      promptTokens = chunk.usage.prompt_tokens ?? promptTokens
-      completionTokens = chunk.usage.completion_tokens ?? completionTokens
-    }
-    const choice = chunk.choices[0]
-    if (choice?.finish_reason) {
-      finishReason = String(choice.finish_reason)
-    }
-    const delta = choice?.delta
-    const reasoningChunk = extractReasoningText(delta)
-    if (reasoningChunk) {
-      reasoning += reasoningChunk
-      params.onDelta?.({ kind: 'reasoning', text: reasoningChunk })
-    }
-    const contentChunk = delta?.content
-    if (contentChunk) {
-      if (reasoning && reasoningMs === null) {
-        reasoningMs = Date.now() - started
+  try {
+    resetIdleTimer()
+    const stream = await client.chat.completions.create(payload, {
+      signal: requestController.signal,
+    })
+    resetIdleTimer()
+
+    for await (const chunk of stream) {
+      if (params.signal?.aborted) {
+        throw createAbortError()
       }
-      fullText += contentChunk
-      params.onDelta?.({ kind: 'content', text: contentChunk })
+      if (idleTimedOut) {
+        throw formatIdleTimeoutError()
+      }
+      if (chunk.model) model = chunk.model
+      if (chunk.usage) {
+        promptTokens = chunk.usage.prompt_tokens ?? promptTokens
+        completionTokens = chunk.usage.completion_tokens ?? completionTokens
+      }
+      const choice = chunk.choices[0]
+      if (choice?.finish_reason) {
+        finishReason = String(choice.finish_reason)
+      }
+      const delta = choice?.delta
+      const reasoningChunk = extractReasoningText(delta)
+      if (reasoningChunk) {
+        resetIdleTimer()
+        reasoning += reasoningChunk
+        params.onDelta?.({ kind: 'reasoning', text: reasoningChunk })
+      }
+      const contentChunk = delta?.content
+      if (contentChunk) {
+        resetIdleTimer()
+        if (reasoning && reasoningMs === null) {
+          reasoningMs = Date.now() - started
+        }
+        fullText += contentChunk
+        params.onDelta?.({ kind: 'content', text: contentChunk })
+      }
     }
+
+    if (params.signal?.aborted) {
+      throw createAbortError()
+    }
+    if (idleTimedOut) {
+      throw formatIdleTimeoutError()
+    }
+  } catch (err) {
+    if (params.signal?.aborted) {
+      throw createAbortError()
+    }
+    if (idleTimedOut) {
+      throw formatIdleTimeoutError()
+    }
+    throw err
+  } finally {
+    clearIdleTimer()
+    params.signal?.removeEventListener('abort', onExternalAbort)
   }
 
   const durationMs = Date.now() - started

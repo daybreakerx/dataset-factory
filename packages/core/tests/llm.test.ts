@@ -186,7 +186,7 @@ describe('LLM thinking mode, extra_body, and SQLite migrations', () => {
       enable_thinking: true,
     })
     expect(payload).not.toHaveProperty('stream_options')
-    expect(reqOpts).toEqual({ signal: ac.signal })
+    expect(reqOpts?.signal).toBeInstanceOf(AbortSignal)
   })
 
   it('reports actionable LabelImageError with partial reasoning when thinking exhausts max_tokens', async () => {
@@ -339,5 +339,57 @@ describe('LLM thinking mode, extra_body, and SQLite migrations', () => {
     } finally {
       ctx.close()
     }
+  })
+
+  it('rejects with AbortError when signal aborts mid-stream even if SDK stream exits silently', async () => {
+    const ac = new AbortController()
+    mockCreate.mockImplementationOnce(async function* () {
+      yield {
+        model: 'qwen-vl-thinking',
+        choices: [{ delta: { content: '片段1 ' }, finish_reason: null }],
+      }
+      yield {
+        model: 'qwen-vl-thinking',
+        choices: [{ delta: { content: '片段2' }, finish_reason: null }],
+      }
+      ac.abort()
+      // OpenAI SDK silently returns on AbortError during SSE iteration
+    })
+
+    await expect(
+      labelImage({
+        endpoint: makeEndpoint(),
+        systemPrompt: 'sys',
+        absImagePath: tmpImgPath,
+        signal: ac.signal,
+      }),
+    ).rejects.toMatchObject({ name: 'AbortError' })
+  })
+
+  it('aborts and throws timeout error when stream goes idle longer than timeoutSec', async () => {
+    mockCreate.mockImplementationOnce(async function* (
+      _payload: unknown,
+      opts?: { signal?: AbortSignal },
+    ) {
+      yield {
+        model: 'qwen-vl-thinking',
+        choices: [{ delta: { reasoning_content: '开始思考…' }, finish_reason: null }],
+      }
+      await new Promise<void>((resolve) => {
+        if (opts?.signal?.aborted) {
+          resolve()
+          return
+        }
+        opts?.signal?.addEventListener('abort', () => resolve(), { once: true })
+      })
+    })
+
+    await expect(
+      labelImage({
+        endpoint: makeEndpoint({ timeoutSec: 0.05 }),
+        systemPrompt: 'sys',
+        absImagePath: tmpImgPath,
+      }),
+    ).rejects.toThrow(/流式输出超时/)
   })
 })

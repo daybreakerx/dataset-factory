@@ -345,4 +345,59 @@ describe('core pipeline (scanner, thumbs, runner, 3-point eval, exporter)', () =
     expect(recovered?.reasoning).toBeNull()
     expect(recovered?.reasoningMs).toBeNull()
   })
+
+  it('reverts item to queued without emitting item_done when paused mid-stream', async () => {
+    const ep = ctx.endpoints.create({
+      name: 'Pause Mid-Stream Mock',
+      baseUrl: 'http://127.0.0.1:9999/v1',
+      model: 'mock-thinking-vl',
+      concurrency: 1,
+    })
+    const ws = ctx.workspaces.createWorkspace({ rootPath: tmpImages })
+    const batch = ctx.workspaces.createBatch({
+      workspaceId: ws.id,
+      name: '中途暂停测试',
+      strategyId: 'detailed-caption',
+    })
+
+    const runner = new BatchRunner({
+      db: ctx.db,
+      endpoints: ctx.endpoints,
+      secrets: ctx.secrets,
+      strategies: ctx.strategies,
+      skills: ctx.skills,
+      deltaThrottleMs: 0,
+      labelImageFn: async ({ onDelta }) => {
+        onDelta?.({ kind: 'reasoning', text: '思考片段' })
+        onDelta?.({ kind: 'content', text: '半截描述1 ' })
+        runner.pauseBatch(batch.id)
+        // Simulate silent resolution after abort
+        return {
+          caption: '半截描述1',
+          reasoning: '思考片段',
+          reasoningMs: 10,
+          durationMs: 20,
+          promptTokens: null,
+          completionTokens: null,
+          model: ep.model,
+        }
+      },
+    })
+
+    const events: BatchRunEvent[] = []
+    const unsub = runner.subscribe(batch.id, (e) => events.push(e))
+    await runner.startBatch(batch.id)
+    unsub()
+
+    expect(events.some((e) => e.type === 'item_started')).toBe(true)
+    expect(events.some((e) => e.type === 'batch_paused')).toBe(true)
+    expect(events.some((e) => e.type === 'item_done')).toBe(false)
+    expect(runner.getActiveStreams(batch.id)).toEqual([])
+
+    const items = ctx.workspaces.listBatchItems(batch.id)
+    expect(items.every((i) => i.status === 'queued')).toBe(true)
+    expect(items.every((i) => i.caption === '')).toBe(true)
+    expect(items.every((i) => i.reasoning === null)).toBe(true)
+    expect(items.every((i) => i.reasoningMs === null)).toBe(true)
+  })
 })
