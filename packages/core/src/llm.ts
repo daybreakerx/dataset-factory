@@ -139,6 +139,16 @@ export function buildSystemPrompt(strategyBody: string, skillContext: string): s
   return `${trimmedBody}\n\n---\n\n以下是必须遵守的参考技能规范：\n\n${trimmedSkills}`
 }
 
+function isThinkingEnabled(extraBody: Record<string, unknown> | undefined): boolean {
+  if (extraBody?.enable_thinking === true) return true
+  const templateKwargs = extraBody?.chat_template_kwargs
+  return Boolean(
+    templateKwargs &&
+      typeof templateKwargs === 'object' &&
+      (templateKwargs as Record<string, unknown>).enable_thinking === true,
+  )
+}
+
 export async function testEndpointConnection(
   endpoint: EndpointRow,
   apiKey?: string,
@@ -146,15 +156,15 @@ export async function testEndpointConnection(
 ): Promise<TestConnectionResult> {
   const started = Date.now()
   const client = createClient(endpoint, apiKey)
+  const extraBody = buildExtraBody(endpoint)
+  const payload = {
+    ...(extraBody ?? {}),
+    model: endpoint.model,
+    messages: [{ role: 'user', content: 'ping' }],
+    max_tokens: 1,
+  } as ChatCompletionCreateParamsNonStreaming
   try {
-    await client.chat.completions.create(
-      {
-        model: endpoint.model,
-        messages: [{ role: 'user', content: 'ping' }],
-        max_tokens: 1,
-      },
-      { signal },
-    )
+    await client.chat.completions.create(payload, { signal })
     return { ok: true, latencyMs: Date.now() - started }
   } catch (err) {
     const rawMsg = err instanceof Error ? err.message : String(err)
@@ -311,7 +321,7 @@ export async function summarizeRule(params: {
 }): Promise<string> {
   const client = createClient(params.endpoint, params.apiKey)
   const extraBody = buildExtraBody(params.endpoint)
-  const minBudget = params.endpoint.enableThinking === true ? 2048 : 1024
+  const minBudget = isThinkingEnabled(extraBody) ? 2048 : 1024
   const maxTokens =
     params.endpoint.maxTokens != null ? Math.max(params.endpoint.maxTokens, minBudget) : minBudget
 

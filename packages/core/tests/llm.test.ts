@@ -12,6 +12,7 @@ import {
   labelImage,
   streamTrialChat,
   summarizeRule,
+  testEndpointConnection,
 } from '../src/index.js'
 
 const mockCreate = vi.hoisted(() => vi.fn())
@@ -159,6 +160,26 @@ describe('LLM thinking mode, extra_body, and SQLite migrations', () => {
     ).rejects.toThrow(/max_tokens|思考过程/)
   })
 
+  it('applies endpoint thinking and extraBody settings in testEndpointConnection', async () => {
+    mockCreate.mockResolvedValueOnce({ choices: [{ message: { content: '' } }] })
+    const ac = new AbortController()
+    const ep = makeEndpoint({
+      enableThinking: true,
+      extraBodyJson: JSON.stringify({ top_p: 0.8, model: 'evil', stream: true }),
+    })
+    const res = await testEndpointConnection(ep, 'secret-key', ac.signal)
+    expect(res.ok).toBe(true)
+    const [payload, reqOpts] = mockCreate.mock.calls[0] ?? []
+    expect(payload).toMatchObject({
+      model: 'qwen-vl-thinking',
+      max_tokens: 1,
+      enable_thinking: true,
+      top_p: 0.8,
+    })
+    expect(payload).not.toHaveProperty('stream')
+    expect(reqOpts).toEqual({ signal: ac.signal })
+  })
+
   it('uses generous dynamic max_tokens budget in summarizeRule instead of hardcoded 120', async () => {
     mockCreate.mockResolvedValueOnce({
       choices: [{ message: { content: '1. "颜色描述要具体"' } }],
@@ -173,6 +194,18 @@ describe('LLM thinking mode, extra_body, and SQLite migrations', () => {
     const [payload] = mockCreate.mock.calls[0] ?? []
     expect(payload.max_tokens).toBeGreaterThanOrEqual(2048)
     expect(payload.enable_thinking).toBe(true)
+
+    // Thinking enabled via extraBody (without the dedicated toggle) also deserves the larger budget
+    mockCreate.mockResolvedValueOnce({ choices: [{ message: { content: '颜色要具体' } }] })
+    await summarizeRule({
+      endpoint: makeEndpoint({
+        extraBodyJson: JSON.stringify({ chat_template_kwargs: { enable_thinking: true } }),
+      }),
+      instruction: '颜色别写太笼统',
+      existingPrompt: '客观描述画面',
+    })
+    const [extraPayload] = mockCreate.mock.calls[1] ?? []
+    expect(extraPayload.max_tokens).toBeGreaterThanOrEqual(2048)
   })
 
   it('migrates legacy v2 SQLite tables idempotently and persists endpoint/session thinking fields', () => {

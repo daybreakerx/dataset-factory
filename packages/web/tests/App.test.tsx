@@ -24,7 +24,12 @@ class MockEventSource {
 }
 
 describe('Dataset Factory v2 Web Workbench (v4 visual alignment)', () => {
+  let evalRequestCount = 0
+  let itemsRequestCount = 0
+
   beforeEach(() => {
+    evalRequestCount = 0
+    itemsRequestCount = 0
     window.localStorage.clear()
     vi.stubGlobal('EventSource', MockEventSource)
     vi.stubGlobal(
@@ -138,6 +143,7 @@ describe('Dataset Factory v2 Web Workbench (v4 visual alignment)', () => {
           })
         }
         if (url.endsWith('/api/batches/bat_1/items')) {
+          itemsRequestCount++
           return mockJsonResponse({
             batch: {
               id: 'bat_1',
@@ -169,6 +175,7 @@ describe('Dataset Factory v2 Web Workbench (v4 visual alignment)', () => {
           })
         }
         if (url.endsWith('/api/workspaces/ws_1/eval')) {
+          evalRequestCount++
           return mockJsonResponse({
             config: {
               workspaceId: 'ws_1',
@@ -306,5 +313,34 @@ describe('Dataset Factory v2 Web Workbench (v4 visual alignment)', () => {
     fireEvent.click(screen.getByRole('button', { name: '设置' }))
     fireEvent.click(screen.getByRole('button', { name: '策略' }))
     expect(composer).toHaveValue('保留未发送的草稿')
+  })
+
+  it('refreshes keep-alive Labeling and Evaluation data when returning to the page', async () => {
+    render(<App />)
+    await waitFor(() => {
+      expect(screen.getByDisplayValue('详细自然描述')).toBeInTheDocument()
+    })
+
+    fireEvent.click(screen.getByRole('button', { name: '打标' }))
+    await waitFor(() => {
+      expect(screen.getByText('001.png')).toBeInTheDocument()
+    })
+    const itemsBefore = itemsRequestCount
+    fireEvent.click(screen.getByRole('button', { name: '设置' }))
+    fireEvent.click(screen.getByRole('button', { name: '打标' }))
+    await waitFor(() => {
+      expect(itemsRequestCount).toBeGreaterThan(itemsBefore)
+    })
+
+    fireEvent.click(screen.getByRole('button', { name: '评测' }))
+    await waitFor(() => {
+      expect(screen.getAllByText(/2\.60/).length).toBeGreaterThan(0)
+    })
+    const evalBefore = evalRequestCount
+    fireEvent.click(screen.getByRole('button', { name: '设置' }))
+    fireEvent.click(screen.getByRole('button', { name: '评测' }))
+    await waitFor(() => {
+      expect(evalRequestCount).toBeGreaterThan(evalBefore)
+    })
   })
 })

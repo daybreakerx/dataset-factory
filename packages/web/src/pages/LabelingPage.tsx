@@ -69,6 +69,7 @@ export function LabelingPage({
 
   const batchId = batch?.id ?? null
   const activeBatchIdRef = useRef<string | null>(batchId)
+  const wasActiveRef = useRef(active)
   const loadSeqRef = useRef(0)
   const lastSyncedItemIdRef = useRef<string | null>(null)
   const lastSyncedCaptionRef = useRef<string | null>(null)
@@ -117,6 +118,15 @@ export function LabelingPage({
     }
     void loadItems(batchId)
   }, [batchId, loadItems])
+
+  // Keep-alive views stay mounted: refresh items on re-activation in case SSE events were missed
+  useEffect(() => {
+    const wasActive = wasActiveRef.current
+    wasActiveRef.current = active
+    if (active && !wasActive && batchId) {
+      void loadItems(batchId)
+    }
+  }, [active, batchId, loadItems])
 
   // Subscribe to SSE progress events for active batch
   useEffect(() => {

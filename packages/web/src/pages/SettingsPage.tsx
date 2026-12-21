@@ -123,8 +123,11 @@ export function SettingsPage({
       return
     }
     const maxTokens = parseOptionalNumber(form.maxTokens)
-    if (maxTokens !== null && (!Number.isInteger(maxTokens) || maxTokens < 1)) {
-      onToast('bad', 'max_tokens 必须是正整数，或留空')
+    if (
+      maxTokens !== null &&
+      (!Number.isInteger(maxTokens) || maxTokens < 1 || maxTokens > 128000)
+    ) {
+      onToast('bad', 'max_tokens 必须是 1–128000 的整数，或留空')
       return
     }
     const temperature = parseOptionalNumber(form.temperature)

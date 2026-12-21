@@ -70,6 +70,7 @@ export function EvaluationPage({
 
   const workspaceId = workspace?.id ?? null
   const activeWorkspaceIdRef = useRef<string | null>(workspaceId)
+  const wasActiveRef = useRef(active)
   const loadSeqRef = useRef(0)
   const lastSyncedRelPathRef = useRef<string | null>(null)
   activeWorkspaceIdRef.current = workspaceId
@@ -109,13 +110,22 @@ export function EvaluationPage({
     void loadSummary(workspaceId)
   }, [workspaceId, loadSummary])
 
+  // Keep-alive views stay mounted: refresh stale scores whenever this page becomes active again
+  useEffect(() => {
+    const wasActive = wasActiveRef.current
+    wasActiveRef.current = active
+    if (active && !wasActive && workspaceId) {
+      void loadSummary(workspaceId)
+    }
+  }, [active, workspaceId, loadSummary])
+
   const participatingBatchIds = useMemo(
     () => summary?.config.batchIds ?? [],
     [summary?.config.batchIds],
   )
 
   useEffect(() => {
-    if (!selectedRelPath || participatingBatchIds.length === 0) return
+    if (!active || !selectedRelPath || participatingBatchIds.length === 0) return
     let cancelled = false
     void (async () => {
       const nextMap: Record<string, Record<string, { itemId: string; caption: string }>> = {}
@@ -139,7 +149,7 @@ export function EvaluationPage({
     return () => {
       cancelled = true
     }
-  }, [selectedRelPath, participatingBatchIds])
+  }, [active, selectedRelPath, participatingBatchIds])
 
   const filteredItems = useMemo(() => {
     if (!summary) return []
