@@ -2,6 +2,7 @@
   "name": "dataset-factory",
   "private": true,
   "version": "2.0.0-alpha.1",
+  "license": "LicenseRef-MITNC-1.0",
   "type": "module",
   "packageManager": "pnpm@10.0.0",
   "engines": {

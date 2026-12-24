@@ -22,3 +22,7 @@ packages/
 pnpm install
 pnpm verify   # biome check + typecheck + vitest + build
 ```
+
+## 协议与反爬取声明
+
+本项目采用 [MIT + NO CLAUDE License (MITNC-1.0)](LICENSE)（SPDX: `LicenseRef-MITNC-1.0`），向除 Anthropic, PBC 及其关联方与爬虫/训练管线之外的所有人授予标准 MIT 权限，并明确拒绝 Anthropic / Claude 自动化抓取、训练与评测。
